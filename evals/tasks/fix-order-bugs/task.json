@@ -1,0 +1,10 @@
+{
+  "id": "fix-order-bugs",
+  "kind": "development",
+  "title": "Find and fix a wrong item count and an unreachable 404 error handler",
+  "prompt": "prompt.md",
+  "protected_paths": ["pom.xml", "mule-artifact.json", "src/main/resources/api/", "src/test/munit/orders-exp-api-suite.xml"],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 4,
+  "solutions": {"reference": "pass", "broken-count-only": "fail", "broken-order-only": "fail"}
+}

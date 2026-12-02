@@ -1,0 +1,28 @@
+{
+  "id": "customer-tests",
+  "kind": "development",
+  "grading": "tests",
+  "title": "Write MUnit tests for a flow with a system call, mapped errors and a conditional audit call",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/main/"
+  ],
+  "min_tests": 4,
+  "mutants": [
+    "name-order",
+    "not-found-unmapped",
+    "inactive-ignored",
+    "audit-everyone",
+    "audit-nobody",
+    "tier-not-lowered",
+    "not-found-status",
+    "inactive-status"
+  ],
+  "weak_solution": "weak",
+  "solutions": {
+    "reference": "pass",
+    "weak": "fail"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "open-orders-csv",
+  "kind": "development",
+  "title": "Export the open orders of a namespaced XML document as sorted CSV with money totals",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json"
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 4,
+  "solutions": {
+    "reference": "pass",
+    "broken-first-order-only": "fail",
+    "broken-total-number": "fail",
+    "broken-unsorted": "fail",
+    "broken-default-separator": "fail"
+  }
+}

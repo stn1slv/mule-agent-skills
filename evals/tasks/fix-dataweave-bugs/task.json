@@ -1,0 +1,21 @@
+{
+  "id": "fix-dataweave-bugs",
+  "kind": "development",
+  "title": "Fix four DataWeave bugs: a null greeting, empty tags, a decimal comma and a missing import",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/test/munit/customers-suite.xml",
+    "src/test/resources/testdata/customer-full.json"
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 5,
+  "solutions": {
+    "reference": "pass",
+    "broken-greeting": "fail",
+    "broken-tags": "fail",
+    "broken-credit": "fail",
+    "broken-address": "fail"
+  }
+}

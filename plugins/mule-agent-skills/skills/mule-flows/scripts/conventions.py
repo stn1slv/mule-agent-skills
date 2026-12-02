@@ -1,0 +1,265 @@
+"""Print the effective MuleSoft conventions for a project as JSON.
+
+Usage:
+    python3 conventions.py [--project DIR]
+
+The default profile sits next to this script in ../assets/conventions-default.yaml.
+A mule-conventions.yaml file in the project root extends or replaces it. The
+output names the settings and rules that came from the team file, because the
+team file wins over patterns found in the project, and those win over the
+default profile.
+
+Exit codes: 0 success, 2 usage error (including a missing project directory),
+3 invalid conventions file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+import mini_yaml
+
+TEAM_FILE = "mule-conventions.yaml"
+DEFAULT_FILE = Path(__file__).resolve().parent.parent / "assets" / "conventions-default.yaml"
+SEVERITIES = ("must", "should", "may", "off")
+RULE_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
+
+
+class ConventionsError(Exception):
+    """Raised when a conventions file is missing, unreadable or invalid."""
+
+
+def _text(value: mini_yaml.Node, where: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ConventionsError(f"{where}: expected a non-empty text value")
+    return value
+
+
+def _integer(value: mini_yaml.Node, where: str) -> int:
+    text = _text(value, where)
+    # The digit limit also keeps int() below the conversion limit of newer Python versions.
+    if not re.fullmatch(r"-?[0-9]{1,9}", text):
+        raise ConventionsError(f"{where}: expected a whole number of at most 9 digits, got '{text[:20]}'")
+    return int(text)
+
+
+def _boolean(value: mini_yaml.Node, where: str) -> bool:
+    text = _text(value, where)
+    if text not in ("true", "false"):
+        raise ConventionsError(f"{where}: expected true or false, got '{text}'")
+    return text == "true"
+
+
+def _text_map(value: mini_yaml.Node, where: str) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise ConventionsError(f"{where}: expected a mapping")
+    return {key: _text(item, f"{where}.{key}") for key, item in value.items()}
+
+
+def _choice(*options: str) -> Callable[[mini_yaml.Node, str], str]:
+    def convert(value: mini_yaml.Node, where: str) -> str:
+        text = _text(value, where)
+        if text not in options:
+            raise ConventionsError(f"{where}: expected one of {', '.join(options)}, got '{text}'")
+        return text
+
+    return convert
+
+
+Converter = Callable[[mini_yaml.Node, str], Any]
+
+# The formal schema: every section and setting a conventions file may contain.
+SCHEMA: dict[str, dict[str, Converter]] = {
+    "runtime": {"mule": _text, "java": _integer},
+    "naming": {"layer-tokens": _text_map},
+    "structure": {
+        "properties-format": _choice("yaml", "properties"),
+        "properties-file": _text,
+        "global-config-file": _text,
+    },
+    "configuration": {"secrets-provider": _text},
+    "api": {"router": _choice("apikit", "none")},
+    "errors": {
+        "global-handler-file": _text,
+        "custom-namespace": _text,
+        "strategy": _choice("propagate-in-sub-flows", "handle-locally"),
+        "response-body": _text,
+    },
+    "logging": {"component": _text, "correlation-id-outbound": _choice("always", "auto", "never")},
+    "resilience": {"http-timeout": _choice("from-properties", "literal", "default")},
+    "messaging": {"vm-queues": _boolean},
+    "testing": {
+        "suite-dir": _text,
+        "suite-suffix": _text,
+        "test-name": _text,
+        "testdata-dir": _text,
+        "processor-match": _choice("doc:name", "doc:id"),
+        "coverage-application": _integer,
+        "coverage-fail-build": _boolean,
+        "tags": _text_map,
+    },
+}
+
+
+def _rules(value: mini_yaml.Node, where: str) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        raise ConventionsError(f"{where}: expected a list of rules")
+    rules = []
+    for index, item in enumerate(value):
+        at = f"{where}[{index}]"
+        if not isinstance(item, dict):
+            raise ConventionsError(f"{at}: expected a rule with id, severity and text")
+        unknown = set(item) - {"id", "severity", "text"}
+        if unknown:
+            raise ConventionsError(f"{at}: unknown field(s) {', '.join(sorted(unknown))}")
+        rule_id = _text(item.get("id", ""), f"{at}.id")
+        if not RULE_ID.fullmatch(rule_id):
+            raise ConventionsError(f"{at}.id: '{rule_id}' must look like ABC-01")
+        severity = _choice(*SEVERITIES)(item.get("severity", ""), f"{at}.severity")
+        rules.append({"id": rule_id, "severity": severity, "text": _text(item.get("text", ""), f"{at}.text")})
+    return rules
+
+
+def parse(document: mini_yaml.Node, source: str, *, team: bool) -> dict[str, Any]:
+    """Validate a parsed conventions document against SCHEMA and convert its values."""
+    if not isinstance(document, dict):
+        raise ConventionsError(f"{source}: expected a mapping at the top level")
+    allowed = {"version", *SCHEMA} | ({"extends"} if team else set())
+    unknown = set(document) - allowed
+    if unknown:
+        raise ConventionsError(f"{source}: unknown section(s) {', '.join(sorted(unknown))}")
+    if document.get("version") != "1":
+        raise ConventionsError(f"{source}: 'version: 1' is required")
+    result: dict[str, Any] = {"version": 1}
+    if team:
+        result["extends"] = _choice("default", "none")(document.get("extends", "default"), f"{source}: extends")
+    for section, value in document.items():
+        if section in ("version", "extends"):
+            continue
+        if not isinstance(value, dict):
+            raise ConventionsError(f"{source}: {section}: expected a mapping")
+        converted: dict[str, Any] = {}
+        for key, item in value.items():
+            where = f"{source}: {section}.{key}"
+            if key == "rules":
+                converted[key] = _rules(item, where)
+            elif key in SCHEMA[section]:
+                converted[key] = SCHEMA[section][key](item, where)
+            else:
+                raise ConventionsError(f"{where}: unknown setting")
+        result[section] = converted
+    _check_unique_ids(result, source)
+    return result
+
+
+def _check_unique_ids(conventions: dict[str, Any], source: str) -> None:
+    seen: set[str] = set()
+    for section in SCHEMA:
+        for rule in conventions.get(section, {}).get("rules", []):
+            if rule["id"] in seen:
+                raise ConventionsError(f"{source}: rule id {rule['id']} is used more than once")
+            seen.add(rule["id"])
+
+
+def load_file(path: Path, *, team: bool) -> dict[str, Any]:
+    """Read and validate one conventions file."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as err:
+        raise ConventionsError(f"{path}: cannot read the file ({err.strerror})") from err
+    except UnicodeDecodeError as err:
+        raise ConventionsError(f"{path}: the file is not valid UTF-8 (byte {err.start})") from err
+    try:
+        document = mini_yaml.loads(text)
+    except mini_yaml.YamlSubsetError as err:
+        raise ConventionsError(f"{path}: {err}") from err
+    return parse(document, str(path), team=team)
+
+
+def merge(default: dict[str, Any], team: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[str]]:
+    """Apply a team file to the default profile.
+
+    Returns the effective conventions, the keys the team file set
+    ("section.setting" or a rule id) and the rule ids disabled with severity "off".
+    """
+    base: dict[str, Any] = {"version": 1} if team["extends"] == "none" else json.loads(json.dumps(default))
+    team_keys: list[str] = []
+    disabled: list[str] = []
+    for section in SCHEMA:
+        overrides = team.get(section)
+        if overrides is None:
+            continue
+        target = base.setdefault(section, {})
+        for key, value in overrides.items():
+            if key == "rules":
+                continue
+            if isinstance(value, dict):
+                # Maps such as naming.layer-tokens merge key by key.
+                target[key] = {**target.get(key, {}), **value}
+                team_keys.extend(f"{section}.{key}.{name}" for name in value)
+            else:
+                target[key] = value
+                team_keys.append(f"{section}.{key}")
+        for rule in overrides.get("rules", []):
+            _apply_rule(base, section, rule)
+            team_keys.append(rule["id"])
+    for section in SCHEMA:
+        rules = base.get(section, {}).get("rules")
+        if rules is None:
+            continue
+        disabled.extend(rule["id"] for rule in rules if rule["severity"] == "off")
+        base[section]["rules"] = [rule for rule in rules if rule["severity"] != "off"]
+    return base, team_keys, disabled
+
+
+def _apply_rule(base: dict[str, Any], section: str, rule: dict[str, str]) -> None:
+    for other in SCHEMA:
+        rules = base.get(other, {}).get("rules", [])
+        for index, existing in enumerate(rules):
+            if existing["id"] != rule["id"]:
+                continue
+            if other != section:
+                raise ConventionsError(f"rule {rule['id']} belongs to section '{other}', not '{section}'")
+            rules[index] = rule
+            return
+    base[section].setdefault("rules", []).append(rule)
+
+
+def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]:
+    """Return the effective conventions for a project directory, with their origin."""
+    team_path = project / TEAM_FILE
+    has_team_file = team_path.is_file()
+    team = load_file(team_path, team=True) if has_team_file else {"version": 1, "extends": "default"}
+    # A team file with "extends: none" must work even when the default profile is unavailable.
+    default = {"version": 1} if team["extends"] == "none" else load_file(default_file or DEFAULT_FILE, team=False)
+    conventions, team_keys, disabled = merge(default, team)
+    return {
+        "team_file": str(team_path) if has_team_file else None,
+        "team_keys": team_keys,
+        "disabled_rules": disabled,
+        "conventions": conventions,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Print the effective MuleSoft conventions as JSON.")
+    parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
+    args = parser.parse_args(argv)
+    if not args.project.is_dir():
+        parser.error(f"--project: {args.project} is not a directory")
+    try:
+        result = effective(args.project)
+    except ConventionsError as err:
+        sys.stderr.write(f"error: {err}\n")
+        return 3
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,19 @@
+[INFO] Scanning for projects...
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ demo-app ---
+[INFO] --- surefire:3.1.2:test (default-test) @ demo-app ---
+[INFO] --- munit:3.4.0:test (test) @ demo-app ---
+[INFO] Running MULE_EE with version 4.9.9
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> orders-suite.xml test result: Tests: 2, Errors: 0, Failures: 1, Skipped: 0
+[INFO] 	 --- orders-maps-items <<< FAILED
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	2
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	1
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project demo-app: Build Failed: MUnit Tests Failed -> [Help 1]

@@ -1,0 +1,8 @@
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project demo-app: Fail to create application structure: java.lang.RuntimeException: org.xml.sax.SAXParseException; systemId: file:PROJECT/src/test/munit/orders-suite.xml; lineNumber: 36; columnNumber: 7; The element type "munit:validation" must be terminated by the matching end-tag "</munit:validation>". -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

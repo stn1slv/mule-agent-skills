@@ -1,0 +1,236 @@
+JSON#1.0#UTF-8#
+{
+ "artifactName": "synthetic-app",
+ "artifactType": "APPLICATION",
+ "dependencies": [],
+ "topLevelComponentAsts": [
+  {
+   "identifier": {
+    "name": "listener-config",
+    "namespace": "http",
+    "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+   },
+   "componentType": "CONFIG",
+   "parameters": [],
+   "directChildren": [],
+   "componentId": "listener-config",
+   "metadata": {
+    "fileName": "app.xml",
+    "startLine": 3,
+    "startColumn": 5,
+    "importLocationChain": []
+   }
+  },
+  {
+   "identifier": {
+    "name": "request-config",
+    "namespace": "http",
+    "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+   },
+   "componentType": "CONFIG",
+   "parameters": [],
+   "directChildren": [],
+   "componentId": "request-config",
+   "metadata": {
+    "fileName": "app.xml",
+    "startLine": 4,
+    "startColumn": 5,
+    "importLocationChain": []
+   }
+  },
+  {
+   "identifier": {
+    "name": "request-config",
+    "namespace": "http",
+    "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+   },
+   "componentType": "CONFIG",
+   "parameters": [],
+   "directChildren": [],
+   "componentId": "imported-config",
+   "metadata": {
+    "fileName": "lib.xml",
+    "startLine": 2,
+    "startColumn": 5,
+    "importLocationChain": [
+     "lib.xml"
+    ]
+   }
+  },
+  {
+   "identifier": {
+    "name": "flow",
+    "namespace": "mule",
+    "namespaceUri": "http://www.mulesoft.org/schema/mule/core"
+   },
+   "componentType": "FLOW",
+   "parameters": [],
+   "directChildren": [
+    {
+     "identifier": {
+      "name": "listener",
+      "namespace": "http",
+      "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+     },
+     "componentType": "SOURCE",
+     "parameters": [
+      {
+       "modelName": "config-ref",
+       "unresolvedValue": "listener-config",
+       "value": {
+        "aString": "listener-config"
+       },
+       "defaultValue": false,
+       "metadata": {
+        "fileName": "app.xml",
+        "startLine": 7,
+        "startColumn": 5,
+        "importLocationChain": []
+       }
+      }
+     ],
+     "directChildren": []
+    },
+    {
+     "identifier": {
+      "name": "request",
+      "namespace": "http",
+      "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+     },
+     "componentType": "OPERATION",
+     "parameters": [
+      {
+       "modelName": "config-ref",
+       "unresolvedValue": "imported-config",
+       "value": {
+        "aString": "imported-config"
+       },
+       "defaultValue": false,
+       "metadata": {
+        "fileName": "app.xml",
+        "startLine": 8,
+        "startColumn": 5,
+        "importLocationChain": []
+       }
+      }
+     ],
+     "directChildren": []
+    },
+    {
+     "identifier": {
+      "name": "request",
+      "namespace": "http",
+      "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+     },
+     "componentType": "OPERATION",
+     "parameters": [
+      {
+       "modelName": "config-ref",
+       "unresolvedValue": "${request.config.name}",
+       "value": {
+        "aString": "${request.config.name}"
+       },
+       "defaultValue": false,
+       "metadata": {
+        "fileName": "app.xml",
+        "startLine": 9,
+        "startColumn": 5,
+        "importLocationChain": []
+       }
+      }
+     ],
+     "directChildren": []
+    },
+    {
+     "identifier": {
+      "name": "request",
+      "namespace": "http",
+      "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+     },
+     "componentType": "OPERATION",
+     "parameters": [
+      {
+       "modelName": "config-ref",
+       "unresolvedValue": "${request.config.name}",
+       "value": {
+        "aString": "deployed-config"
+       },
+       "defaultValue": false,
+       "metadata": {
+        "fileName": "app.xml",
+        "startLine": 10,
+        "startColumn": 5,
+        "importLocationChain": []
+       }
+      }
+     ],
+     "directChildren": []
+    },
+    {
+     "identifier": {
+      "name": "try",
+      "namespace": "mule",
+      "namespaceUri": "http://www.mulesoft.org/schema/mule/core"
+     },
+     "componentType": "SCOPE",
+     "parameters": [],
+     "directChildren": [
+      {
+       "identifier": {
+        "name": "request",
+        "namespace": "http",
+        "namespaceUri": "http://www.mulesoft.org/schema/mule/http"
+       },
+       "componentType": "OPERATION",
+       "parameters": [
+        {
+         "modelName": "config-ref",
+         "unresolvedValue": "missing-config",
+         "value": {
+          "aString": "missing-config"
+         },
+         "defaultValue": false,
+         "metadata": {
+          "fileName": "sub/nested.xml",
+          "startLine": 12,
+          "startColumn": 5,
+          "importLocationChain": []
+         }
+        }
+       ],
+       "directChildren": []
+      }
+     ]
+    },
+    {
+     "identifier": {
+      "name": "store",
+      "namespace": "os",
+      "namespaceUri": "http://www.mulesoft.org/schema/mule/os"
+     },
+     "componentType": "OPERATION",
+     "parameters": [
+      {
+       "modelName": "config-ref",
+       "unresolvedValue": "",
+       "value": {
+        "aString": ""
+       },
+       "defaultValue": true
+      }
+     ],
+     "directChildren": []
+    }
+   ],
+   "componentId": "main-flow",
+   "metadata": {
+    "fileName": "app.xml",
+    "startLine": 6,
+    "startColumn": 5,
+    "importLocationChain": []
+   }
+  }
+ ],
+ "errorTypeRepository": {},
+ "importedResources": []
+}

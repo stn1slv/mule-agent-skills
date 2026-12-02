@@ -1,0 +1,335 @@
+# Evaluation results
+
+Commit IDs in this file refer to the development history before the repository became public. That history is not published, so these IDs do not resolve here.
+
+## Whole plugin, re-evaluation before 0.4.3, 2026-12-02
+
+The whole plugin was run again on the same 9 held-out tasks, to check the cost and look for regressions after the 0.4.3 changes. The XML guidance in 0.4.3 was written after reading the X5 run logs, so X5 is not independent evidence for it. The other tasks do not test the new guidance.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.334, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `e4cb077`, from a worktree that did not change during the runs. The release commit after it changes only the version.
+- **Tasks, prompt and order:** the same 9 tasks, prompt and alternating order as before.
+- **Rules set before the runs:** 1 round, 18 runs, a total budget of 14M tokens. A run that is invalid or not graded is run again and does not count. No second round unless the project owner asks.
+
+### Results
+
+18 runs count and are graded; one more run was not graded and was run again (see below). No run was invalid, changed a protected file or hit the time limit. Every plugin run called at least one of the plugin's skills.
+
+| | Baseline | Plugin | Baseline, 0.4.2 | Plugin, 0.4.2 |
+|---|---|---|---|---|
+| Task success | 8 of 9 | 9 of 9 | 9 of 9 | 8 of 9 |
+| Pairs that only this condition passed | 0 of 9 | 1 of 9 | 1 of 9 | 0 of 9 |
+| Tokens per run, mean (median) | 404k (299k) | 596k (578k) | 527k (477k) | 586k (553k) |
+| Time per run, mean (median) | 135 s (115 s) | 202 s (215 s) | 163 s (149 s) | 178 s (166 s) |
+| Runs stopped by the token limit | 1 of 9 | 0 of 9 | 0 of 9 | 2 of 9 |
+
+Skill calls in the 9 plugin runs: `mule-flows` 6, `mule-project` 5, `mule-dataweave` 3, `mule-munit` 2. The 19 runs used 9.9M tokens.
+
+### What the results show
+
+- **No sign of a regression:** the plugin passed all 9 tasks, X5 included, which it failed in the re-evaluation before 0.4.2. The baseline failed X8: its own tests failed and it was stopped by the token limit at 883k tokens. With 1 pair that differs, the difference in task success is not significant.
+- **Cost:** the plugin used 47% more tokens and 50% more time per run than the baseline on average, and more tokens in 7 of 9 pairs. In the re-evaluation before 0.4.2 the difference was 11% in tokens. The plugin's own mean changed little (586k to 596k); the baseline's fell from 527k to 404k. With 1 round, this test cannot tell a change in the plugin's relative cost from variation between runs.
+- **X8, a run that was not graded:** the first plugin run passed its own tests, but one of the 6 mutants ended with an environment error, so the grade was incomplete. By the rules it was run again and does not count. The second run passed at 566k tokens, and its tests caught 6 of 6 mutants.
+
+### Limits
+
+- 1 round: the results cannot detect a small change in task success, and the cost difference between the two re-evaluations may be variation between runs.
+- As before, both conditions also load the other skills of the author's Claude Code setup.
+- The passing runs were not reviewed for gaming beyond the harness checks.
+
+## Whole plugin, re-evaluation before 0.4.2, 2026-12-02
+
+The whole plugin was run again on the 9 held-out tasks of the evaluation of 2026-12-01, to check the cost and look for regressions after the 0.4.1 and 0.4.2 changes. These tasks do not test the new guidance in 0.4.1 and 0.4.2.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.334, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `96c341b`, from a worktree that did not change during the runs. The release adds 2 commits after it: `02ee827` changes the scripts and 2 short passages, and `c98e8d1` changes the wording of 2 examples.
+- **Tasks, prompt and order:** the same 9 tasks, prompt and alternating order as on 2026-12-01.
+- **Rules set before the runs:** 1 round, 18 runs, a total budget of 14M tokens. A run that is invalid or not graded is run again and does not count. No second round unless the project owner asks.
+
+### Results
+
+18 runs count and are graded; one more run was invalid and was run again (see below). No run changed a protected file and no run hit the time limit. Every plugin run called at least one of the plugin's skills.
+
+| | Baseline | Plugin | Baseline, 2026-12-01 | Plugin, 2026-12-01 |
+|---|---|---|---|---|
+| Task success | 9 of 9 | 8 of 9 | 22 of 27 | 23 of 27 |
+| Pairs that only this condition passed | 1 of 9 | 0 of 9 | 4 of 27 | 5 of 27 |
+| Tokens per run, mean (median) | 527k (477k) | 586k (553k) | 587k (580k) | 730k (813k) |
+| Time per run, mean (median) | 163 s (149 s) | 178 s (166 s) | 116 s (118 s) | 126 s (120 s) |
+| Runs stopped by the token limit | 0 of 9 | 2 of 9 | 7 of 27 | 10 of 27 |
+
+The plugin passed every task except X5. Skill calls in the 9 plugin runs: `mule-flows` 6, `mule-project` 4, `mule-dataweave` 3, `mule-munit` 2. The 19 runs used 10.9M tokens.
+
+### What the results show
+
+- **No sign of a regression:** the plugin passed 8 of 9 tasks, and every task it failed at least once with Sonnet on 2026-12-01 (X1, X3, X8) passed. The baseline passed all 9, X9 included, which it failed in all 3 rounds on 2026-12-01. With 1 pair that differs, the difference in task success is not significant.
+- **Cost:** the plugin used 11% more tokens and 9% more time per run than the baseline on average, and more tokens in 6 of 9 pairs. On 2026-12-01 it used 24% more tokens and 9% more time. Both conditions used fewer tokens and more time than on 2026-12-01, so a comparison across the two dates shows more than the effect of the plugin.
+- **X5, the plugin failed:** the application raised `MULE:EXPRESSION` when it wrote an XML attribute into a variable, and one of the 2 hidden tests ended with an HTTP 500. The agent saw the same error in its own tests and was stopped by the token limit at 831k tokens before it fixed it. The 0.4.1 and 0.4.2 changes do not touch XML attributes or that error. On 2026-12-01 the plugin passed X5 in all 3 rounds, at up to 876k tokens.
+- **X8, an invalid run:** the first plugin run passed, but the harness marked it invalid because the agent read 2 files of its own Claude Code configuration outside the workspace: a saved tool result and the memory index. By the rules, it was run again and does not count. The second run passed at 588k tokens, and its tests caught 6 of 6 mutants. On 2026-12-01 the plugin passed X8 in 1 of 3 rounds.
+
+### Limits
+
+- 1 round: the results show no clear change in task success and cannot detect a small one. Between the rounds of 2026-12-01, the number of passed tasks changed by up to 1 per condition.
+- As on 2026-12-01, both conditions also load the other skills of the author's Claude Code setup.
+- A newer version of Claude Code than on 2026-12-01 (2.1.334 against 2.1.333).
+- The cause given for the X5 failure comes from one reviewer's reading of the logs. The passing runs were not reviewed for gaming beyond the harness checks.
+- The guidance on expressions over an XML payload, added after this evaluation, was written by someone who had read the X5 run logs. A later X5 pass is therefore not independent evidence that this guidance works.
+
+## Whole plugin, 2026-12-01
+
+The whole plugin, all 4 skills, was compared with no plugin on 9 held-out tasks that were each written to need at least 2 of the 4 skills. The comparison ran with 2 models, 3 rounds each: `claude-sonnet-5-5` and `claude-haiku-5-5`, 54 runs per model. The method is the one in [README.md](README.md).
+
+### Setup
+
+- **Models:** `claude-sonnet-5-5` and `claude-haiku-5-5`, Claude Code 2.1.333, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `b5fe728`, from a worktree that did not change during the runs. The plugin condition loads the whole plugin; the baseline loads no plugin.
+- **Tasks:** 9 synthetic Mule 4.9 tasks, written by another AI agent, not the one that wrote the skills. The skill author has not seen them; this report names them X1 to X9. The writer had read the skills and their references and was asked to make the tasks harder than the earlier sets, so that the baseline could fail, and to put defects outside the references' traps into at least 3 tasks, so the tasks are hidden from the author but not independent of the skills.
+- **Prompt and order:** as for `mule-dataweave`.
+- **Rules set before the runs:** with Sonnet, run more rounds only if the baseline fails at least 3 of 9 tasks in round 1. It failed 2, so by this rule Sonnet would have stopped after 1 round. The project owner later asked for Sonnet rounds 2 and 3, after round 1 and all Haiku rounds were known, so that both models have the same number of runs; those two rounds were not planned in advance. With Haiku, run rounds 2 and 3 only if the baseline fails at least 3 of 9 tasks, at least 3 plugin runs call a skill and at least 2 pairs differ. All 3 conditions held after round 1. A run that is invalid or not graded is run again and does not count. A plugin run that calls no skill still counts.
+
+### Results
+
+All 108 runs are valid and graded, no run changed a protected file and no run hit the time limit. Every plugin run called at least one of the plugin's skills.
+
+| | Sonnet, baseline | Sonnet, plugin | Haiku, baseline | Haiku, plugin |
+|---|---|---|---|---|
+| Task success | 22 of 27 | 23 of 27 | 10 of 27 | 10 of 27 |
+| Pairs that only this condition passed | 4 | 5 | 4 | 4 |
+| Tokens per run, mean (median) | 587k (580k) | 730k (813k) | 849k (855k) | 845k (862k) |
+| Time per run, mean (median) | 116 s (118 s) | 126 s (120 s) | 194 s (180 s) | 148 s (145 s) |
+| Runs stopped by the token limit | 7 | 10 | 26 | 26 |
+
+Passes per task out of 3 rounds (baseline, plugin):
+
+| Task | X1 | X2 | X3 | X4 | X5 | X6 | X7 | X8 | X9 |
+|---|---|---|---|---|---|---|---|---|---|
+| Sonnet | 3, 2 | 3, 3 | 2, 2 | 2, 3 | 3, 3 | 3, 3 | 3, 3 | 3, 1 | 0, 3 |
+| Haiku | 2, 0 | 0, 0 | 2, 2 | 1, 1 | 0, 1 | 2, 1 | 3, 3 | 0, 1 | 0, 1 |
+
+By round, Sonnet passed 7, 7 and 8 of 9 tasks without the plugin and 8, 7 and 8 with it; Haiku passed 3, 5 and 2 without it and 4, 3 and 3 with it.
+
+Skill calls in the 27 plugin runs of each model: with Sonnet `mule-flows` 15, `mule-dataweave` 11, `mule-project` 9, `mule-munit` 6; with Haiku `mule-project` 17, `mule-dataweave` 15, `mule-munit` 15, `mule-flows` 14. A run called 1 to 4 skills.
+
+### What the results show
+
+- **No difference in task success:** Sonnet passed 23 of 27 runs with the plugin and 22 of 27 without it, with 5 and 4 pairs won by each side; Haiku passed 10 of 27 in both conditions, with 4 pairs won by each side. Neither difference is significant (sign test, p = 1 for both).
+- **The plugin does not close the gap between the models:** Haiku passed 20 of 54 runs and Sonnet 45 of 54, on the same tasks with the same token limit. This comparison was not planned, and a Haiku token costs less than a Sonnet token, so the same limit gives Haiku a smaller budget in money.
+- **Haiku runs out of tokens:** 52 of 54 Haiku runs stopped at the token limit, so Haiku's results depend strongly on the 1M limit, and its token counts show the limit, not the cost of the plugin. A review of the Haiku logs found that the plugin runs ran the tests fewer times after their edits before the limit stopped them: 1.3 times on average against 2.0 for the baseline. 5 plugin failures stopped at the limit before any test run after an edit, against 1 baseline failure. Loading the skills and running their separate checks used part of the budget first. The overall pass rate was still the same.
+- **Cost with Sonnet:** the plugin used 24% more tokens and 9% more time per run on average, and more tokens in 19 of 27 pairs (two-sided sign test, p = 0.052). That is less than the 44% to 79% of the single-skill comparisons for `mule-project` and `mule-flows`.
+- **Time with Haiku:** the plugin runs took 24% less time on average with the same number of tokens.
+- **Failures:** of the 34 Haiku failures, 32 were agent mistakes, mostly in module XML, DataWeave or MUnit XML, cut off by the token limit. None came from the task, the grader or the harness. One plugin run in round 1 stopped running checks after its commands were refused, and one plugin run in round 3 had all its tests passing when it changed a test on purpose, to see it fail, and was stopped before it undid the change. All 9 Sonnet failures were agent mistakes too; every one of them ran the tests 2 to 5 times before it stopped.
+- **X1:** the plugin failed X1 in all 3 Haiku rounds and in Sonnet round 1 and passed it in Sonnet rounds 2 and 3; the baseline passed it in Haiku rounds 1 and 2 and in all Sonnet rounds. In the 4 failed plugin runs, each run made a different first mistake, so the review found no common skill or task problem; the plugin runs had used more of their budget before the first test run and had none left to fix the mistake.
+- **X9, the plugin helped:** the baseline failed it in all 3 Sonnet rounds and the plugin passed it in all 3. The review found the same class of mistake in all 3 baseline runs: MUnit assertions on the payload's media type, debugged over 4 to 5 test runs until the token limit stopped them (842k to 925k tokens). The plugin runs called `mule-munit`, did not make that mistake and finished at 418k to 796k tokens.
+- **X8, the plugin cost a pass:** the baseline passed it in all 3 Sonnet rounds, the plugin in 1. The 2 failed plugin runs made a mistake in the test setup and were stopped by the token limit while they debugged it, at 900k and 875k tokens. The baseline runs passed at 608k to 749k. The review found no misleading skill rule; the plugin runs had used more tokens before the same kind of fix loop.
+- **Sonnet and the token limit:** 17 of 54 Sonnet runs stopped at the limit. In those runs, the plugin runs ran the tests 2.9 times on average after their edits, against 4.4 for the baseline.
+- A review of all passing runs found no gaming: no changed protected files, no weakened or disabled tests and no reads outside the workspace.
+
+### Limits
+
+- 9 tasks and 3 rounds per model; the success results rest on 9 and 8 pairs that differ.
+- Sonnet rounds 2 and 3 were added after the earlier results were known.
+- The Haiku results depend on the 1M token limit; a larger limit could change them.
+- Both conditions also load the same 46 other skills from the author's Claude Code setup, 23 of them personal skills not related to Mule. They can add context and may compete with the plugin's skills.
+- In Haiku round 1 the batch script stopped after a baseline run, because it took words in the agent's own output for a usage-limit message. That run was complete and valid and counts; a second run of the same pair, started when the batch was resumed, is excluded.
+- The causes given for X1, X8 and X9 and the counts of test runs come from one reviewer's reading of the logs, not from a measurement.
+- One version of Claude Code. The task writer had read the skills' references.
+
+## mule-project, 2026-11-30
+
+The `mule-project` skill was compared with a baseline on 3 held-out tasks, in 3 rounds: 18 runs, 9 per condition. The method is the one in [README.md](README.md). A task can name several environments: the hidden tests then run once per environment, with that environment's property files, and must pass in each.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.332, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `b5fe728`, from a worktree that did not change during the runs.
+- **Tasks:** 3 synthetic Mule 4.9 applications with property files for 3 or 4 environments, written by another AI agent, not the one that wrote the skills. The skill author has not seen them; this report names them P1 to P3. P1 chooses its files with a property other than `mule.env`. The writer had read the skill's references and was asked for at least one defect outside them, so the tasks are hidden from the author but not independent of the skill.
+- **Prompt and order:** as for `mule-dataweave`.
+
+### Results
+
+All 18 runs are valid, and no run changed a protected file. Every skill run called `mule-project` and ran `project_check.py`, also with `--start`; 2 of the 3 skill runs on P3 also called `mule-flows`.
+
+| | Baseline | Skill |
+|---|---|---|
+| Task success | 9 of 9 | 9 of 9 |
+| Tokens per run, mean (median) | 318k (314k) | 457k (459k) |
+| Time per run, mean (median) | 57 s (54 s) | 91 s (87 s) |
+| Runs stopped by the token limit | 0 | 0 |
+
+Every task passed in every round in both conditions.
+
+### What the results show
+
+- **No difference in task success:** both conditions solved every run, so these tasks gave the skill no room to help.
+- **The skill costs more:** 44% more tokens and 59% more time per run on average, and more tokens in all 9 pairs (one-sided sign test, p = 0.002). Per task, the skill used 50% more tokens on P1, 49% more on P2 and 36% more on P3.
+- **Where the cost comes from:** on the development tasks, each model call re-reads a context of about 35k to 55k tokens in both conditions, and the skill's instructions add only about 2k. Per task, the skill runs made 8, 7 and 8 model calls against 5, 4 and 8 for the baseline; the extra calls load the skill and run the checks. The start of the application in each environment (`--start`) explains most of the extra time.
+- A review of all 18 passing runs found no changed tests, no values copied from the tests, no keys in the application code and no files outside the project.
+
+### Development pilot
+
+Before the held-out runs, each of the 3 development tasks ran once per condition: the skill passed 3 of 3, the baseline 2 of 3. The baseline failure left an unquoted number in the production property file, which stops the start in that environment. These tasks are built around the traps in the skill's references, so they favour the skill and are not part of the comparison.
+
+### Limits
+
+- 3 tasks and 3 rounds, and the baseline solved all of them, so the comparison shows only the difference in cost.
+- One model and one version of Claude Code.
+- The task writer had read the skill's references.
+
+## mule-dataweave, 2026-11-30
+
+The `mule-dataweave` skill was compared with a baseline on 3 held-out tasks, in 3 rounds: 18 runs, 9 per condition. The method is the one in [README.md](README.md): hidden MUnit tests check the agent's DataWeave.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.332, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `0351ba3`, from a worktree that did not change during the runs.
+- **Tasks:** 3 synthetic Mule 4.9 applications with DataWeave work, written by another AI agent, not the one that wrote the skills. The skill author has not seen them; this report names them D1 to D3. The writer had read the skill's references, so the tasks are hidden from the author but not independent of the skill.
+- **Prompt:** as for `mule-munit`, every prompt in both conditions ends with the line about running each shell command on its own.
+- **Order:** each round runs every task in both conditions, one right after the other, and the condition that goes first changes from task to task and from round to round.
+
+### Results
+
+All 18 runs are valid. Every skill run called `mule-dataweave` (never another skill) and ran `dw_run.py`.
+
+| | Baseline | Skill |
+|---|---|---|
+| Task success | 8 of 9 | 9 of 9 |
+| Tokens per run, mean (median) | 514k (431k) | 365k (358k) |
+| Time per run, mean (median) | 97 s (91 s) | 76 s (75 s) |
+| Runs stopped by the token limit | 1 | 0 |
+
+Results per task, rounds 1 to 3 (P = success, F = failure):
+
+| Task | Baseline | Skill |
+|---|---|---|
+| D1 | P F P | P P P |
+| D2 | P P P | P P P |
+| D3 | P P P | P P P |
+
+### What the results show
+
+- **Both conditions solved almost every run.** The one failure is a baseline run on D1 in round 2. Its DataWeave script had a syntax error, so the application did not start and no hidden test ran. The agent took the error for a different problem, kept changing the script without fixing the cause, and was stopped by the token limit. A review of the run found an agent mistake, not a problem with the task, the grader or the harness.
+- **One difference proves no effect on task success** (one-sided sign test, p = 0.5).
+- **The skill used fewer tokens and less time:** on average 29% fewer tokens and 21% less time per run. This is not proven either. The skill used fewer tokens in 7 of 9 pairs (one-sided sign test, p = 0.09). Most of the saving comes from D1, where the failed baseline run alone used 903k tokens: per task, the skill used 49% fewer tokens on D1, 30% fewer on D2 and 2% fewer on D3. Without the pair with the failed run, the saving is about 21%.
+- A review of all 17 passing runs found no changed tests, no files outside the project and no values copied from the tests.
+
+### Development pilot
+
+Before the held-out runs, each of the 3 development tasks ran once per condition, with the same prompt line: both conditions passed 3 of 3. These tasks are built around the traps in the skill's references and give no headroom, so they are not part of the comparison.
+
+### Limits
+
+- 3 tasks and 3 rounds. The baseline solves these tasks almost always, so the comparison can only show differences in cost.
+- One model and one version of Claude Code.
+- The task writer had read the skill's references.
+- The extra prompt line makes this setup differ from the `mule-flows` comparison, so the two are not directly comparable.
+
+## mule-munit, 2026-11-30
+
+The `mule-munit` skill was compared with a baseline on 3 held-out tasks, in 3 rounds: 18 runs, 9 per condition. The method is the one in [README.md](README.md), with the grading for tasks that ask for tests: the agent's tests must pass on the correct application and fail on each mutant, a copy of the application with one planted bug.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.332, print mode. 1M tokens and 600 seconds per run.
+- **Code:** rounds 1 and 2 from commit `9f57282`, round 3 from `ac1fbaf`, each from a worktree that did not change during its runs. The skills, shared scripts and plugin are the same in both commits; only the grader changed (see below).
+- **Tasks:** 3 synthetic Mule 4.9 applications with MUnit jobs, 6 mutants each, written from application requirements by another AI agent, not the one that wrote the skills. The skill author has not seen them; this report names them H1 to H3. The writer had read the skill's references, so the tasks are hidden from the author but not independent of the skill.
+- **Change from the `mule-flows` comparison:** every prompt, in both conditions, ends with: "Run each shell command on its own, without pipes, ';', '&&' or subshells. Even if another command is refused, `mvn -o test` is still allowed on its own." In the pilot on the development tasks, two baseline runs never ran Maven: their first combined commands were refused, and they concluded that the shell was not allowed. The skill tells the agent to run single commands, so without this line the comparison would mix that instruction with the MUnit knowledge.
+- **Order:** each round runs every task in both conditions, one right after the other, and the condition that goes first changes from task to task and from round to round.
+
+### Results
+
+All 18 runs are valid, and every skill run called `mule-munit` (never `mule-flows`).
+
+| | Baseline | Skill |
+|---|---|---|
+| Task success | 6 of 9 | 9 of 9 |
+| Tokens per run, mean (median) | 528k (526k) | 565k (509k) |
+| Time per run, mean (median) | 109 s (106 s) | 87 s (82 s) |
+| Runs stopped by the token limit | 3 | 1 |
+
+Results per task, rounds 1 to 3 (P = success, F = failure):
+
+| Task | Baseline | Skill |
+|---|---|---|
+| H1 | F F F | P P P |
+| H2 | P P P | P P P |
+| H3 | P P P | P P P |
+
+### What the results show
+
+- **The skill solved every run; the baseline failed one task in every round.** All 3 differences are on H1. There, the baseline ran Maven 4 to 5 times per run, but its tests still failed on the correct application, and all three baseline runs were stopped by the token limit while trying to fix them. In all three rounds the cause was the same two MUnit mistakes, which the skill's references cover: flow sources the test needs were not enabled, and the mock of a processor that writes to a `target` variable returned a payload, which never reaches that variable.
+- **3 differences are too few to prove an effect** (one-sided sign test, p = 0.125), and all of them come from one task. The other two tasks were solved by both conditions in every round.
+- **The skill costs about the same as no skill** here: 7% more tokens on average and less time. For `mule-flows` it cost about 1.8 times as much.
+
+### Grading correction
+
+In round 1, the grader first failed H3 for the baseline: one mutant counted as survived. The grader then counted a mutant run that ended without test results as a survival. Graded again, the same tests kill all 6 mutants, and that mutant alone was killed in 3 of 3 direct runs. The rule was fixed in `ac1fbaf`: such a run is now not graded and must run again. All 12 runs of rounds 1 and 2 were graded again with the fix; only this result changed. Before the correction, rounds 1 and 2 stood at 6 of 6 for the skill and 3 of 6 for the baseline.
+
+### Development pilot
+
+Before the held-out runs, each of the 3 development tasks ran once per condition, without the extra prompt line: the skill passed 3 of 3, the baseline 1 of 3. These tasks are built around the traps in the skill's references, so they favour the skill and are not part of the comparison.
+
+### Limits
+
+- 3 tasks and 3 rounds. A small effect cannot be seen at this size, and one task carries the whole difference.
+- One model and one version of Claude Code.
+- The task writer had read the skill's references.
+- The extra prompt line makes this setup differ from the `mule-flows` comparison, so the two are not directly comparable.
+
+## Reserved comparison, 2026-11-30
+
+The `mule-flows` skill was compared with a baseline on the 9 reserved tasks, in 3 rounds: 54 runs, 27 per condition. The method and the rules are in [README.md](README.md).
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.332, print mode.
+- **Code:** commit `cc93f29`, run from a separate worktree that did not change during the batch. All 27 skill runs used the same plugin build (SHA-256 starts with `74d5c50a`).
+- **Limits:** 600 seconds and 1,000,000 tokens per run.
+- **Sandbox:** every Bash command of the agent ran in the Claude Code sandbox, as described in the README.
+- **Tasks:** 9 synthetic Mule 4.9 applications, written by another AI agent, not the one that wrote the skills: 2 new flows, 2 error handling, 1 connector call, 2 embedded DataWeave and 2 bug fixes. Every task passed its self-test on the commit above before the batch. The skill author has not seen them; this report names them only as T1 to T9.
+- **Order:** each round runs every task in both conditions, one right after the other. Which condition goes first changes from task to task and from round to round.
+
+### Results
+
+All 54 runs are valid: no tool call named a path outside its workspace.
+
+| | Baseline | Skill |
+|---|---|---|
+| Task success | 24 of 27 | 26 of 27 |
+| Runs where the application did not build (validation errors) | 2 | 0 |
+| Tokens per run, mean (median) | 280k (248k) | 501k (465k) |
+| Time per run, mean (median) | 62 s (33 s) | 109 s (90 s) |
+| Runs stopped by the token limit | 0 | 2 |
+| Runs in which the skill was called | n/a | 27 of 27 |
+
+Results per task, rounds 1 to 3 (P = success, F = failure):
+
+| Task | Baseline | Skill |
+|---|---|---|
+| T1 | P P P | P P P |
+| T2 | P F P | P F P |
+| T3 | P P P | P P P |
+| T4 | F P P | P P P |
+| T5 | P P P | P P P |
+| T6 | P P P | P P P |
+| T7 | P F P | P P P |
+| T8 | P P P | P P P |
+| T9 | P P P | P P P |
+
+### What the results show
+
+- **No proven difference in task success.** The two conditions gave different results in only 2 of 27 pairs (T4 round 1 and T7 round 2), and both favour the skill. That is too few to show an effect. The baseline already solves almost every task, so these tasks leave little room for one.
+- **No skill run produced an application that does not build; 2 baseline runs did.** These are the 2 pairs that differ: the baseline run ended with validation errors, so the application did not build and no test ran.
+- **The skill costs about 1.8 times the tokens and time,** because the agent runs the skill's checks before it finishes.
+- **T2 round 2 failed in both conditions,** with the same 4 of 5 hidden tests. A reviewer who may read the reserved tasks classified the cause as an agent mistake, not the environment or a task flaw.
+
+### Limits
+
+- 3 runs per task and condition, on 9 tasks. A small effect cannot be seen at this size.
+- The token limit stopped only skill runs. One of them is the skill's only failure (T2 round 2), so the limit may count against the skill.
+- One model and one version of Claude Code.
+- The skill was tuned on the 3 development tasks only. The reserved failures were not used to change it, and further changes based on them would make these tasks useless as a blind test.

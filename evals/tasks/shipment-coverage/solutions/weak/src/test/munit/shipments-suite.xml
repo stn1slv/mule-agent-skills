@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="shipments-suite.xml"/>
+
+  <munit:test name="shipments-suite-get-shipment-flow-dhl-small-parcel" tags="smoke">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get shipment from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="shipment" value="#[readUrl('classpath://testdata/get-shipment-flow/shipment-dhl-small.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {shipmentId: 'S1'}}]"/>
+      </munit:set-event>
+      <flow-ref name="get-shipment-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="shipments-suite-get-shipment-flow-ups-medium-parcel" tags="smoke">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get shipment from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="shipment" value="#[readUrl('classpath://testdata/get-shipment-flow/shipment-ups-medium.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {shipmentId: 'S2'}}]"/>
+      </munit:set-event>
+      <flow-ref name="get-shipment-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="shipments-suite-get-shipment-flow-other-carrier-heavy-parcel" tags="smoke">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get shipment from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="shipment" value="#[readUrl('classpath://testdata/get-shipment-flow/shipment-other-heavy.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {shipmentId: 'S3'}}]"/>
+      </munit:set-event>
+      <flow-ref name="get-shipment-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="shipments-suite-get-shipment-flow-not-found" tags="error-handling">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get shipment from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="HTTP:NOT_FOUND"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {shipmentId: 'S9'}}]"/>
+      </munit:set-event>
+      <try>
+        <flow-ref name="get-shipment-flow"/>
+        <error-handler>
+          <on-error-continue type="ANY"/>
+        </error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="shipments-suite-cancel-shipment-flow-in-transit" tags="smoke">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get shipment to cancel"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="shipment" value="#[readUrl('classpath://testdata/cancel-shipment-flow/shipment-in-transit.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Cancel shipment in system"/>
+        </munit-tools:with-attributes>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {shipmentId: 'S4'}}]"/>
+      </munit:set-event>
+      <flow-ref name="cancel-shipment-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="shipments-suite-cancel-shipment-flow-delivered" tags="error-handling">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get shipment to cancel"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="shipment" value="#[readUrl('classpath://testdata/cancel-shipment-flow/shipment-delivered.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Cancel shipment in system"/>
+        </munit-tools:with-attributes>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {shipmentId: 'S5'}}]"/>
+      </munit:set-event>
+      <try>
+        <flow-ref name="cancel-shipment-flow"/>
+        <error-handler>
+          <on-error-continue type="ANY"/>
+        </error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

@@ -1,0 +1,21 @@
+{
+  "id": "get-order",
+  "kind": "development",
+  "title": "Implement GET /orders/{orderId} with a system API call, mapping and a 404 problem response",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/main/resources/api/",
+    "src/test/munit/orders-exp-api-suite.xml"
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 4,
+  "solutions": {
+    "reference": "pass",
+    "broken-total": "fail",
+    "broken-not-found": "fail",
+    "broken-wrong-path": "fail",
+    "broken-unused-property": "fail"
+  }
+}

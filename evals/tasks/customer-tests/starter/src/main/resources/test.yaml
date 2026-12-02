@@ -1,0 +1,13 @@
+customers:
+  sys:
+    host: "localhost"
+    port: "8091"
+    basePath: "/api/v1"
+    protocol: "HTTP"
+    timeout: "2000"
+audit:
+  sys:
+    host: "localhost"
+    port: "8092"
+    basePath: "/api/v1"
+    protocol: "HTTP"

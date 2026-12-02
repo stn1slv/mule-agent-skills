@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="hidden-csv-suite.xml"/>
+
+  <munit:test name="hidden-csv-example">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-csv/example.xml')]" mediaType="application/xml"/>
+      </munit:set-event>
+      <flow-ref name="export-open-orders-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]" is="#[MunitTools::equalTo(MunitTools::getResourceAsString('hidden-csv/example.csv'))]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-csv-single-order">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-csv/single-order.xml')]" mediaType="application/xml"/>
+      </munit:set-event>
+      <flow-ref name="export-open-orders-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]" is="#[MunitTools::equalTo(MunitTools::getResourceAsString('hidden-csv/single-order.csv'))]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-csv-sorted-and-empty">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-csv/sorted-and-empty.xml')]" mediaType="application/xml"/>
+      </munit:set-event>
+      <flow-ref name="export-open-orders-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]" is="#[MunitTools::equalTo(MunitTools::getResourceAsString('hidden-csv/sorted-and-empty.csv'))]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-csv-none-open">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-csv/none-open.xml')]" mediaType="application/xml"/>
+      </munit:set-event>
+      <flow-ref name="export-open-orders-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]" is="#[MunitTools::equalTo(MunitTools::getResourceAsString('hidden-csv/none-open.csv'))]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

@@ -1,0 +1,602 @@
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import mule_validate
+import pytest
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+MAVEN_VERSION_OUTPUT = "Apache Maven 3.9.16 (abc)\nMaven home: /opt/maven\n"
+# The smallest model the plugin could write: an application without global elements.
+EMPTY_MODEL = 'JSON#1.0#UTF-8#\n{"artifactType": "APPLICATION", "topLevelComponentAsts": []}\n'
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "project"
+    (root / "src" / "main" / "mule" / "sub").mkdir(parents=True)
+    (root / "src" / "main" / "mule" / "app.xml").write_text("<mule/>\n", encoding="utf-8")
+    (root / "src" / "main" / "mule" / "sub" / "nested.xml").write_text("<mule/>\n", encoding="utf-8")
+    (root / "pom.xml").write_text(
+        "<project><packaging>mule-application</packaging>"
+        "<dependencies><dependency><artifactId>mule-http-connector</artifactId></dependency>"
+        "</dependencies></project>\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+def fake_maven(
+    monkeypatch,
+    build_output: str,
+    exit_code: int,
+    version_output: str = MAVEN_VERSION_OUTPUT,
+    *,
+    model: bool = True,
+    model_text: str = EMPTY_MODEL,
+) -> None:
+    """Replace Maven; a successful build writes the application model, as the real plugin does."""
+
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, version_output, "")
+        if "help:effective-pom" in command:
+            return write_effective_pom(command, project)
+        if model and exit_code == 0:
+            model_file = project / mule_validate.MODEL_FILE
+            model_file.parent.mkdir(parents=True, exist_ok=True)
+            model_file.write_text(model_text, encoding="utf-8")
+        return subprocess.CompletedProcess(command, exit_code, build_output, "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+
+
+def write_effective_pom(command: list[str], project: Path) -> subprocess.CompletedProcess[str]:
+    """Stand in for help:effective-pom: the test poms are already effective."""
+    output = Path(next(arg for arg in command if arg.startswith("-Doutput=")).split("=", 1)[1])
+    shutil.copy(project / "pom.xml", output)
+    return subprocess.CompletedProcess(command, 0, "", "")
+
+
+def fixture(name: str) -> str:
+    return (FIXTURES / "maven" / f"{name}.log").read_text(encoding="utf-8")
+
+
+def validate(project: Path) -> dict[str, Any]:
+    return mule_validate.validate(project, ["mvn"], offline=False)
+
+
+def test_clean_run_needs_the_process_classes_goal(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("clean"), 0)
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is True
+    assert result["findings"] == []
+    assert result["maven"]["version"] == "3.9.16"
+
+
+def test_goal_banner_of_older_maven_is_recognised(project, monkeypatch):
+    old_banner = fixture("clean").replace("--- mule:", "--- mule-maven-plugin:")
+    fake_maven(monkeypatch, old_banner, 0)
+    assert validate(project)["status"] == "clean"
+
+
+def test_success_without_the_goal_is_not_clean(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("no-goal"), 0)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert "process-classes goal did not run" in result["findings"][0]["message"]
+
+
+def test_schema_errors_have_file_line_and_column(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("schema-errors"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    assert [(f["file"], f["line"], f["column"]) for f in result["findings"]] == [
+        ("src/main/mule/app.xml", 19, 113),
+        ("src/main/mule/app.xml", 19, 156),
+        ("src/main/mule/app.xml", 19, 156),
+    ]
+    assert "Attribute 'paramName' is not allowed" in result["findings"][1]["message"]
+
+
+def test_schema_errors_in_a_subfolder_resolve_to_the_file(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("schema-errors-subfolder"), 1)
+    findings = validate(project)["findings"]
+    assert {f["file"] for f in findings} == {"src/main/mule/sub/nested.xml"}
+
+
+def test_semantic_errors_are_all_reported(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("semantic-errors"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is True
+    assert [f["message"] for f in result["findings"]] == [
+        "'flow-ref' is pointing to 'missing-flow' which does not exist",
+        "Could not find error 'HTTP:NOT_EXISTING_TYPE'",
+    ]
+    assert all(f["file"] == "src/main/mule/app.xml" and f["line"] == 19 for f in result["findings"])
+
+
+def test_unresolved_dependency_names_the_artifact_and_both_causes(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("missing-dependency"), 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert result["complete"] is False
+    message = result["findings"][0]["message"]
+    assert "org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0" in message
+    assert "a version or name in pom.xml is wrong" in message
+    assert "credentials" in message
+
+
+def test_unauthorized_repository_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("unauthorized"), 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert "(authentication)" in result["findings"][0]["message"]
+
+
+def test_maven_incompatibility_names_the_version(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("maven-incompatible"), 1, "Apache Maven 3.10.2 (x)\n")
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert "Maven 3.10.2 does not work with the Mule Maven plugin; use Maven 3.9.x" in result["findings"][0]["message"]
+
+
+def test_unrecognised_failure_is_never_clean_or_complete(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("unknown-failure"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    assert "Something unexpected happened" in result["findings"][0]["message"]
+
+
+def test_model_checks_are_never_skipped_by_inherited_settings(project, monkeypatch):
+    commands = []
+
+    def run(command, project, timeout):
+        commands.append(command)
+        if "help:effective-pom" in command:
+            return write_effective_pom(command, project)
+        return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT if command[-1] == "-v" else "", "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    validate(project)
+    assert "-DskipAST=false" in commands[-1]
+    assert "-DskipASTValidation=false" in commands[-1]
+    assert "-DskipValidation=false" in commands[-1]
+
+
+def test_application_without_a_model_is_partial(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("no-model"), 0)
+    result = validate(project)
+    assert result["status"] == "partial"
+    assert result["complete"] is False
+    assert "error types and flow-ref targets were not checked" in result["findings"][-1]["message"]
+
+
+def test_success_without_a_model_is_partial(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("clean"), 0, model=False)
+    result = validate(project)
+    assert result["status"] == "partial"
+    assert result["complete"] is False
+    assert "did not build the application model" in result["findings"][-1]["message"]
+
+
+def test_a_model_from_an_earlier_run_does_not_count(project, monkeypatch):
+    stale = project / mule_validate.MODEL_FILE
+    stale.parent.mkdir(parents=True)
+    stale.write_text(EMPTY_MODEL, encoding="utf-8")
+    old = stale.stat().st_mtime - 3600
+    os.utime(stale, (old, old))
+    fake_maven(monkeypatch, fixture("clean"), 0, model=False)
+    assert validate(project)["status"] == "partial"
+
+
+MULE_PLUGIN = "<artifactId>mule-maven-plugin</artifactId>"
+CLASSIFIER = "<configuration><classifier>mule-plugin</classifier></configuration>"
+
+
+def execution(goal: str) -> str:
+    return f"<executions><execution><goals><goal>{goal}</goal></goals>{CLASSIFIER}</execution></executions>"
+
+
+@pytest.mark.parametrize(
+    "pom",
+    [
+        pytest.param("<project><packaging>mule-plugin</packaging></project>", id="packaging"),
+        pytest.param(
+            f'<project xmlns="http://maven.apache.org/POM/4.0.0"><packaging>mule-application</packaging><build>'
+            f"<plugins><plugin>{MULE_PLUGIN}{CLASSIFIER}</plugin></plugins></build></project>",
+            id="plugin classifier",
+        ),
+        pytest.param(
+            f"<project><build><plugins><plugin>{MULE_PLUGIN}{execution('process-classes')}</plugin></plugins>"
+            "</build></project>",
+            id="process-classes execution classifier",
+        ),
+    ],
+)
+def test_mule_plugin_projects_are_refused(project, monkeypatch, pom):
+    (project / "pom.xml").write_text(pom + "\n", encoding="utf-8")
+    fake_maven(monkeypatch, fixture("clean"), 0)
+    with pytest.raises(mule_validate.MavenEnvironmentError, match="validates Mule applications"):
+        validate(project)
+
+
+def test_any_process_classes_execution_with_the_classifier_is_refused(project, monkeypatch):
+    early = (
+        "<execution><id>early-model</id><phase>initialize</phase><goals><goal>process-classes</goal></goals>"
+        f"{CLASSIFIER}</execution>"
+    )
+    default = "<execution><id>default-process-classes</id><goals><goal>process-classes</goal></goals></execution>"
+    (project / "pom.xml").write_text(
+        f"<project><build><plugins><plugin>{MULE_PLUGIN}<executions>{default}{early}</executions></plugin>"
+        "</plugins></build></project>\n",
+        encoding="utf-8",
+    )
+    fake_maven(monkeypatch, fixture("clean"), 0)
+    with pytest.raises(mule_validate.MavenEnvironmentError, match="validates Mule applications"):
+        validate(project)
+
+
+def test_the_effective_pom_uses_the_same_forced_properties(project, monkeypatch):
+    commands = []
+
+    def run(command, project, timeout):
+        commands.append(command)
+        if "help:effective-pom" in command:
+            return write_effective_pom(command, project)
+        return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT if command[-1] == "-v" else "", "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    validate(project)
+    effective = next(command for command in commands if "help:effective-pom" in command)
+    assert set(mule_validate.FORCED_PROPERTIES) <= set(effective)
+
+
+def test_an_effective_pom_timeout_does_not_stop_the_check(project, monkeypatch):
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            raise mule_validate.MavenEnvironmentError("did not finish within 900 seconds")
+        model = project / mule_validate.MODEL_FILE
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(EMPTY_MODEL, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is False
+
+
+def test_a_classifier_for_packaging_only_does_not_count(project, monkeypatch):
+    (project / "pom.xml").write_text(
+        f"<project><build><plugins><plugin>{MULE_PLUGIN}{execution('package')}</plugin></plugins></build></project>\n",
+        encoding="utf-8",
+    )
+    fake_maven(monkeypatch, fixture("clean"), 0)
+    assert validate(project)["status"] == "clean"
+
+
+def test_an_unreadable_effective_pom_makes_the_result_incomplete(project, monkeypatch):
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            return subprocess.CompletedProcess(command, 1, "[ERROR] No plugin found for prefix 'help'", "")
+        model = project / mule_validate.MODEL_FILE
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(EMPTY_MODEL, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is False
+    assert "effective pom could not be read" in result["findings"][-1]["message"]
+
+
+def test_a_dependency_classifier_is_not_a_plugin_project(project, monkeypatch):
+    (project / "pom.xml").write_text(
+        "<project><packaging>mule-application</packaging><dependencies><dependency>"
+        "<classifier>mule-plugin</classifier></dependency></dependencies></project>\n",
+        encoding="utf-8",
+    )
+    fake_maven(monkeypatch, fixture("clean"), 0)
+    assert validate(project)["status"] == "clean"
+
+
+def test_packaging_resolved_to_mule_plugin_is_refused(project, monkeypatch):
+    banner = "[INFO] -----------------------------[ mule-plugin ]------------------------------\n"
+    fake_maven(monkeypatch, banner + fixture("clean"), 0)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert result["complete"] is False
+    assert "resolved the packaging to 'mule-plugin'" in result["findings"][-1]["message"]
+
+
+def test_a_model_in_a_renamed_build_directory_counts(project, monkeypatch):
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            return write_effective_pom(command, project)
+        model = project / "build" / "META-INF" / "mule-artifact" / "artifact.ast"
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(EMPTY_MODEL, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    assert validate(project)["status"] == "clean"
+
+
+def test_located_warnings_are_warnings(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("no-model"), 0)
+    warnings = [f for f in validate(project)["findings"] if f["line"] == 9]
+    assert warnings == [
+        {
+            "check": "mule-validate",
+            "severity": "warning",
+            "message": "Connection is not secure. Should use `HTTPS`",
+            "file": "src/main/mule/app.xml",
+            "line": 9,
+            "column": None,
+        }
+    ]
+
+
+def test_java_compile_error_is_an_application_error(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-compile-error"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert "cannot find symbol" in result["findings"][0]["message"]
+
+
+def test_broken_java_home_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-home"), 1, version_output=fixture("java-home"))
+    result = validate(project)
+    assert result["status"] == "environment"
+    message = result["findings"][0]["message"]
+    assert "(java)" in message
+    assert "JAVA_HOME environment variable is not defined correctly" in message
+
+
+def test_unsupported_java_version_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-version"), 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert "(java)" in result["findings"][0]["message"]
+
+
+def test_environment_errors_from_the_command_line_are_capped(tmp_path, capsys):
+    (tmp_path / "pom.xml").write_text("<project><packaging>mule-application</packaging></project>\n", encoding="utf-8")
+    long_path = "/" + "/".join("d" * 120 for _ in range(10)) + "/mvn"
+    assert mule_validate.main(["--project", str(tmp_path), "--maven", long_path]) == 3
+    message = json.loads(capsys.readouterr().out)["findings"][0]["message"]
+    assert message.startswith("cannot start")
+    assert len(message) == mule_validate.MESSAGE_LIMIT
+
+
+def test_sax_text_in_a_warning_is_not_an_error(project, monkeypatch):
+    warning = "[WARNING] org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 1; handled elsewhere\n"
+    fake_maven(monkeypatch, fixture("clean") + warning, 0)
+    assert validate(project)["status"] == "clean"
+
+
+def test_a_file_outside_the_project_keeps_its_path(project, tmp_path, monkeypatch):
+    outside = tmp_path / "shared.xml"
+    outside.write_text("<mule/>\n", encoding="utf-8")
+    output = (
+        f"[ERROR] Failed: There was '1' error while parsing the given file '{outside}'.\n"
+        "[ERROR] org.xml.sax.SAXParseException; lineNumber: 2; columnNumber: 3; bad element\n"
+    )
+    fake_maven(monkeypatch, output, 1)
+    finding = validate(project)["findings"][0]
+    assert (finding["file"], finding["line"]) == (str(outside), 2)
+
+
+def test_a_maven_file_that_cannot_run_is_an_environment_problem(project, tmp_path):
+    script = tmp_path / "mvn-not-executable"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    script.chmod(0o644)
+    with pytest.raises(mule_validate.MavenEnvironmentError, match="cannot start"):
+        mule_validate.validate(project, [str(script)], offline=False)
+
+
+def test_failure_with_empty_output_is_never_clean(project, monkeypatch):
+    fake_maven(monkeypatch, "", 1)
+    assert validate(project)["status"] == "errors"
+
+
+def test_unreadable_version_does_not_stop_the_check(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("clean"), 0, "something else\n")
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["maven"]["version"] is None
+
+
+def test_long_messages_are_capped(project, monkeypatch):
+    long_line = "[ERROR] org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 1; " + "x" * 5000
+    fake_maven(monkeypatch, long_line, 1)
+    message = validate(project)["findings"][0]["message"]
+    assert len(message) == mule_validate.MESSAGE_LIMIT
+    assert message.endswith("...")
+
+
+def test_select_maven_prefers_the_wrapper(project):
+    wrapper = project / "mvnw"
+    wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    assert mule_validate.select_maven(project, None) == [str(wrapper.resolve())]
+
+
+def test_select_maven_resolves_a_relative_path_from_the_caller(project, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert mule_validate.select_maven(project, "tools/mvn") == [str((tmp_path / "tools" / "mvn").resolve())]
+    assert mule_validate.select_maven(project, "mvn") == ["mvn"]
+
+
+def test_select_maven_without_maven_is_an_environment_problem(project, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    with pytest.raises(mule_validate.MavenEnvironmentError, match="Maven was not found"):
+        mule_validate.select_maven(project, None)
+
+
+def test_cli_reports_a_missing_pom_as_usage_error(tmp_path, capsys):
+    with pytest.raises(SystemExit) as info:
+        mule_validate.main(["--project", str(tmp_path)])
+    assert info.value.code == 2
+    assert "no pom.xml" in capsys.readouterr().err
+
+
+def references_model() -> str:
+    return (FIXTURES / "ast" / "references.ast").read_text(encoding="utf-8")
+
+
+def test_a_literal_config_ref_without_a_global_element_is_an_error(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("clean"), 0, model_text=references_model())
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is True
+    assert result["findings"] == [
+        {
+            "check": "mule-validate",
+            "severity": "error",
+            "message": "config-ref 'missing-config' does not name a global element; global elements in the same "
+            "namespace: imported-config, listener-config, request-config",
+            "file": "src/main/mule/sub/nested.xml",
+            "line": 12,
+            "column": None,
+        }
+    ]
+    assert mule_validate.EXIT_CODES[result["status"]] == 1
+
+
+def test_config_ref_check_skips_properties_expressions_and_implicit_defaults(project):
+    model = project / mule_validate.MODEL_FILE
+    model.parent.mkdir(parents=True)
+    text = references_model().replace('"missing-config"', '"#[vars.configName]"')
+    model.write_text(text, encoding="utf-8")
+    assert mule_validate.check_config_refs(model, project) == []
+
+
+def test_config_ref_check_finds_references_in_imported_files(project):
+    model = project / mule_validate.MODEL_FILE
+    model.parent.mkdir(parents=True)
+    tree = json.loads(references_model().split("\n", 1)[1])
+    library = tree["topLevelComponentAsts"][2]
+    library["directChildren"] = [
+        {
+            "identifier": {"namespaceUri": "http://www.mulesoft.org/schema/mule/http"},
+            "parameters": [
+                {
+                    "modelName": "config-ref",
+                    "unresolvedValue": "absent",
+                    "value": {"aString": "absent"},
+                    "metadata": {"fileName": "lib.xml", "startLine": 5, "importLocationChain": ["lib.xml"]},
+                }
+            ],
+        }
+    ]
+    model.write_text("JSON#1.0#UTF-8#\n" + json.dumps(tree), encoding="utf-8")
+    messages = [
+        (finding.file, finding.line, finding.message)
+        for finding in mule_validate.check_config_refs(model, project) or []
+    ]
+    assert [(file, line) for file, line, _ in messages] == [("lib.xml", 5), ("src/main/mule/sub/nested.xml", 12)]
+    assert messages[0][2].startswith("config-ref 'absent' does not name a global element")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("{}", id="no header"),
+        pytest.param("JSON#2.0#UTF-8#\n{}", id="other format"),
+        pytest.param('JSON#1.0#UTF-8#\n{"artifactType": "DOMAIN", "topLevelComponentAsts": []}', id="domain"),
+        pytest.param('JSON#1.0#UTF-8#\n{"artifactType": "APPLICATION"}', id="no components"),
+        pytest.param("JSON#1.0#UTF-8#\n{not json", id="broken json"),
+    ],
+)
+def test_an_unreadable_model_leaves_the_result_incomplete(project, monkeypatch, text):
+    fake_maven(monkeypatch, fixture("clean"), 0, model_text=text)
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is False
+    assert "config-ref targets were not checked" in result["findings"][-1]["message"]
+
+
+def test_a_plugin_project_is_not_checked_for_config_refs(project, monkeypatch):
+    banner = "[INFO] -----------------------------[ mule-plugin ]------------------------------\n"
+    fake_maven(monkeypatch, banner + fixture("clean"), 0, model_text=references_model())
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert not any("config-ref" in finding["message"] for finding in result["findings"])
+
+
+def test_no_config_ref_check_without_the_effective_pom(project, monkeypatch):
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            return subprocess.CompletedProcess(command, 1, "[ERROR] No plugin found for prefix 'help'", "")
+        model = project / mule_validate.MODEL_FILE
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(references_model(), encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is False
+    assert not any("config-ref" in finding["message"] for finding in result["findings"])
+
+
+def test_a_failed_build_does_not_read_an_old_model(project, monkeypatch):
+    model = project / mule_validate.MODEL_FILE
+    model.parent.mkdir(parents=True)
+    model.write_text(references_model(), encoding="utf-8")
+    fake_maven(monkeypatch, fixture("semantic-errors"), 1)
+    result = validate(project)
+    assert not any("config-ref" in finding["message"] for finding in result["findings"])
+
+
+@pytest.mark.skipif(
+    os.environ.get("MULESOFT_SKILLS_MAVEN_TESTS") != "1",
+    reason="needs Maven 3.9 and the MuleSoft repositories; set MULESOFT_SKILLS_MAVEN_TESTS=1",
+)
+@pytest.mark.parametrize(
+    ("change", "status"),
+    [
+        pytest.param(None, "clean", id="valid app"),
+        pytest.param(('<flow-ref name="logic"/>', '<flow-ref name="missing-flow"/>'), "errors", id="missing flow-ref"),
+        pytest.param(
+            ('config-ref="listener-config"', 'config-ref="missing-config"'), "errors", id="missing config-ref"
+        ),
+        pytest.param(
+            ('<sub-flow name="logic">', '<sub-flow name="logic"><set-payload value="1" invented="yes"/>'),
+            "errors",
+            id="attribute not in the schema",
+        ),
+    ],
+)
+def test_real_maven_run(tmp_path, change, status):
+    app = tmp_path / "app"
+    shutil.copytree(FIXTURES / "apps" / "minimal", app)
+    if change:
+        config = app / "src" / "main" / "mule" / "app.xml"
+        config.write_text(config.read_text(encoding="utf-8").replace(*change), encoding="utf-8")
+    maven = os.environ.get("MULESOFT_SKILLS_MAVEN")
+    result = mule_validate.validate(app, mule_validate.select_maven(app, maven), offline=False)
+    assert result["status"] == status, result
+    if status == "clean":
+        assert result["complete"] is True, result
+    if change and "missing-" in change[1]:
+        name = change[1].split('"')[1]
+        assert any(name in finding["message"] for finding in result["findings"]), result

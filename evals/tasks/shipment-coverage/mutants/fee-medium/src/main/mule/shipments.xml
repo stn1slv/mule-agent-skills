@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <flow name="get-shipment-flow">
+    <set-variable variableName="shipmentId" value="#[attributes.uriParams.shipmentId]" doc:name="Set shipment ID"/>
+    <http:request method="GET" config-ref="shipments-sys-api-config" path="/shipments/{shipmentId}" target="shipment" doc:name="Get shipment from system">
+      <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:SHIPMENT_NOT_FOUND"/>
+      <http:uri-params><![CDATA[#[{shipmentId: vars.shipmentId}]]]></http:uri-params>
+    </http:request>
+    <flow-ref name="calculate-fee" target="fee" doc:name="Calculate fee"/>
+    <choice doc:name="Carrier">
+      <when expression="#[vars.shipment.carrier == 'DHL']">
+        <set-variable variableName="trackingUrl" value="#['https://dhl.example.com/track/' ++ vars.shipment.trackingNumber]" doc:name="DHL tracking URL"/>
+      </when>
+      <when expression="#[vars.shipment.carrier == 'UPS']">
+        <set-variable variableName="trackingUrl" value="#['https://ups.example.com/track/' ++ vars.shipment.trackingNumber]" doc:name="UPS tracking URL"/>
+      </when>
+      <otherwise>
+        <set-variable variableName="trackingUrl" value="#[null]" doc:name="No tracking URL"/>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Build shipment response">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: vars.shipment.shipmentId,
+  status: lower(vars.shipment.status),
+  fee: vars.fee,
+  trackingUrl: vars.trackingUrl
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <error-handler>
+      <on-error-propagate type="APP:SHIPMENT_NOT_FOUND">
+        <set-variable variableName="httpStatus" value="#[404]"/>
+        <set-payload value='#[output application/json --- {"type": "about:blank", title: "Shipment not found", status: 404}]'/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+
+  <sub-flow name="calculate-fee">
+    <choice doc:name="Weight band">
+      <when expression="#[vars.shipment.weightKg &lt;= 1]">
+        <set-payload value="#[5]" doc:name="Small parcel fee"/>
+      </when>
+      <when expression="#[vars.shipment.weightKg &lt;= 10]">
+        <set-payload value="#[15]" doc:name="Medium parcel fee"/>
+      </when>
+      <otherwise>
+        <set-payload value="#[25]" doc:name="Heavy parcel fee"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+
+  <flow name="cancel-shipment-flow">
+    <set-variable variableName="shipmentId" value="#[attributes.uriParams.shipmentId]" doc:name="Set shipment ID"/>
+    <http:request method="GET" config-ref="shipments-sys-api-config" path="/shipments/{shipmentId}" target="shipment" doc:name="Get shipment to cancel">
+      <http:uri-params><![CDATA[#[{shipmentId: vars.shipmentId}]]]></http:uri-params>
+    </http:request>
+    <choice doc:name="Delivered?">
+      <when expression="#[vars.shipment.status == 'DELIVERED']">
+        <raise-error type="APP:ALREADY_DELIVERED" description="A delivered shipment cannot be cancelled."/>
+      </when>
+    </choice>
+    <http:request method="POST" config-ref="shipments-sys-api-config" path="/shipments/{shipmentId}/cancellation" target="cancellation" doc:name="Cancel shipment in system">
+      <http:uri-params><![CDATA[#[{shipmentId: vars.shipmentId}]]]></http:uri-params>
+    </http:request>
+    <set-payload value='#[output application/json --- {id: vars.shipmentId, status: "cancelled"}]' doc:name="Build cancel response"/>
+    <error-handler>
+      <on-error-propagate type="APP:ALREADY_DELIVERED">
+        <set-variable variableName="httpStatus" value="#[409]"/>
+        <set-payload value='#[output application/json --- {"type": "about:blank", title: "Shipment already delivered", status: 409}]'/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

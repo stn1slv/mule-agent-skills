@@ -1,0 +1,898 @@
+"""Check the property files, secure properties and mule-artifact.json of a Mule 4 project, per environment.
+
+Usage:
+    python3 project_check.py [--project DIR]
+                             [--start ENV ...] [--property KEY=VALUE ...] [--maven PATH] [--offline]
+
+Without --start the check is static and fast. It finds the property files that
+<configuration-properties> and <secure-properties:config> load with a
+${mule.env} placeholder (or the one property that the file names use, such as
+${env}: "environment_property"), so every environment's file is read, not only
+the one the tests use. A file chosen by any other property is not checked
+(env-unknown, a warning). A file loaded without a placeholder, such as common.yaml, holds
+keys for every environment and is never an environment itself. It reports:
+
+- yaml-type (error): a value that YAML 1.1 reads as a number, a boolean, a null
+  or a date, such as 443, 1e5, 12:30, true, yes, ~ or an empty value. Mule then does not start
+  in that environment: "YAML configuration properties only supports string
+  values". Quote it: "443".
+- yaml-tab, yaml-syntax (error): a file that Mule cannot read, or a quoted
+  value that is not closed. Block scalars (| and >) and lists are accepted;
+  anchors and aliases are not followed, so env-parity skips such files.
+- yaml-duplicate (error): a key written twice under the same parent. The later
+  one wins; a later block replaces the whole earlier block, so its other keys
+  are gone.
+- env-parity (warning): a key that the configuration reads, set for one
+  environment and missing for another, or an environment without a file. The
+  platform may set such a key; ports in the MUnit plugin's dynamicPorts and
+  keys of a file loaded for every environment are not reported.
+- secure-prefix (error): ${key} or p('key') for a key that only a secure
+  properties file holds. ${key} stops the start; p('key') returns null without
+  an error. Write ${secure::key} or p('secure::key').
+- secure-missing (error): secure::key that no secure properties file holds.
+- secure-plain (warning): a value in a secure properties file that is not
+  encrypted (not ![...]).
+- secure-key (error): the encryption key written in the configuration instead
+  of read from a property such as ${mule.key}, or that property set by a
+  global-property or a plain property file of the project.
+- artifact (error or warning): mule-artifact.json that is not valid JSON, a
+  "configs" list that names a missing file or leaves out a configuration file,
+  and javaSpecificationVersions without "17" (warning: MUnit does not check it).
+
+--start ENV (repeatable) also starts the application once per environment, in
+a throwaway copy under target/ that is deleted afterwards. The copy has no
+tests of the project, only an empty generated one, and starts every flow
+without starting flow sources: listeners and schedulers do not run. The
+environment goes into environment_property. Global
+configurations are created, and some connectors may open connections then
+(database pools, brokers, token providers; not measured). The environment and each
+--property are written into the copy's MUnit configuration, so they win over
+the pom and global-property elements; an <argLine> that sets them may still win
+(not measured).
+The copy has no coverage limit and no pinned suite. A start resolves the
+${...} placeholders, not p() calls in expressions, which run only in a flow. Values of --property are
+masked in the output. Use --start only for environments whose settings may be
+used from this machine.
+
+Output: {"check", "status", "environment_property", "environments", "files",
+"findings", "starts"}.
+status: "clean" (no error; warnings may remain), "errors", or "environment"
+(Maven could not start the application in an environment).
+Exit codes: 0 clean, 1 errors, 2 usage error, 3 environment problem.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import secrets
+import shutil
+import sys
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from mule_lint import _local_file, read_property_keys
+from mule_validate import MavenEnvironmentError, select_maven
+from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
+
+CHECK = "project-check"
+CORE = "{http://www.mulesoft.org/schema/mule/core}"
+SECURE = "{http://www.mulesoft.org/schema/mule/secure-properties}"
+POM = "{http://maven.apache.org/POM/4.0.0}"
+ENV_PLACEHOLDER = "${mule.env}"
+PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
+BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
+P_CALL = re.compile(r"""\bp\(\s*(['"])([^'"]+)\1\s*\)""")
+# Scalars that YAML 1.1 (SnakeYAML, which Mule uses) reads as something other than a string.
+NOT_STRING = [
+    re.compile(r"(?:yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF)"),
+    re.compile(r"(?:~|null|Null|NULL)"),
+    re.compile(
+        r"[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?(?:0|[1-9][0-9_]*)|[-+]?0x[0-9a-fA-F_]+|[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+"
+    ),
+    re.compile(
+        r"[-+]?(?:\.[0-9]+|[0-9][0-9_]*\.[0-9_]*)(?:[eE][-+]?[0-9]+)?|[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+"
+        r"|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)"
+    ),
+    re.compile(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        r"|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?"
+        r"(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?"
+    ),
+]
+START_SUITE = """<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd">
+  <munit:config name="project-check-start.xml"/>
+  <munit:test name="project-check-start" description="The application started.">
+    <munit:execution><logger level="DEBUG" message="project-check start"/></munit:execution>
+  </munit:test>
+</mule>
+"""
+
+
+@dataclass
+class Finding:
+    severity: str
+    rule: str
+    message: str
+    file: str | None = None
+    line: int | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"check": CHECK, **self.__dict__}
+
+
+@dataclass
+class PropertyFile:
+    path: Path
+    keys: dict[str, int] = field(default_factory=dict)  # effective key -> line
+    values: dict[str, str] = field(default_factory=dict)  # effective key -> value as written (quotes removed)
+    partial: bool = False  # anchors, aliases or merge keys: the keys read here may not be all of them
+
+
+@dataclass
+class Source:
+    """One <configuration-properties> or <secure-properties:config>: a file per environment, or one static file."""
+
+    pattern: str
+    secure: bool
+    config: str
+    placeholder: str = ENV_PLACEHOLDER  # the property that selects the environment, such as ${mule.env}
+    files: dict[str, PropertyFile] = field(default_factory=dict)  # environment -> file ("*" for a static file)
+
+    @property
+    def static(self) -> bool:
+        return self.placeholder not in self.pattern
+
+
+class UsageError(Exception):
+    """The command line or the project cannot be checked."""
+
+
+# ---------------------------------------------------------------- YAML
+
+
+def _strip_comment(text: str) -> str:
+    quote = None
+    escaped = False
+    for index, char in enumerate(text):
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or text[index - 1] in " \t"):
+            return text[:index].rstrip()
+    return text.rstrip()
+
+
+def _closing(value: str) -> int:
+    """Index of the quote that closes a quoted value on this line, or -1."""
+    quote, index = value[0], 1
+    while index < len(value):
+        char = value[index]
+        if quote == '"' and char == "\\":
+            index += 2
+            continue
+        if char == quote:
+            if quote == "'" and value[index + 1 : index + 2] == "'":
+                index += 2  # '' is a quote inside a single-quoted value
+                continue
+            return index
+        index += 1
+    return -1
+
+
+def _split(text: str) -> tuple[str, str] | None:
+    """Split 'key: value' outside quotes; None when the line is not a mapping entry."""
+    if text[:1] in "'\"":
+        end = text.find(text[0], 1)
+        if end < 0 or text[end + 1 : end + 2] != ":":
+            return None
+        return text[1:end], text[end + 2 :].strip()
+    match = re.match(r"([^:#]+?):(?:\s+(.*)|$)", text)
+    if not match:
+        return None
+    return match.group(1).strip(), (match.group(2) or "").strip()
+
+
+def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
+    """Read the keys of a property file as Mule sees them, and the problems that stop Mule or hide a value."""
+    result = PropertyFile(path)
+    findings: list[Finding] = []
+    relative = path.relative_to(project).as_posix()
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as err:
+        return result, [Finding("error", "yaml-syntax", f"The file cannot be read: {err}.", relative)]
+    stack: list[tuple[int, str]] = []  # (indent, key) of the open parents
+    seen: dict[tuple[str, ...], int] = {}  # (parents..., key) -> line, for every key written (maps included)
+    flat: dict[str, int] = {}  # full dotted name -> line of the value that set it
+    block: int | None = None  # indent of the key whose block scalar (| or >) is being read
+    until = 0  # last line of a quoted value that spans several lines
+    for number, raw in enumerate(lines, start=1):
+        if number <= until:
+            continue
+        if block is not None:
+            if not raw.strip() or len(raw) - len(raw.lstrip()) > block:
+                continue
+            block = None
+        if "\t" in raw[: len(raw) - len(raw.lstrip(" \t"))]:
+            findings.append(
+                Finding(
+                    "error", "yaml-tab", "A tab character: Mule cannot read the file. Use spaces.", relative, number
+                )
+            )
+            continue
+        text = _strip_comment(raw)
+        if not text.strip() or text.strip() in ("---", "..."):
+            continue
+        if text.lstrip().startswith("- "):
+            continue  # a list item: Mule property files rarely use lists; not checked
+        indent = len(text) - len(text.lstrip())
+        entry = _split(text.strip())
+        if entry is None:
+            findings.append(Finding("error", "yaml-syntax", "This line is not a 'key: value' entry.", relative, number))
+            continue
+        key, value = entry
+        if key == "<<" or (value and value[0] in "&*"):
+            result.partial = True  # anchors and aliases: not followed
+            if key == "<<":
+                continue
+            value = (
+                value.split(None, 1)[1] if value[:1] == "&" and " " in value else ("" if value[:1] == "&" else value)
+            )
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        node = (*(k for _, k in stack), key)
+        full = ".".join(node)
+        if node in seen:
+            earlier = seen[node]
+            dropped = [k for k in result.keys if k.startswith(full + ".")]
+            detail = " The later block replaces the whole earlier block, so its other keys are gone." if dropped else ""
+            findings.append(
+                Finding(
+                    "error",
+                    "yaml-duplicate",
+                    f"'{full}' is written twice under the same parent (line {earlier} and here); the later one "
+                    f"wins.{detail}",
+                    relative,
+                    number,
+                )
+            )
+            for name in [k for k in result.keys if k == full or k.startswith(full + ".")]:
+                del result.keys[name]
+                result.values.pop(name, None)
+                flat.pop(name, None)
+            for child in [k for k in seen if k[: len(node)] == node and len(k) > len(node)]:
+                del seen[child]
+        elif full in flat:
+            findings.append(
+                Finding(
+                    "warning",
+                    "yaml-duplicate",
+                    f"'{full}' is set twice, once as a nested key and once as a dotted key (line {flat[full]} and "
+                    "here). Keep one.",
+                    relative,
+                    number,
+                )
+            )
+        seen[node] = number
+        if not value:
+            nxt = next((n for n in lines[number:] if _strip_comment(n).strip()), "")
+            nxt_indent = len(nxt) - len(nxt.lstrip())
+            if nxt_indent > indent and not nxt.lstrip().startswith("- "):
+                stack.append((indent, key))
+                continue
+            if nxt.lstrip().startswith("- ") and nxt_indent >= indent:
+                result.keys[full] = flat[full] = number  # a list
+                continue
+            findings.append(_type_finding(full, "an empty value (null)", relative, number))
+            result.keys[full] = flat[full] = number
+            continue
+        flat[full] = number
+        if value[:1] == "*" or BLOCK_SCALAR.fullmatch(value):
+            block = indent if value[:1] != "*" else None
+            result.keys[full] = number
+            if value[:1] != "*":
+                result.values[full] = value  # a block of text: never an encrypted ![...] value
+            continue
+        if value[:1] in "'\"" and 0 <= _closing(value) < len(value) - 1:
+            findings.append(
+                Finding("error", "yaml-syntax", f"'{full}' has text after its closing quote.", relative, number)
+            )
+            continue
+        if value[:1] in "'\"" and _closing(value) < 0:
+            ends = re.compile(r'(?<!\\)"' if value[0] == '"' else r"(?<!')'(?!')")
+            closing = next((n for n, line in enumerate(lines[number:], start=number + 1) if ends.search(line)), None)
+            if closing is None:
+                findings.append(
+                    Finding("error", "yaml-syntax", f"The quoted value of '{full}' is not closed.", relative, number)
+                )
+            else:
+                until = closing  # a quoted value may continue on the next lines
+                result.keys[full] = number
+                result.values[full] = value[1:]
+            continue
+        if value[:1] in "'\"":
+            result.keys[full] = number
+            result.values[full] = value[1:-1] if len(value) > 1 and value[-1] == value[0] else value[1:]
+            continue
+        if any(pattern.fullmatch(value) for pattern in NOT_STRING):
+            findings.append(_type_finding(full, value, relative, number))
+        result.keys[full] = number
+        result.values[full] = value
+    return result, findings
+
+
+def read_properties(path: Path) -> tuple[PropertyFile, list[Finding]]:
+    """Read the keys of a .properties file (key=value or key: value)."""
+    result = PropertyFile(path)
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return result, []
+    for number, raw in enumerate(lines, start=1):
+        text = raw.strip()
+        if not text or text[0] in "#!":
+            continue
+        key, _, value = _pair(text)
+        result.keys[key] = number
+        result.values[key] = value
+    try:
+        exact = read_property_keys(path)  # Java's rules: escapes and continued lines
+    except (OSError, ValueError):
+        return result, []
+    for key in [k for k in result.keys if k not in exact]:
+        del result.keys[key]
+        result.values.pop(key, None)
+    for key in exact - set(result.keys):
+        result.keys[key] = 1  # the line is not known for an escaped or continued key
+    return result, []
+
+
+def _pair(text: str) -> tuple[str, str, str]:
+    match = re.match(r"([^=:\s]+)\s*[=:\s]\s*(.*)", text)
+    return (match.group(1), "=", match.group(2)) if match else (text, "", "")
+
+
+def _type_finding(key: str, value: str, file: str, line: int) -> Finding:
+    shown = value if value.startswith("an empty") else f"'{value}'"
+    return Finding(
+        "error",
+        "yaml-type",
+        f"'{key}' has {shown}, which YAML reads as a number, boolean, null or date, not as text. Mule does not start "
+        'with this file ("YAML configuration properties only supports string values"). Write it in double quotes.',
+        file,
+        line,
+    )
+
+
+# ---------------------------------------------------------------- configuration
+
+
+def _parse(path: Path) -> ET.Element | None:
+    try:
+        return ET.parse(path).getroot()  # noqa: S314  # the project's own files, read only
+    except (OSError, ET.ParseError):
+        return None  # mule_lint and mule_validate report files that cannot be parsed
+
+
+def _configs(project: Path) -> list[tuple[Path, ET.Element]]:
+    """The configuration files in src/main/mule and the local files they import, recursively."""
+    mule = project / "src" / "main" / "mule"
+    resources = project / "src" / "main" / "resources"
+    paths = sorted(mule.rglob("*.xml")) if mule.is_dir() else []
+    found = [(path, root) for path, root in ((p, _parse(p)) for p in paths) if root is not None]
+    seen = {path.resolve() for path in paths}
+    index = 0
+    while index < len(found):  # imported files can import other files
+        for element in found[index][1].iter(CORE + "import"):
+            name = element.get("file", "")
+            local = None if not name or "${" in name else _local_file(project, (resources, mule), name)
+            if local is None or local.resolve() in seen:
+                continue
+            seen.add(local.resolve())
+            root = _parse(local)
+            if root is not None:
+                found.append((local, root))
+        index += 1
+    return found
+
+
+def environment_property(configs: list[tuple[Path, ET.Element]]) -> str:
+    """The property whose value selects the property files: mule.env, or the one the file names use, such as env."""
+    names: dict[str, int] = {}
+    for _, root in configs:
+        for element in root.iter():
+            if element.tag in (CORE + "configuration-properties", SECURE + "config"):
+                found = {m.group(1).strip() for m in PLACEHOLDER.finditer(element.get("file", ""))}
+                if len(found) == 1:
+                    name = found.pop()
+                    names[name] = names.get(name, 0) + 1
+    if not names or "mule.env" in names:
+        return "mule.env"
+    return max(sorted(names), key=lambda n: names[n])
+
+
+def _pattern_regex(pattern: str, placeholder: str) -> re.Pattern[str]:
+    first, *rest = [re.escape(part) for part in pattern.split(placeholder)]
+    regex = first
+    for index, part in enumerate(rest):
+        regex += ("(?P<env>[A-Za-z0-9_-]+)" if index == 0 else "(?P=env)") + part
+    return re.compile(regex)
+
+
+def find_sources(
+    project: Path, configs: list[tuple[Path, ET.Element]], placeholder: str = ENV_PLACEHOLDER
+) -> tuple[list[Source], list[Finding], list[tuple[str, str]]]:
+    """The property sources and their file per environment; each file goes to its most exact source."""
+    sources: list[Source] = []
+    findings: list[Finding] = []
+    keys: list[tuple[str, str]] = []  # (property that holds the encryption key, configuration file)
+    globals_: dict[str, str] = {}  # global-property name -> configuration file
+    for path, root in configs:
+        relative = path.relative_to(project).as_posix()
+        for element in root.iter(CORE + "global-property"):
+            globals_.setdefault(element.get("name", ""), relative)
+        for element in root.iter():
+            secure = element.tag == SECURE + "config"
+            if element.tag != CORE + "configuration-properties" and not secure:
+                continue
+            name = element.get("file", "")
+            loadable = not PLACEHOLDER.search(name.replace(placeholder, ""))  # no other placeholder left
+            if name and loadable and not any(s.pattern == name for s in sources):
+                sources.append(Source(name, secure, relative, placeholder))
+            elif name and not loadable:
+                findings.append(
+                    Finding(
+                        "warning",
+                        "env-unknown",
+                        f"'{name}' is chosen by a property other than {placeholder}, so its files are not checked.",
+                        relative,
+                    )
+                )
+            key = element.get("key")
+            if secure and key is not None and PLACEHOLDER.fullmatch(key):
+                keys.append((key[2:-1].strip(), relative))
+            if secure and key is not None and not PLACEHOLDER.search(key):
+                findings.append(
+                    Finding(
+                        "error",
+                        "secure-key",
+                        "The encryption key is written in the configuration. Read it from a property that the "
+                        'platform sets, such as key="${mule.key}", and keep it out of every file of the project.',
+                        relative,
+                    )
+                )
+    for name, relative in keys:
+        if name in globals_:
+            findings.append(
+                Finding(
+                    "error",
+                    "secure-key",
+                    f"The encryption key property '{name}' is set by a global-property in {globals_[name]}, so the "
+                    "key is stored in the application. Remove it: the platform passes the key, and the tests can get "
+                    "theirs from the MUnit plugin configuration of pom.xml.",
+                    relative,
+                )
+            )
+    resources = project / "src" / "main" / "resources"
+    static = {s.pattern for s in sources if s.static}
+    for source in sources:
+        if source.static and (resources / source.pattern).is_file():
+            source.files["*"] = PropertyFile(resources / source.pattern)
+    # A file for the tests only may live in src/test/resources; a file in src/main/resources wins.
+    for folder in (resources, project / "src" / "test" / "resources"):
+        for path in sorted(p for p in folder.rglob("*") if p.is_file()) if folder.is_dir() else []:
+            name = path.relative_to(folder).as_posix()
+            if name in static:
+                continue  # a file loaded for every environment is not an environment
+            matches = []
+            for source in [s for s in sources if not s.static]:
+                match = _pattern_regex(source.pattern, source.placeholder).fullmatch(name)
+                if match:
+                    matches.append((len(source.pattern.replace(source.placeholder, "")), source, match.group("env")))
+            if matches:
+                _, source, env = max(matches, key=lambda m: m[0])
+                source.files.setdefault(env, PropertyFile(path))
+    return sources, findings, keys
+
+
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+DW_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+DW_LINE_COMMENT = re.compile(r"(^|\s)//[^\n]*")
+
+
+def _without_comments(text: str) -> str:
+    """Blank out XML and DataWeave comments, keeping the line numbers."""
+
+    def blank(match: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", match.group(0))
+
+    for pattern in (XML_COMMENT, DW_BLOCK_COMMENT, DW_LINE_COMMENT):
+        text = pattern.sub(blank, text)
+    return text
+
+
+def _references(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[tuple[str, str, int]]:
+    """Every ${key} and p('key') in the configuration files and the DataWeave files: (key, file, line)."""
+    refs: list[tuple[str, str, int]] = []
+    files = [path for path, _ in configs]
+    resources = project / "src" / "main" / "resources"
+    if resources.is_dir():
+        files += sorted(resources.rglob("*.dwl"))
+    for path in files:
+        try:
+            lines = _without_comments(path.read_text(encoding="utf-8")).splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        relative = path.relative_to(project).as_posix()
+        for number, raw in enumerate(lines, start=1):
+            line = raw.replace("&apos;", "'").replace("&quot;", '"')
+            refs += [(m.group(1).strip(), relative, number) for m in PLACEHOLDER.finditer(line)]
+            refs += [(m.group(2).strip(), relative, number) for m in P_CALL.finditer(line)]
+    return refs
+
+
+def dynamic_ports(project: Path) -> set[str]:
+    """Port properties that MUnit sets in tests (dynamicPorts) and the platform sets when deployed (http.port)."""
+    try:
+        text = (project / "pom.xml").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return set()
+    return {m.strip() for m in re.findall(r"<dynamicPort>([^<]+)</dynamicPort>", text)}
+
+
+def global_properties(configs: list[tuple[Path, ET.Element]]) -> set[str]:
+    return {e.get("name", "") for _, root in configs for e in root.iter(CORE + "global-property")}
+
+
+def check_sources(
+    project: Path,
+    sources: list[Source],
+    refs: list[tuple[str, str, int]],
+    keys: list[tuple[str, str]],
+    globals_: set[str] | None = None,
+) -> list[Finding]:
+    findings: list[Finding] = []
+    dynamic = dynamic_ports(project)
+    environments = sorted({env for source in sources if not source.static for env in source.files})
+    for source in sources:
+        for env, prop in sorted(source.files.items()):
+            read, problems = (
+                read_yaml(prop.path, project) if prop.path.suffix in (".yaml", ".yml") else read_properties(prop.path)
+            )
+            source.files[env] = read
+            findings += problems
+            if source.secure:
+                relative = prop.path.relative_to(project).as_posix()
+                for key, value in read.values.items():
+                    if not (value.startswith("![") and value.endswith("]")):
+                        findings.append(
+                            Finding(
+                                "warning",
+                                "secure-plain",
+                                f"'{key}' is not encrypted. A secure properties file holds values as ![...] "
+                                "encrypted with the environment's key.",
+                                relative,
+                                read.keys[key],
+                            )
+                        )
+    plain = {key for s in sources if not s.secure for f in s.files.values() for key in f.keys} | (globals_ or set())
+    plain_partial = any(f.partial for s in sources if not s.secure for f in s.files.values())
+    secure_partial = any(f.partial for s in sources if s.secure for f in s.files.values())
+    for name, config in keys:
+        holder = next((f for s in sources if not s.secure for f in s.files.values() if name in f.keys), None)
+        if holder is not None:
+            findings.append(
+                Finding(
+                    "error",
+                    "secure-key",
+                    f"The encryption key property '{name}' is set in "
+                    f"{holder.path.relative_to(project).as_posix()}, so the key is stored in the application. "
+                    "Remove it: the platform passes the key.",
+                    config,
+                )
+            )
+    secure = {key for s in sources if s.secure for f in s.files.values() for key in f.keys}
+    used: set[tuple[bool, str]] = set()
+    reported: set[tuple[str, str]] = set()
+    for key, file, line in refs:
+        prefix, separator, rest = key.partition("::")
+        if separator and prefix == "secure":
+            used.add((True, rest))
+            analysed = any(s.secure and s.files for s in sources) and not secure_partial
+            if analysed and rest not in secure and (rest, "missing") not in reported:
+                reported.add((rest, "missing"))
+                findings.append(
+                    Finding(
+                        "error",
+                        "secure-missing",
+                        f"'secure::{rest}' is read, but no secure properties file holds '{rest}'.",
+                        file,
+                        line,
+                    )
+                )
+        elif not separator:
+            used.add((False, key))
+            if key in secure and key not in plain and not plain_partial and (key, "prefix") not in reported:
+                reported.add((key, "prefix"))
+                how = (
+                    "p() then returns null without an error"
+                    if "p(" in _line(project, file, line)
+                    else "the application then does not start"
+                )
+                findings.append(
+                    Finding(
+                        "error",
+                        "secure-prefix",
+                        f"'{key}' is only in a secure properties file, so it must be read as 'secure::{key}'; "
+                        f"without the prefix {how}.",
+                        file,
+                        line,
+                    )
+                )
+    everywhere = {(s.secure, key) for s in sources if s.static for f in s.files.values() for key in f.keys}
+    everywhere |= {(False, name) for name in globals_ or set()}  # a global-property is a default everywhere
+    for source in [s for s in sources if not s.static]:
+        if any(f.partial for f in source.files.values()):
+            continue  # anchors or aliases: the keys per environment are not known
+        for env in environments:
+            if env not in source.files:
+                findings.append(
+                    Finding(
+                        "warning",
+                        "env-parity",
+                        f"Environment '{env}' has no file for '{source.pattern}' ({source.config}), so its "
+                        "properties are missing there.",
+                        source.config,
+                    )
+                )
+        for key in sorted({k for f in source.files.values() for k in f.keys}):
+            if (source.secure, key) not in used or (source.secure, key) in everywhere:
+                continue
+            if not source.secure and key in dynamic:
+                continue
+            missing = [env for env in environments if env in source.files and key not in source.files[env].keys]
+            if missing:
+                have = next(f for f in source.files.values() if key in f.keys)
+                findings.append(
+                    Finding(
+                        "warning",
+                        "env-parity",
+                        f"'{key}' is read by the configuration but missing for {', '.join(missing)}. Unless the "
+                        "platform sets it there (for example as a Runtime Manager property), the application does "
+                        "not start in that environment.",
+                        have.path.relative_to(project).as_posix(),
+                        have.keys[key],
+                    )
+                )
+    return findings
+
+
+def _line(project: Path, file: str, line: int) -> str:
+    try:
+        return (project / file).read_text(encoding="utf-8").splitlines()[line - 1]
+    except (OSError, UnicodeDecodeError, IndexError):
+        return ""
+
+
+def check_artifact(project: Path) -> list[Finding]:
+    path = project / "mule-artifact.json"
+    if not path.is_file():
+        return [Finding("error", "artifact", "mule-artifact.json is missing.", "mule-artifact.json")]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as err:
+        return [Finding("error", "artifact", f"mule-artifact.json is not valid JSON: {err}.", "mule-artifact.json")]
+    if not isinstance(data, dict):
+        return [Finding("error", "artifact", "mule-artifact.json is not a JSON object.", "mule-artifact.json")]
+    findings = []
+    java = data.get("javaSpecificationVersions")
+    version = re.match(r"(\d+)\.(\d+)", str(data.get("minMuleVersion", "")))
+    recent = version is not None and (int(version.group(1)), int(version.group(2))) >= (4, 9)
+    if recent and (not isinstance(java, list) or "17" not in [str(v) for v in java]):
+        findings.append(
+            Finding(
+                "warning",
+                "artifact",
+                'javaSpecificationVersions does not list "17", the Java version of Mule 4.9. MUnit does not check '
+                "this field, so the tests pass anyway.",
+                "mule-artifact.json",
+            )
+        )
+    listed = data.get("configs")
+    if isinstance(listed, list):
+        mule = project / "src" / "main" / "mule"
+        names = {p.relative_to(mule).as_posix() for p in mule.rglob("*.xml")} if mule.is_dir() else set()
+        findings.extend(
+            Finding(
+                "error",
+                "artifact",
+                f"\"configs\" names '{name}', which is not in src/main/mule: the application does not start.",
+                "mule-artifact.json",
+            )
+            for name in [str(n) for n in listed if str(n) not in names]
+        )
+        findings.extend(
+            Finding(
+                "error",
+                "artifact",
+                f"\"configs\" leaves out '{name}', so Mule does not load it. Add it, or remove the list.",
+                "mule-artifact.json",
+            )
+            for name in sorted(names - {str(n) for n in listed})
+        )
+    return findings
+
+
+# ---------------------------------------------------------------- start
+
+
+def _start_pom(pom: Path, properties: dict[str, str]) -> None:
+    """Write the properties into the MUnit plugin's systemPropertyVariables of a copied pom."""
+    ET.register_namespace("", POM[1:-1])
+    tree = ET.parse(pom)  # noqa: S314  # the project's own pom, in a throwaway copy
+    active = tree.getroot().findall(f"{POM}build/{POM}plugins/{POM}plugin")  # not pluginManagement or profiles
+    plugin = next((p for p in active if p.findtext(POM + "artifactId") == "munit-maven-plugin"), None)
+    if plugin is None:
+        raise UsageError("pom.xml has no munit-maven-plugin, so the application cannot be started with MUnit.")
+    configuration = plugin.find(POM + "configuration")
+    if configuration is None:
+        configuration = ET.SubElement(plugin, POM + "configuration")
+    # An execution's own configuration wins over the plugin's, so both get the same changes.
+    for config in [configuration, *plugin.findall(f"{POM}executions/{POM}execution/{POM}configuration")]:
+        for name in ("coverage", "munitTest", "munitTags"):
+            for element in config.findall(POM + name):
+                config.remove(element)  # a coverage limit or a pinned suite would fail the empty test
+        variables = config.find(POM + "systemPropertyVariables")
+        if variables is None:
+            if config is not configuration:
+                continue
+            variables = ET.SubElement(config, POM + "systemPropertyVariables")
+        for key, value in properties.items():
+            entry = variables.find(POM + key)
+            if entry is None:
+                entry = ET.SubElement(variables, POM + key)
+            entry.text = value
+    tree.write(pom, encoding="UTF-8", xml_declaration=True)
+
+
+def start(
+    project: Path,
+    maven: list[str],
+    env: str,
+    properties: dict[str, str],
+    *,
+    offline: bool,
+    env_property: str = "mule.env",
+) -> dict[str, Any]:
+    work = project / "target" / f"project-check-{secrets.token_hex(6)}"
+    secret = dict(properties)  # masked in every message; mule.env stays readable
+    try:
+        work.mkdir(parents=True)
+        for name in ("pom.xml", "mule-artifact.json"):
+            if (project / name).is_file():
+                shutil.copy2(project / name, work / name)
+        if (project / ".mvn").is_dir():
+            shutil.copytree(project / ".mvn", work / ".mvn")
+        shutil.copytree(project / "src" / "main", work / "src" / "main")
+        if (project / "src" / "test" / "resources").is_dir():  # the test environment's files may live there
+            shutil.copytree(project / "src" / "test" / "resources", work / "src" / "test" / "resources")
+        (work / "src" / "test" / "munit").mkdir(parents=True)
+        (work / "src" / "test" / "munit" / "project-check-start.xml").write_text(START_SUITE, encoding="utf-8")
+        _start_pom(work / "pom.xml", {env_property: env, **properties})
+        # The secrets also go to the runner, so it masks them before it shortens a message.
+        result = run_tests(work, maven, offline=offline, check_all_flows=True, test=None, properties=secret)
+    except MavenEnvironmentError as err:
+        return {"environment": env, "status": "environment", "message": _masked(str(err), secret)}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if result["status"] == "passed":
+        return {"environment": env, "status": "started"}
+    messages = [_masked(f["message"], secret) for f in result["findings"]]
+    status = "environment" if result["status"] == "environment" else "failed"
+    return {
+        "environment": env,
+        "status": status,
+        "message": messages[0] if messages else "The application did not start.",
+    }
+
+
+# ---------------------------------------------------------------- main
+
+
+def check(
+    project: Path,
+    *,
+    starts: list[str] | None = None,
+    properties: dict[str, str] | None = None,
+    maven: list[str] | None = None,
+    maven_error: str | None = None,
+    offline: bool = False,
+) -> dict[str, Any]:
+    configs = _configs(project)
+    env_property = environment_property(configs)
+    if starts and env_property in (properties or {}):
+        raise UsageError(f"--property cannot set {env_property} (use --start)")
+    sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
+    findings += check_sources(project, sources, _references(project, configs), keys, global_properties(configs))
+    findings += check_artifact(project)
+    if maven_error:
+        started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]
+    else:
+        started = [
+            start(project, maven or [], env, properties or {}, offline=offline, env_property=env_property)
+            for env in starts or []
+        ]
+    if any(f.severity == "error" for f in findings) or any(s["status"] == "failed" for s in started):
+        status = "errors"
+    elif any(s["status"] == "environment" for s in started):
+        status = "environment"
+    else:
+        status = "clean"
+    return {
+        "check": CHECK,
+        "status": status,
+        "environment_property": env_property,
+        "environments": sorted({env for source in sources if not source.static for env in source.files}),
+        "files": {
+            s.pattern: {env: f.path.relative_to(project).as_posix() for env, f in sorted(s.files.items())}
+            for s in sources
+        },
+        "findings": [f.as_dict() for f in findings],
+        "starts": started,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check the configuration of a Mule 4 project per environment.")
+    parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
+    parser.add_argument("--start", action="append", default=[], metavar="ENV", help="start the application in ENV")
+    parser.add_argument("--property", action="append", type=_property, default=[], metavar="KEY=VALUE")
+    parser.add_argument("--maven", help="Maven executable to use instead of ./mvnw or mvn on PATH")
+    parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
+    args = parser.parse_args(argv)
+    project: Path = args.project.resolve()
+    if not (project / "pom.xml").is_file():
+        parser.error(f"--project: no pom.xml in {project}")
+    keys = {key for key, _ in args.property}
+    if keys & (RESERVED_PROPERTIES | {"mule.env"}):
+        parser.error("--property cannot set mule.env (use --start) or what MUnit controls")
+    if args.property and not args.start:
+        parser.error("--property is used only with --start")
+    maven: list[str] | None = None
+    maven_error: str | None = None
+    if args.start:
+        try:
+            maven = select_maven(project, args.maven)
+        except MavenEnvironmentError as err:
+            maven_error = str(err)
+    try:
+        result = check(
+            project,
+            starts=args.start,
+            properties=dict(args.property),
+            maven=maven,
+            maven_error=maven_error,
+            offline=args.offline,
+        )
+    except UsageError as err:
+        parser.error(str(err))
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    return {"clean": 0, "errors": 1, "environment": 3}[result["status"]]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

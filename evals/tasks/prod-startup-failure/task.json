@@ -1,0 +1,30 @@
+{
+  "id": "prod-startup-failure",
+  "kind": "development",
+  "title": "Find why the application does not start in prod and fix its configuration",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/test/munit/shipment-tracking-suite.xml"
+  ],
+  "environments": [
+    {
+      "mule.env": "dev"
+    },
+    {
+      "mule.env": "test"
+    },
+    {
+      "mule.env": "prod"
+    }
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 2,
+  "solutions": {
+    "reference": "pass",
+    "broken-only-timeout": "fail",
+    "broken-v1": "fail",
+    "broken-unquoted-port": "fail"
+  }
+}

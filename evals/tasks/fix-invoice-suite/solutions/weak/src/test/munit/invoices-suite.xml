@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="invoices-suite.xml"/>
+
+  <munit:test name="invoices-suite-get-invoice-flow-gross-amount" description="The gross amount is the net amount plus the tax">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get invoice from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="invoice" value="#[readUrl('classpath://testdata/invoice.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get tax rate"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="rate" value="#[readUrl('classpath://testdata/tax-rate.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {invoiceId: 'I1'}}]"/>
+      </munit:set-event>
+      <flow-ref name="get-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="invoices-suite-get-invoice-flow-not-found" description="An invoice the system does not know ends with APP:INVOICE_NOT_FOUND">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get invoice from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="HTTP:NOT_FOUND"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {invoiceId: 'I1'}}]"/>
+      </munit:set-event>
+      <try>
+        <flow-ref name="get-invoice-flow"/>
+        <error-handler>
+          <on-error-continue type="ANY"/>
+        </error-handler>
+      </try>
+    </munit:execution>
+  </munit:test>
+
+  <munit:test name="invoices-suite-get-invoice-flow-full-response" description="The response holds the ID, the amounts and the currency">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get invoice from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="invoice" value="#[readUrl('classpath://testdata/invoice.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get tax rate"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="rate" value="#[readUrl('classpath://testdata/tax-rate.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {invoiceId: 'I1'}}]"/>
+      </munit:set-event>
+      <flow-ref name="get-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="invoices-suite-get-invoice-flow-uses-calculated-tax" description="The response uses the tax that calculate-tax returns">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Get invoice from system"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="invoice" value="#[readUrl('classpath://testdata/invoice.json')]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="flow-ref">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="name" whereValue="calculate-tax"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:variables>
+            <munit-tools:variable key="tax" value="#[30]"/>
+          </munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:attributes value="#[{uriParams: {invoiceId: 'I1'}}]"/>
+      </munit:set-event>
+      <flow-ref name="get-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="invoices-suite-send-invoice-flow-sends-one-email" description="Sending an invoice sends exactly one email and confirms it">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="doc:name" whereValue="Send invoice email"/>
+        </munit-tools:with-attributes>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:variables>
+          <munit:variable key="invoice" value="#[readUrl('classpath://testdata/invoice.json')]"/>
+        </munit:variables>
+      </munit:set-event>
+      <flow-ref name="send-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(1)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

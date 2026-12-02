@@ -1,0 +1,24 @@
+name: Skill gap or idea
+description: The skills miss a topic, a check or a script that agents need for Mule 4 work.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Mule 4 only; Mule 3 and MEL are out of scope. Do not include client, employer or private-project details.
+  - type: textarea
+    id: gap
+    attributes:
+      label: What is missing
+      description: The task the agent got wrong or could not do, and what it did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: The guidance, check or script you have in mind.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: How you know Mule behaves this way. A measurement on a stated version, or a link to official documentation.

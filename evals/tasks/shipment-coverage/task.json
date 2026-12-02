@@ -1,0 +1,30 @@
+{
+  "id": "shipment-coverage",
+  "kind": "development",
+  "grading": "tests",
+  "title": "Raise MUnit coverage from 32% to 80% with tests that check each branch",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/main/"
+  ],
+  "min_tests": 6,
+  "min_coverage": 80,
+  "mutants": [
+    "ups-url",
+    "other-carrier-url",
+    "fee-medium",
+    "fee-heavy",
+    "not-found-unmapped",
+    "delivered-cancellable",
+    "cancel-not-sent",
+    "not-found-status",
+    "delivered-status"
+  ],
+  "weak_solution": "weak",
+  "solutions": {
+    "reference": "pass",
+    "weak": "fail"
+  }
+}

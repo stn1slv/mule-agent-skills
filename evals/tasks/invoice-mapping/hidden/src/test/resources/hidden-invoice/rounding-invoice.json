@@ -1,0 +1,29 @@
+{
+  "invoiceNumber": "INV-C3",
+  "invoiceDate": "2024-03-05",
+  "customerName": "Grace Hopper",
+  "contactEmail": "grace@example.com",
+  "lines": [
+    {
+      "sku": "S1",
+      "quantity": 3,
+      "amount": "0.38"
+    },
+    {
+      "sku": "S2",
+      "quantity": 1,
+      "amount": "19.99"
+    },
+    {
+      "sku": "S3",
+      "quantity": 2,
+      "amount": "10.00"
+    }
+  ],
+  "net": "30.37",
+  "vat": "6.38",
+  "categories": {
+    "FOOD": 2,
+    "TOYS": 1
+  }
+}

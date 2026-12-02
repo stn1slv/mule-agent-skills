@@ -1,0 +1,343 @@
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+import mule_lint
+import pytest
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+NAMESPACES = (
+    'xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" '
+    'xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" '
+    'xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"'
+)
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "app"
+    shutil.copytree(FIXTURES / "apps" / "minimal", root)
+    return root
+
+
+def write(project: Path, relative: str, text: str) -> Path:
+    path = project / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def config(project: Path, body: str, name: str = "extra.xml") -> Path:
+    return write(project, f"src/main/mule/{name}", f"<mule {NAMESPACES}>\n{body}\n</mule>\n")
+
+
+def findings(project: Path, rule: str) -> list[dict[str, Any]]:
+    return [finding for finding in mule_lint.lint(project)["findings"] if finding["rule"] == rule]
+
+
+def test_the_minimal_application_is_clean(project):
+    assert mule_lint.lint(project) == {"check": "mule-lint", "status": "clean", "complete": True, "findings": []}
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        pytest.param("<flow name='a'>\n</flw>", "mismatched tag", id="mismatched tag"),
+        pytest.param("<flow name='a'>\n<vm:publish/></flow>", "unbound prefix", id="undeclared prefix"),
+    ],
+)
+def test_broken_xml_is_an_error(project, body, message):
+    config(project, body)
+    result = mule_lint.lint(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    [finding] = result["findings"]
+    assert finding["file"] == "src/main/mule/extra.xml"
+    assert finding["line"] == 3
+    assert message in finding["message"]
+    assert finding["column"] is not None
+
+
+def test_a_doctype_is_not_analysed(project):
+    write(project, "src/main/mule/extra.xml", '<!DOCTYPE mule [<!ENTITY a "b">]>\n<mule/>\n')
+    result = mule_lint.lint(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is False
+    assert "DOCTYPE" in result["findings"][0]["message"]
+
+
+def test_a_missing_config_ref_target_is_a_warning(project):
+    config(project, '<flow name="a">\n<http:request config-ref="request-cfg" path="/"/>\n</flow>')
+    [finding] = findings(project, "config-ref")
+    assert finding["severity"] == "warning"
+    assert (finding["file"], finding["line"]) == ("src/main/mule/extra.xml", 3)
+    assert finding["message"] == (
+        "config-ref 'request-cfg' does not name a global element in the project files; global elements in the "
+        "same namespace: listener-config, request-config."
+    )
+    assert mule_lint.lint(project)["status"] == "clean"
+
+
+def test_config_refs_resolve_through_local_imports_and_skip_dynamic_values(project):
+    config(
+        project,
+        '<import file="shared/common.xml"/>\n<import file="library-config.xml"/>\n<flow name="a">\n'
+        '<http:request config-ref="shared-config" path="/"/>\n<http:request config-ref="${config.name}" path="/"/>\n'
+        '<http:request config-ref="from-library" path="/"/>\n</flow>',
+    )
+    write(
+        project,
+        "src/main/resources/shared/common.xml",
+        f'<mule {NAMESPACES}><http:request-config name="shared-config"/></mule>',
+    )
+    [finding] = findings(project, "config-ref")
+    assert "'from-library'" in finding["message"]
+    assert "one of the 1 imported files this check cannot read" in finding["message"]
+
+
+def test_config_refs_follow_nested_imports_and_ignore_files_outside_the_project(project):
+    config(project, '<import file="first.xml"/>\n<import file="../../../outside.xml"/>')
+    write(project, "src/main/resources/first.xml", f'<mule {NAMESPACES}><import file="second.xml"/></mule>')
+    write(project, "src/main/resources/second.xml", f'<mule {NAMESPACES}><http:request-config name="deep"/></mule>')
+    write(project.parent, "outside.xml", f'<mule {NAMESPACES}><http:request-config name="outside"/></mule>')
+    config(
+        project, '<flow name="a"><http:request config-ref="deep"/><http:request config-ref="outside"/></flow>', "b.xml"
+    )
+    [finding] = findings(project, "config-ref")
+    assert "'outside'" in finding["message"]
+    assert "one of the 1 imported files" in finding["message"]
+
+
+def test_property_file_names_with_adjacent_placeholders_match_only_property_files(project):
+    write(project, "src/main/resources/app-dev-eu.yaml", "region: eu\n")
+    write(project, "src/main/resources/app-api.raml", "#%RAML 1.0\ntitle: x\n")
+    config(
+        project,
+        '<configuration-properties file="app-${env}${zone}.yaml"/>\n<configuration-properties file="${file}"/>\n'
+        '<global-property name="env" value="dev"/><global-property name="zone" value="-eu"/>'
+        '<global-property name="file" value="config.yaml"/>\n<flow name="a"><logger message="${region}"/></flow>',
+    )
+    result = mule_lint.lint(project)
+    assert result["complete"] is True
+    assert [f for f in result["findings"] if f["rule"] == "property"] == []
+
+
+def test_properties_from_every_matching_file_count(project):
+    write(project, "src/main/resources/config.yaml", 'http:\n  port: "8081"\n')
+    write(project, "src/main/resources/env/dev.yaml", "db:\n  host: localhost\n")
+    write(project, "src/main/resources/env/prod.yaml", "db:\n  user: app\n")
+    write(project, "src/main/resources/secure/dev.yaml", "db:\n  password: x\n")
+    write(project, "src/main/resources/extra.properties", "# comment\nqueue.name = orders\nlong.key=a\\\n  b\n")
+    config(
+        project,
+        '<configuration-properties file="env/${mule.env}.yaml"/>\n'
+        '<configuration-properties file="extra.properties"/>\n'
+        '<secure-properties:config name="secure" file="secure/${mule.env}.yaml" key="${secure.key}"/>\n'
+        '<global-property name="mule.env" value="dev"/>\n<global-property name="secure.key" value="k"/>\n'
+        '<flow name="a">\n'
+        '<logger message="${db.host} ${db.user} ${secure::db.password} ${queue.name} ${long.key}"/>\n'
+        '<logger message="${app.name} ${file::query.sql} \\${not.a.placeholder}"/>\n'
+        "</flow>",
+    )
+    assert findings(project, "property") == []
+
+
+def test_an_undefined_property_is_one_warning_per_key(project):
+    config(
+        project,
+        '<flow name="a">\n<logger message="${missing.key}"/>\n<logger message="${missing.key} ${secure::absent}"/>\n'
+        "<ee:transform><ee:message><ee:set-payload>\n<![CDATA[%dw 2.0\noutput json\n---\n'${in.script}']]>"
+        "</ee:set-payload></ee:message></ee:transform>\n</flow>",
+    )
+    result = findings(project, "property")
+    assert [(f["line"], f["message"].split(" is not")[0]) for f in result] == [
+        (3, "Property 'missing.key' (used 2 times)"),
+        (4, "Property 'secure::absent'"),
+        (9, "Property 'in.script'"),
+    ]
+    assert all(f["severity"] == "warning" for f in result)
+
+
+@pytest.mark.parametrize(
+    ("files", "text", "reason"),
+    [
+        pytest.param({}, "absent.yaml", "matches no file", id="missing file"),
+        pytest.param({"bad.yaml": "key: |\n  multi\n"}, "bad.yaml", "could not be read", id="outside the subset"),
+    ],
+)
+def test_an_unreadable_property_file_stops_the_property_check(project, files, text, reason):
+    for name, content in files.items():
+        write(project, f"src/main/resources/{name}", content)
+    config(project, f'<configuration-properties file="{text}"/>\n<flow name="a"><logger message="${{x}}"/></flow>')
+    result = mule_lint.lint(project)
+    assert result["complete"] is False
+    [finding] = [f for f in result["findings"] if f["rule"] == "property"]
+    assert reason in finding["message"]
+    assert "property keys were not checked" in finding["message"]
+
+
+def test_dataweave_imports_are_checked_against_the_standard_library_and_local_modules(project):
+    write(project, "src/main/resources/modules/Common.dwl", "%dw 2.0\nimport dw::core::Strngs\nfun f() = 1\n")
+    write(
+        project,
+        "src/main/resources/dw/main.dwl",
+        "%dw 2.0\n// import dw::Commented\n/* import dw::Hidden */\nimport * from dw::core::Strings\n"
+        "import camelize, capitalize as cap from dw::core::Strings\nimport modules::Common\n"
+        "import valueOf from java!java::lang::String\nimport dw::util::Valuez as V\noutput json\n---\n"
+        "import\n",
+    )
+    config(
+        project,
+        '<flow name="a">\n<ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0\nimport dw::Missing\n---\n'
+        "payload]]></ee:set-payload></ee:message></ee:transform>\n"
+        "<db:select xmlns:db='http://www.mulesoft.org/schema/mule/db'><db:sql>import x from y</db:sql></db:select>\n"
+        "</flow>",
+    )
+    result = findings(project, "dw-module")
+    assert [(f["file"], f["line"], f["message"].split("'")[1]) for f in result] == [
+        ("src/main/mule/extra.xml", 4, "dw::Missing"),
+        ("src/main/resources/dw/main.dwl", 8, "dw::util::Valuez"),
+        ("src/main/resources/modules/Common.dwl", 2, "dw::core::Strngs"),
+    ]
+
+
+def test_property_keys_are_decoded_like_java_properties(project):
+    write(project, "src/main/resources/extra.properties", "http.\\u0070ath=/\nqueue\\ name: a\nbroken\\\n  .key=b\n")
+    config(
+        project,
+        '<configuration-properties file="extra.properties"/>\n'
+        '<flow name="a"><logger message="${http.path} ${queue name} ${broken.key}"/></flow>',
+    )
+    assert findings(project, "property") == []
+
+
+def test_a_malformed_unicode_escape_makes_the_property_file_unreadable(project):
+    write(project, "src/main/resources/extra.properties", "bad\\u00zz=1\n")
+    config(project, '<configuration-properties file="extra.properties"/>')
+    result = mule_lint.lint(project)
+    assert result["complete"] is False
+    assert "could not be read" in findings(project, "property")[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        pytest.param('%dw 2.0\nvar s = "a\nimport dw::Missing\nb"\noutput json\n---\ns', [], id="string"),
+        pytest.param(
+            "%dw 2.0\n/*\nimport dw::Hidden\n---\n*/\nimport dw::Missing\noutput json\n---\n{}",
+            [("dw::Missing", 6)],
+            id="separator in a comment",
+        ),
+        pytest.param("%dw 2.0\nimport * from\n  dw::Missing\noutput json\n---\n{}", [("dw::Missing", 2)], id="wrapped"),
+        pytest.param("%dw 2.0 import dw::Missing output json --- {}", [("dw::Missing", 1)], id="one line"),
+        pytest.param("%dw 2.0\noutput json\n---\nimport dw::Missing", [], id="body"),
+        pytest.param("%dw 2.0\nvar x = payload.import default 0\nvar y = p.@import as String\n---\nx", [], id="field"),
+        pytest.param(
+            '%dw 2.0\nvar q = /"/\nimport dw::Missing\n---\n{}', [("dw::Missing", 3)], id="regex with a quote"
+        ),
+        pytest.param("%dw 2.0\nvar s = /---/\nimport dw::Missing\n---\n{}", [("dw::Missing", 3)], id="regex separator"),
+        pytest.param("%dw 2.0\nvar h = (10) / 2 / 5\nimport dw::Missing\n---\n{}", [("dw::Missing", 3)], id="division"),
+        pytest.param(
+            '%dw 2.0\nfun f(s) = s replace /"/ with ""\nfun g(s) = s splitBy /---/\nimport dw::Missing\n---\n1',
+            [("dw::Missing", 4)],
+            id="regex after a function",
+        ),
+        pytest.param(
+            "%dw 2.0\nvar v = do { var x = 1 --- x }\nimport dw::Missing\n---\n{}", [("dw::Missing", 3)], id="do block"
+        ),
+    ],
+)
+def test_imports_are_read_outside_strings_and_comments(project, script, expected):
+    write(project, "src/main/resources/dw/main.dwl", script)
+    result = findings(project, "dw-module")
+    assert [(f["message"].split("'")[1], f["line"]) for f in result] == expected
+
+
+def test_logger_message_templates_are_read_as_dataweave(project):
+    template = (
+        "#[payload] then #[import dw::Missing output json --- [1][0]] and "
+        "\\#[import dw::Literal --- 1] \\\\#[import dw::Other --- 1]"
+    )
+    config(
+        project,
+        f'<flow name="a">\n<logger message="{template}"/>\n'
+        '<set-variable value="x #[import dw::Other --- 1]"/>\n</flow>',
+    )
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["dw::Missing"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"http.port=8081\nunused=\\u00zz\n", id="malformed value"),
+        pytest.param(b"http.port=8081\nbad\\u00\\", id="continuation at the end"),
+    ],
+)
+def test_java_rejects_the_whole_properties_file(project, content):
+    (project / "src/main/resources/extra.properties").write_bytes(content)
+    config(project, '<configuration-properties file="extra.properties"/>')
+    assert mule_lint.lint(project)["complete"] is False
+    assert "could not be read" in findings(project, "property")[0]["message"]
+
+
+def test_a_comment_after_an_empty_continuation_is_still_a_comment(project):
+    (project / "src/main/resources/extra.properties").write_bytes(b"\\\n# \\u00zz\nqueue.name=a\n")
+    config(
+        project,
+        '<configuration-properties file="extra.properties"/>\n<flow name="a"><logger message="${queue.name}"/></flow>',
+    )
+    assert mule_lint.lint(project)["complete"] is True
+    assert findings(project, "property") == []
+
+
+def test_an_unknown_module_is_one_warning_at_its_first_import(project):
+    expression = "#[import modules::LoggerModule output json --- {}]"
+    config(project, f'<flow name="a">\n<logger message="{expression}"/>\n<logger message="{expression}"/>\n</flow>')
+    [finding] = findings(project, "dw-module")
+    assert finding["line"] == 3
+    assert "'modules::LoggerModule' (imported 2 times)" in finding["message"]
+
+
+def test_only_dataweave_element_text_is_read_as_dataweave(project):
+    config(
+        project,
+        "<flow name='a'>\n<db:select xmlns:db='http://www.mulesoft.org/schema/mule/db'>"
+        "<db:sql>SELECT '\nimport dw::Missing\n---\n' AS x</db:sql></db:select>\n"
+        "<db:select xmlns:db='http://www.mulesoft.org/schema/mule/db'><db:sql>#[%dw 2.0\nimport dw::Absent\n---\n"
+        "'SELECT 1']</db:sql></db:select>\n</flow>",
+    )
+    result = findings(project, "dw-module")
+    assert [(f["message"].split("'")[1], f["line"]) for f in result] == [("dw::Absent", 8)]
+
+
+def test_an_unreadable_dataweave_file_makes_the_result_incomplete(project):
+    (project / "src/main/resources/dw/Broken.dwl").write_bytes(b"%dw 2.0\n\xff\n")
+    result = mule_lint.lint(project)
+    assert result["complete"] is False
+    [finding] = findings(project, "dw-module")
+    assert finding["file"] == "src/main/resources/dw/Broken.dwl"
+    assert finding["message"].startswith("File not analysed")
+
+
+def test_cli_exit_codes(project, capsys):
+    assert mule_lint.main(["--project", str(project)]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "clean"
+    config(project, "<flow name='a'>")
+    assert mule_lint.main(["--project", str(project)]) == 1
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as info:
+        mule_lint.main(["--project", str(project / "src")])
+    assert info.value.code == 2
+    assert "no src/main/mule" in capsys.readouterr().err
+
+
+def test_a_property_file_in_test_resources_is_read(project):
+    write(project, "src/test/resources/test-only.yaml", 'probe:\n  key: "x"\n')
+    config(
+        project,
+        '<configuration-properties file="test-only.yaml"/>\n<flow name="a"><logger message="${probe.key}"/></flow>',
+    )
+    result = mule_lint.lint(project)
+    assert result["complete"] is True
+    assert [f for f in result["findings"] if f["rule"] == "property"] == []

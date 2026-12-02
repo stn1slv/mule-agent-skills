@@ -1,0 +1,35 @@
+{
+  "id": "secure-api-key",
+  "kind": "development",
+  "title": "Move a plain-text API key into encrypted secure properties per environment",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "mule-artifact.json",
+    "src/test/munit/shipment-tracking-suite.xml"
+  ],
+  "graded_files": [
+    "pom.xml"
+  ],
+  "environments": [
+    {
+      "mule.env": "dev",
+      "mule.key": "shipments-dev-16"
+    },
+    {
+      "mule.env": "test"
+    },
+    {
+      "mule.env": "prod",
+      "mule.key": "shipments-prd-16"
+    }
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 2,
+  "solutions": {
+    "reference": "pass",
+    "broken-hardcoded-key": "fail",
+    "broken-literal-header": "fail",
+    "broken-no-prod-file": "fail",
+    "broken-no-test-key": "fail"
+  }
+}

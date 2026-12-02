@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <global-property doc:name="Default environment" name="mule.env" value="dev"/>
+  <configuration-properties doc:name="Environment properties" file="${mule.env}.yaml"/>
+
+  <http:listener-config name="customers-prc-api-httpListenerConfig">
+    <http:listener-connection host="0.0.0.0" port="${http.port}"/>
+  </http:listener-config>
+
+  <http:request-config name="customers-sys-api-config" basePath="${customers.sys.basePath}"
+    responseTimeout="${customers.sys.timeout}">
+    <http:request-connection host="${customers.sys.host}" port="${customers.sys.port}" protocol="${customers.sys.protocol}"/>
+  </http:request-config>
+
+  <http:request-config name="audit-sys-api-config" basePath="${audit.sys.basePath}">
+    <http:request-connection host="${audit.sys.host}" port="${audit.sys.port}" protocol="${audit.sys.protocol}"/>
+  </http:request-config>
+</mule>

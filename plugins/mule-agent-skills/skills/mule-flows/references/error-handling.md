@@ -1,0 +1,106 @@
+# Error handling
+
+## How a handler picks an error
+
+An error handler checks its `on-error-propagate` and `on-error-continue` elements from top to bottom and runs the first one that matches. Put specific types first and `ANY` last: a handler for `ANY` above a specific type catches that type too, and the specific handler never runs. The same holds for two handlers of one type: only the first runs. Measured: with two `on-error-continue` handlers for the same type, the second never ran, even with `when="#[true]"`. To treat one type in two ways, give the first handler a `when` condition (measured: with `when="#[false]"` on the first handler, the second ran), or use one handler with a `choice` inside.
+
+- `on-error-propagate` runs its processors, then the flow fails with the error. The caller gets the error: an HTTP listener answers with its `http:error-response`, and a `flow-ref` caller gets the error to handle.
+- `on-error-continue` runs its processors, and their result becomes the result of the flow, as if no error happened. An HTTP listener answers with its normal `http:response`.
+
+A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Inside the handler, `error.errorType` is the type (`error.errorType.namespace`, `error.errorType.identifier`) and `error.description` the message.
+
+## Where handlers live
+
+- A flow can have an `error-handler` at its end. A sub-flow cannot: errors in a sub-flow go to the flow that called it. To handle an error inside a sub-flow, wrap the processors in a `try` scope.
+- A global handler is an `error-handler` with a `name` at the top level of a configuration file. A flow uses it with `<error-handler ref="name"/>`, and `<configuration defaultErrorHandler-ref="name"/>` makes it the default for every flow without its own handler.
+
+## Your own error types
+
+Use the namespace from the conventions (`APP` by default), never a connector namespace such as `HTTP`. A custom type exists only while something in the application produces it:
+
+- `raise-error` throws it: `<raise-error type="APP:CUSTOMER_ID_MISSING" description="The customer ID is missing."/>`
+- `error-mapping` on an operation turns a connector error into it:
+
+  ```xml
+  <http:request method="GET" config-ref="customers-sys-config" path="/customers/{customerId}">
+    <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:CUSTOMER_NOT_FOUND"/>
+    <http:uri-params><![CDATA[#[{customerId: vars.customerId}]]]></http:uri-params>
+  </http:request>
+  ```
+
+If you remove the last `raise-error` or `error-mapping` that produces a type, every handler that names it fails validation with `Could not find error 'APP:...'`. Remove or change those handlers too.
+
+Connector types such as `HTTP:NOT_FOUND`, `HTTP:SERVICE_UNAVAILABLE`, `HTTP:CONNECTIVITY` and `HTTP:TIMEOUT` exist while the connector is in the application. A type that no connector and no mapping produces fails validation.
+
+### Statuses without an error type
+
+The HTTP connector has error types for the common statuses only. Measured with the default response validator (HTTP connector 1.11.1): 400, 403, 404 and 502 raised `HTTP:BAD_REQUEST`, `HTTP:FORBIDDEN`, `HTTP:NOT_FOUND` and `HTTP:BAD_GATEWAY`; 409, 410, 412 and 422 raised `MULE:UNKNOWN`. In every case, `error.errorMessage.attributes.statusCode` held the status. There is no `HTTP:CONFLICT` or `HTTP:GONE`.
+
+When a backend's statuses carry meaning for the flow, accept every status and branch on `attributes.statusCode` after the request:
+
+```xml
+<http:request method="POST" config-ref="vendor-config" path="/orders/{orderId}/cancel">
+  <http:uri-params><![CDATA[#[{ orderId: vars.orderId }]]]></http:uri-params>
+  <http:response-validator>
+    <http:success-status-code-validator values="100..599"/>
+  </http:response-validator>
+</http:request>
+<choice>
+  <when expression="#[attributes.statusCode == 200]">
+    <set-variable variableName="answer" value="#[payload]"/>
+  </when>
+  <when expression="#[attributes.statusCode == 410]">
+    <raise-error type="APP:ORDER_GONE" description="The order no longer exists."/>
+  </when>
+  <otherwise>
+    <raise-error type="APP:BACKEND_FAILED" description="The backend answered with an unexpected status."/>
+  </otherwise>
+</choice>
+```
+
+With the default validator, select such a status in a handler with `when="#[(error.errorMessage.attributes.statusCode default 0) == 410]"`. Do not select it by a Java exception class: in MUnit, a mocked `HTTP:CONFLICT` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause, so a handler for that class matches a test artefact and, in production, unrelated errors.
+
+## A reply that cannot be read
+
+A reply whose body does not match its `Content-Type`, for example an HTML error page sent as `application/json`, does not fail the `http:request`. It fails the first processor that parses the payload, with `MULE:EXPRESSION`. Measured on such a body: `payload.field` and `write(payload, "application/json")` failed; a core `<logger message="#[payload]"/>` did not. A shared logging step that serializes the payload parses it too. When a system may answer with an unreadable body, parse the reply once, right after the request and before anything else reads it, and turn a failure into your own error:
+
+```xml
+<ee:transform doc:name="Read reply">
+  <ee:message>
+    <ee:set-payload><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/java
+var reply = try(() -> payload as Object)
+---
+if (reply.success) reply.result else { unreadable: true }]]></ee:set-payload>
+  </ee:message>
+</ee:transform>
+<choice doc:name="Readable?">
+  <when expression="#[payload.unreadable default false]">
+    <raise-error type="APP:INVALID_REPLY" description="The system answered with a body that cannot be read."/>
+  </when>
+</choice>
+```
+
+`as Object` accepts a JSON object; when the system answers with a JSON array, use `as Array` instead.
+
+## Error responses
+
+With the `problem-details` convention, the error response body has `type`, `title`, `status`, `detail` and `correlationId`. `type` is a reserved word in DataWeave, so quote it as a key:
+
+```dataweave
+%dw 2.0
+output application/json
+---
+{
+  "type": "about:blank",
+  title: "Customer not found",
+  status: 404,
+  detail: "No customer has the requested ID.",
+  correlationId: correlationId
+}
+```
+
+Set the HTTP status in a variable that the listener's `http:error-response` reads (see http-and-apikit.md), in the same handler that builds the body. Do not put upstream URLs, stack traces or other internal details into `detail`.
+
+Build the body in one place, for example a sub-flow that each handler calls with `flow-ref`, so all error responses keep the same shape. When a handler adds or changes fields of that shared body, remove each changed field before `++` adds it again: `(vars.base - "detail") ++ {detail: "Try again later."}`. A plain `++` keeps both fields with the old one first: DataWeave and MUnit read the old value from the JSON, and other clients may read either one (see flows-and-properties.md).

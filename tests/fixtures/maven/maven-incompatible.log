@@ -1,0 +1,4 @@
+[INFO] --- mule:4.3.0:process-sources (default-process-sources) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-sources (default-process-sources) on project orders-app: Execution default-process-sources of goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-sources failed: An API incompatibility was encountered while executing org.mule.tools.maven:mule-maven-plugin:4.3.0:process-sources: java.lang.NoSuchMethodError: 'org.eclipse.aether.util.repository.DefaultMirrorSelector org.eclipse.aether.util.repository.DefaultMirrorSelector.add(java.lang.String, java.lang.String, java.lang.String, boolean, java.lang.String, java.lang.String)'
+[ERROR] -> [Help 1]

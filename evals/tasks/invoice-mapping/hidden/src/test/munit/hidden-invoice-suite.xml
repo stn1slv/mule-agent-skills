@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="hidden-invoice-suite.xml"/>
+
+  <munit:test name="hidden-invoice-full">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-invoice/full-order.json')]" mediaType="application/json"/>
+      </munit:set-event>
+      <flow-ref name="build-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(readUrl('classpath://hidden-invoice/full-invoice.json', 'application/json'))]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-invoice-no-lines">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-invoice/no-lines-order.json')]" mediaType="application/json"/>
+      </munit:set-event>
+      <flow-ref name="build-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(readUrl('classpath://hidden-invoice/no-lines-invoice.json', 'application/json'))]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-invoice-rounding">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-invoice/rounding-order.json')]" mediaType="application/json"/>
+      </munit:set-event>
+      <flow-ref name="build-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(readUrl('classpath://hidden-invoice/rounding-invoice.json', 'application/json'))]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-invoice-null-lines">
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#[MunitTools::getResourceAsString('hidden-invoice/null-lines-order.json')]" mediaType="application/json"/>
+      </munit:set-event>
+      <flow-ref name="build-invoice-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(readUrl('classpath://hidden-invoice/null-lines-invoice.json', 'application/json'))]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

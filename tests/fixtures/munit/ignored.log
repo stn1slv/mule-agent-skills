@@ -1,0 +1,15 @@
+[INFO] --- munit:3.4.0:test (test) @ demo-app ---
+[INFO] Running MULE_EE with version 4.9.9
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> orders-suite.xml (No tests run)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	0
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project demo-app: Build Failed: No tests were executed! (Set -Dmunit.failIfNoTests=false to ignore this error.) -> [Help 1]

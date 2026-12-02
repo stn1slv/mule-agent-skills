@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Built skills and plugins (make build)
+dist/
+
+# Maven output of Mule fixtures
+target/
+
+# Private evaluation tasks never enter this repository
+evals/private/
+
+# Local tool settings
+.claude/settings.local.json
+.DS_Store

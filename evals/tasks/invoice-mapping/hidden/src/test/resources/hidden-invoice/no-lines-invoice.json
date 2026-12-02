@@ -1,0 +1,11 @@
+{
+  "invoiceNumber": "INV-B2",
+  "invoiceDate": "2024-02-29",
+  "customerName": "Alan Turing",
+  "contactEmail": "unknown@example.com",
+  "lines": [],
+  "net": "0.00",
+  "vat": "0.00",
+  "categories": {},
+  "discountCode": "SPRING"
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="MULE_EE.4.9.9.orders-suite" time="0.06" failures="0" errors="1" skipped="0" tests="1">
+  <properties>
+    <property name="secret.token" value="do-not-print"/>
+  </properties>
+  <testcase time="0.01" name="orders-passes" classname="MULE_EE.4.9.9.orders-suite"/>
+  <testcase time="0.03" name="orders-maps-items" classname="MULE_EE.4.9.9.orders-suite">
+    <error>org.mule.munit.runner.model.TestExecutionException: Error [MULE:EXPRESSION] while running test 'orders-maps-items': Unable to resolve module with identifier dw::core::Strngs. [orders.xml:12]</error>
+  </testcase>
+</testsuite>

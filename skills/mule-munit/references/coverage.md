@@ -1,0 +1,48 @@
+# Coverage
+
+Measured on Mule 4.9.9 with MUnit 3.4.0 and Maven 3.9.16.
+
+## Where coverage comes from
+
+MUnit measures coverage only when `pom.xml` switches it on in the `munit-maven-plugin` configuration. It cannot be switched on from the command line.
+
+```xml
+<coverage>
+  <runCoverage>true</runCoverage>
+  <failBuild>true</failBuild>
+  <requiredApplicationCoverage>80</requiredApplicationCoverage>
+</coverage>
+```
+
+- `requiredApplicationCoverage`, `requiredResourceCoverage` (each configuration file) and `requiredFlowCoverage` (each flow) are percentages. A level that is not set has no limit.
+- With `failBuild` true, a level that is not reached fails the build even when every test passes.
+- `ignoreFlows` and `ignoreFiles` leave flows or configuration files out of the count. Measured with `ignoreFlows`: the ignored flow is not counted and does not appear in `uncovered`.
+
+The coverage limit in the conventions (`coverage-application`, `coverage-fail-build`) is what the team expects. Whether the build enforces it depends on `pom.xml`.
+
+## What munit_run.py reports
+
+`coverage` in the output of `munit_run.py`:
+
+- `null`: coverage is not switched on in `pom.xml`, or MUnit did not get far enough to measure it.
+- `application_percent`: the application coverage MUnit printed.
+- `below_limit`: each limit that failed, as MUnit printed it, for example `Flow: orders.xml -> notify-flow coverage is below defined limit. Required: 90.0% - Current: 00.00%`.
+- `uncovered`: each flow with processors no test ran: the file, the flow, the number of processors, how many did not run, and their line numbers. Error handlers count as flows here. `null` when the details could not be read; the other fields still hold.
+- `selected_tests_only`: true when `--test` ran only some suites. The numbers then count only those tests, so run all suites before you report coverage.
+
+## Raising coverage
+
+Work from `uncovered`. Open the file at each line and find what the tests do not reach:
+
+| Not run | Test to add |
+|---|---|
+| A whole flow or sub-flow | A test that calls it, or calls a flow that reaches it |
+| A `choice` branch | A test whose mock returns the value that selects the branch |
+| An error handler or one of its `on-error-*` scopes | A test whose mock returns an error of that type (`then-return` with `munit-tools:error`) |
+| A processor after a call that fails in every test | A test with a successful mock for that call |
+| The listener or router flow | A test through HTTP ([suites-and-events.md](suites-and-events.md)) |
+
+- Each new test must assert the behaviour of the branch it reaches. A test that only runs code, without assertions about it, raises the number and tests nothing.
+- Do not mock the flows you want covered. Measured: when a test mocked `<flow-ref name="fetch-order">`, the sub-flow `fetch-order` counted as not run.
+- Change limits, `ignoreFlows` or `ignoreFiles` in `pom.xml` only when the task asks for it. One exception: a configuration file that comes from a dependency, such as a shared library of sub-flows loaded with `<import file="..."/>`, counts like the application's own files. Measured with such a library: each of its sub-flows appeared in `below_limit` at 0% and failed `requiredFlowCoverage`. Leave that file out with `<ignoreFiles><ignoreFile>library-file.xml</ignoreFile></ignoreFiles>` and say so in your answer.
+- When a line cannot be reached in a test, for example a processor that needs a live system and cannot be mocked, report it instead of forcing it.

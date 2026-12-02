@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <!-- Hidden grading suite: system API failures are mapped to the specified problem responses. -->
+  <munit:config name="hidden-upstream-errors-suite.xml">
+    <munit:parameterizations>
+      <munit:parameterization name="connectivity">
+        <munit:parameters>
+          <munit:parameter propertyName="errorType" value="HTTP:CONNECTIVITY"/>
+          <munit:parameter propertyName="expectedStatus" value="503"/>
+          <munit:parameter propertyName="expectedTitle" value="Orders service unavailable"/>
+          <munit:parameter propertyName="expectedDetail" value="The orders service is not available."/>
+        </munit:parameters>
+      </munit:parameterization>
+      <munit:parameterization name="timeout">
+        <munit:parameters>
+          <munit:parameter propertyName="errorType" value="HTTP:TIMEOUT"/>
+          <munit:parameter propertyName="expectedStatus" value="503"/>
+          <munit:parameter propertyName="expectedTitle" value="Orders service unavailable"/>
+          <munit:parameter propertyName="expectedDetail" value="The orders service is not available."/>
+        </munit:parameters>
+      </munit:parameterization>
+      <munit:parameterization name="upstream-503">
+        <munit:parameters>
+          <munit:parameter propertyName="errorType" value="HTTP:SERVICE_UNAVAILABLE"/>
+          <munit:parameter propertyName="expectedStatus" value="503"/>
+          <munit:parameter propertyName="expectedTitle" value="Orders service unavailable"/>
+          <munit:parameter propertyName="expectedDetail" value="The orders service is not available."/>
+        </munit:parameters>
+      </munit:parameterization>
+      <munit:parameterization name="upstream-500">
+        <munit:parameters>
+          <munit:parameter propertyName="errorType" value="HTTP:INTERNAL_SERVER_ERROR"/>
+          <munit:parameter propertyName="expectedStatus" value="502"/>
+          <munit:parameter propertyName="expectedTitle" value="Bad gateway"/>
+          <munit:parameter propertyName="expectedDetail" value="The orders service returned an error."/>
+        </munit:parameters>
+      </munit:parameterization>
+      <munit:parameterization name="upstream-502">
+        <munit:parameters>
+          <munit:parameter propertyName="errorType" value="HTTP:BAD_GATEWAY"/>
+          <munit:parameter propertyName="expectedStatus" value="502"/>
+          <munit:parameter propertyName="expectedTitle" value="Bad gateway"/>
+          <munit:parameter propertyName="expectedDetail" value="The orders service returned an error."/>
+        </munit:parameters>
+      </munit:parameterization>
+    </munit:parameterizations>
+  </munit:config>
+
+  <http:request-config name="hidden-client">
+    <http:request-connection host="localhost" port="${http.port}"/>
+  </http:request-config>
+
+  <munit:test name="hidden-upstream-failure-is-mapped">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="${errorType}"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/A1">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(p('expectedStatus') as Number)]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo(p('expectedStatus') as Number)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo(p('expectedTitle'))]"/>
+      <munit-tools:assert-that expression="#[payload.detail]" is="#[MunitTools::equalTo(p('expectedDetail'))]"/>
+      <munit-tools:assert-that expression="#[payload.correlationId]" is="#[MunitTools::notNullValue()]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-found-order-still-works">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "SHIPPED", currency: "EUR", lines: [{sku: "S1", qty: 2, price: 10.5}]}]'/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/A1">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[payload.total]" is="#[MunitTools::equalTo(21)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-unknown-order-still-returns-404">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="HTTP:NOT_FOUND"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/C3">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(404)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Order not found')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

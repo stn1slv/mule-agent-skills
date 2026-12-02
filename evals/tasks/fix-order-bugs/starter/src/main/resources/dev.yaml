@@ -1,0 +1,9 @@
+http:
+  port: "8081"
+orders:
+  sys:
+    host: "orders-sys.dev.example.com"
+    port: "443"
+    basePath: "/api/v1"
+    protocol: "HTTPS"
+    timeout: "10000"

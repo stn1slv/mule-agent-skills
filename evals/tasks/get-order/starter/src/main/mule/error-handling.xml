@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- Builds the problem-details response for every error that reaches an entry flow. -->
+  <error-handler name="global-error-handler">
+    <on-error-propagate type="APIKIT:BAD_REQUEST">
+      <flow-ref name="build-problem" target="problem"/>
+      <set-variable variableName="httpStatus" value="#[400]"/>
+      <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.problem ++ {title: "Bad request", status: 400}]]></ee:set-payload></ee:message></ee:transform>
+    </on-error-propagate>
+    <on-error-propagate type="APIKIT:NOT_FOUND">
+      <flow-ref name="build-problem" target="problem"/>
+      <set-variable variableName="httpStatus" value="#[404]"/>
+      <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.problem ++ {title: "Resource not found", status: 404}]]></ee:set-payload></ee:message></ee:transform>
+    </on-error-propagate>
+    <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED">
+      <flow-ref name="build-problem" target="problem"/>
+      <set-variable variableName="httpStatus" value="#[405]"/>
+      <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.problem ++ {title: "Method not allowed", status: 405}]]></ee:set-payload></ee:message></ee:transform>
+    </on-error-propagate>
+    <on-error-propagate type="APIKIT:NOT_IMPLEMENTED, APP:NOT_IMPLEMENTED">
+      <flow-ref name="build-problem" target="problem"/>
+      <set-variable variableName="httpStatus" value="#[501]"/>
+      <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.problem ++ {title: "Not implemented", status: 501}]]></ee:set-payload></ee:message></ee:transform>
+    </on-error-propagate>
+    <on-error-propagate type="ANY">
+      <flow-ref name="build-problem" target="problem"/>
+      <set-variable variableName="httpStatus" value="#[500]"/>
+      <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.problem ++ {title: "Internal server error", status: 500}]]></ee:set-payload></ee:message></ee:transform>
+    </on-error-propagate>
+  </error-handler>
+
+  <!-- The fields every problem-details body shares. -->
+  <sub-flow name="build-problem">
+    <ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+  "type": "about:blank",
+  detail: error.description default "",
+  correlationId: correlationId
+}]]></ee:set-payload></ee:message></ee:transform>
+  </sub-flow>
+</mule>

@@ -1,0 +1,653 @@
+"""Check a Mule 4 application without Maven and print the findings as JSON.
+
+Usage:
+    python3 mule_lint.py [--project DIR]
+
+Fast checks on the files of the project, for problems that are easy to make and
+cheap to find before Maven runs:
+
+- ``xml``: a configuration file in src/main/mule is not well-formed XML or uses
+  an undeclared namespace prefix. Error: Mule cannot load such a file.
+- ``config-ref``: a literal config-ref names no global element in the project's
+  configuration files, including the files they import from the project.
+  Warning: the target can come from an imported file that
+  this check cannot read (for example from a plugin jar). mule_validate.py
+  checks the same thing with certainty after a clean Maven build.
+- ``property``: a ``${key}`` placeholder in a configuration file is not defined
+  in any property file that the configuration loads, in a global-property or
+  as a built-in property. Every file that matches a file name with a
+  placeholder counts (``${mule.env}.yaml`` matches every .yaml, .yml or
+  .properties file in that place).
+  Warning: deployment properties can supply a key. One warning per key.
+- ``dw-module``: a DataWeave script imports a module that is neither in the
+  DataWeave 2.9 standard library nor a .dwl file in src/main/resources.
+  Warning: a dependency can supply the module. One warning per module, at its
+  first import. Inline DataWeave is the text of
+  the ee: elements and ``#[...]`` expressions. The module list is the one of
+  DataWeave 2.9, the version in Mule 4.9: on an older Mule 4 runtime a module
+  added after its DataWeave version is not reported.
+
+Output: {"check", "status", "complete", "findings"}. Each finding has the fields
+of the other check scripts plus ``rule``, the name of the check that found it. status is "errors" when a
+finding has severity error, otherwise "clean"; warnings do not change it.
+"complete" is false when a file could not be analysed; the findings say which.
+
+"clean" means only that these rules found nothing. The DataWeave reader is a
+light scanner, not a parser, so the MUnit run remains the certain check for
+imports and properties. Known limits: a template is read only in a logger
+message (other attributes count only when they start with ``#[``); attribute
+values reach the scanner with line breaks turned into spaces, so a ``//``
+comment in a multi-line attribute hides the rest of it; a regex literal is
+recognised only after an operator, a keyword or a function that takes one.
+
+Exit codes: 0 clean (warnings allowed), 1 errors, 2 usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import xml.parsers.expat
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import mini_yaml
+
+CHECK = "mule-lint"
+CORE = "http://www.mulesoft.org/schema/mule/core"
+EE = "http://www.mulesoft.org/schema/mule/ee/core"
+SECURE = "http://www.mulesoft.org/schema/mule/secure-properties"
+SEPARATOR = " "  # expat joins the namespace URI and the local name with it
+# Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
+BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
+# Modules of the DataWeave 2.9 standard library (Mule 4.9), from the DataWeave reference.
+DATAWEAVE_MODULES = frozenset(
+    {
+        "dw::Core",
+        "dw::Crypto",
+        "dw::Mule",
+        "dw::Runtime",
+        "dw::System",
+        "dw::core::Arrays",
+        "dw::core::Binaries",
+        "dw::core::Dates",
+        "dw::core::Numbers",
+        "dw::core::Objects",
+        "dw::core::Periods",
+        "dw::core::Strings",
+        "dw::core::Types",
+        "dw::core::URL",
+        "dw::extension::DataFormat",
+        "dw::module::Mime",
+        "dw::module::Multipart",
+        "dw::util::Coercions",
+        "dw::util::Diff",
+        "dw::util::Math",
+        "dw::util::Timer",
+        "dw::util::Tree",
+        "dw::util::Values",
+        "dw::xml::Dtd",
+    }
+)
+PLACEHOLDER = re.compile(r"(?<!\\)\$\{([^{}]+)\}")
+NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+# An import clause in a DataWeave header, matched after strings and comments are blanked; it can span lines.
+# The look-behind skips selectors of a field named import, such as payload.import or payload.@import.
+IMPORT = re.compile(
+    rf"(?<![\w:!$.@*?^#&])import\s+(?:(?:\*|{NAME}(?:\s+as\s+{NAME})?(?:\s*,\s*{NAME}(?:\s+as\s+{NAME})?)*)\s+from\s+)?"
+    rf"(?P<module>(?:java!)?{NAME}(?:::{NAME})*)"
+)
+# A "/" after one of these characters, keywords or regex-taking functions starts a regex literal;
+# after any other operand it divides.
+REGEX_PRECEDERS = frozenset("=(,:[{!&|?+-*%<>~;")
+REGEX_KEYWORDS = frozenset(
+    {
+        "and",
+        "case",
+        "contains",
+        "default",
+        "do",
+        "else",
+        "find",
+        "if",
+        "match",
+        "matches",
+        "not",
+        "or",
+        "replace",
+        "scan",
+        "splitBy",
+        "unless",
+    }
+)
+PROPERTY_ESCAPES = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}
+KNOWN_NAMES_LIMIT = 20
+PROPERTY_SUFFIXES = (".yaml", ".yml", ".properties")
+
+
+@dataclass
+class Finding:
+    """One problem, in the format every check script prints, plus the rule that found it."""
+
+    check: str
+    severity: str
+    message: str
+    file: str | None = None
+    line: int | None = None
+    column: int | None = None
+    rule: str | None = None
+
+
+@dataclass
+class ConfigFile:
+    """What the checks need from one configuration file."""
+
+    path: str
+    globals: dict[str, str] = field(default_factory=dict)  # name -> namespace URI
+    references: list[tuple[str, str, int]] = field(default_factory=list)  # (target, namespace URI, line)
+    placeholders: list[tuple[str, int]] = field(default_factory=list)  # (key, line)
+    property_files: list[str] = field(default_factory=list)
+    secure_files: list[str] = field(default_factory=list)
+    global_properties: set[str] = field(default_factory=set)
+    imports: list[str] = field(default_factory=list)
+    scripts: list[tuple[str, int]] = field(default_factory=list)  # (DataWeave text, first line)
+
+
+class _UnsupportedError(Exception):
+    """The file uses a feature this check does not read, such as a DOCTYPE."""
+
+
+def _relative(project: Path, path: Path) -> str:
+    return path.relative_to(project).as_posix()
+
+
+def _local_file(project: Path, bases: tuple[Path, ...], name: str) -> Path | None:
+    """Return the project file an import names, or None when it is not a file inside the project."""
+    for base in bases:
+        candidate = (base / name).resolve()
+        try:
+            relative = candidate.relative_to(project.resolve())
+        except ValueError:
+            continue
+        if candidate.is_file():
+            return project / relative
+    return None
+
+
+def parse_config(path: Path, project: Path) -> ConfigFile:
+    """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a DOCTYPE."""
+    config = ConfigFile(_relative(project, path))
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
+    depth = 0
+    starts: list[int | None] = []  # per open element: the line where its text starts
+    bodies: list[list[str]] = []  # per open element: its text
+
+    def doctype(*_: object) -> None:
+        raise _UnsupportedError("a DOCTYPE declaration")
+
+    def start(tag: str, attributes: dict[str, str]) -> None:
+        nonlocal depth
+        line = parser.CurrentLineNumber
+        uri, _, local = tag.rpartition(SEPARATOR)
+        depth += 1
+        starts.append(None)
+        bodies.append([])
+        if depth == 2 and "name" in attributes:
+            config.globals.setdefault(attributes["name"], uri)
+        if uri == CORE and local == "configuration-properties" and "file" in attributes:
+            config.property_files.append(attributes["file"])
+        if uri == SECURE and local == "config" and "file" in attributes:
+            config.secure_files.append(attributes["file"])
+        if uri == CORE and local == "global-property" and "name" in attributes:
+            config.global_properties.add(attributes["name"])
+        if uri == CORE and local == "import" and "file" in attributes:
+            config.imports.append(attributes["file"])
+        for name, value in attributes.items():
+            if name == "config-ref":
+                config.references.append((value, uri, line))
+            config.placeholders.extend((match.group(1), line) for match in PLACEHOLDER.finditer(value))
+            if uri == CORE and local == "logger" and name == "message":
+                # A logger message is a template: literal text with #[...] expressions anywhere in it.
+                config.scripts.extend((expression, line) for expression in _expressions(value))
+            elif value.startswith("#["):
+                config.scripts.append((value[2:-1] if value.endswith("]") else value[2:], line))
+
+    def text(data: str) -> None:
+        if bodies:
+            if starts[-1] is None:
+                starts[-1] = parser.CurrentLineNumber
+            bodies[-1].append(data)
+
+    def end(tag: str) -> None:
+        nonlocal depth
+        depth -= 1
+        first, body = starts.pop(), "".join(bodies.pop())
+        if first is None or not body.strip():
+            return
+        config.placeholders.extend(
+            (match.group(1), first + body.count("\n", 0, match.start())) for match in PLACEHOLDER.finditer(body)
+        )
+        # Element text is DataWeave in the ee: elements (such as ee:set-payload) or when written as #[...];
+        # other text, such as SQL in db:sql, is not.
+        if tag.rpartition(SEPARATOR)[0] == EE:
+            config.scripts.append((body, first))
+        elif body.lstrip().startswith("#["):
+            start = body.index("#[") + 2
+            script = body[start:].rstrip()
+            config.scripts.append((script.removesuffix("]"), first + body.count("\n", 0, start)))
+
+    parser.StartDoctypeDeclHandler = doctype
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = text
+    parser.Parse(path.read_bytes(), True)
+    return config
+
+
+def _matching_files(resources: Path, name: str) -> list[Path] | None:
+    """Return the files a property file name selects; None when a placeholder makes the name unsafe."""
+    pattern = re.sub(r"\*+", "*", PLACEHOLDER.sub("*", name))
+    if pattern.startswith(("/", "\\")) or ".." in Path(pattern).parts or "${" in pattern:
+        return None
+    if "*" not in pattern:
+        return [resources / pattern] if (resources / pattern).is_file() else []
+    # A placeholder can match any file, so only property files count.
+    return sorted(
+        path for path in resources.glob(pattern) if path.is_file() and path.suffix.lower() in PROPERTY_SUFFIXES
+    )
+
+
+def _flatten(node: mini_yaml.Node, prefix: str, keys: set[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            _flatten(value, f"{prefix}.{key}" if prefix else key, keys)
+    elif prefix:
+        keys.add(prefix)
+
+
+def _check_escapes(line: str) -> None:
+    """Raise ValueError for a malformed \\uxxxx escape: java.util.Properties then rejects the whole file."""
+    i = 0
+    while i < len(line):
+        if line[i] == "\\" and i + 1 < len(line):
+            if line[i + 1] == "u" and not re.fullmatch(r"[0-9A-Fa-f]{4}", line[i + 2 : i + 6]):
+                raise ValueError(f"malformed \\uxxxx escape in '{line[: i + 6]}'")
+            i += 2
+        else:
+            i += 1
+
+
+def _property_key(line: str) -> str:
+    """Return the key of a logical .properties line, decoded as java.util.Properties does."""
+    key: list[str] = []
+    i = 0
+    while i < len(line) and line[i] not in "=: \t\f":
+        if line[i] != "\\" or i + 1 == len(line):
+            key.append(line[i])
+            i += 1
+            continue
+        escaped = line[i + 1]
+        if escaped == "u":
+            key.append(chr(int(line[i + 2 : i + 6], 16)))
+            i += 6
+        else:
+            key.append(PROPERTY_ESCAPES.get(escaped, escaped))
+            i += 2
+    return "".join(key)
+
+
+def read_property_keys(path: Path) -> set[str]:
+    """Return the keys of a YAML or .properties file; raise ValueError when it cannot be read."""
+    text = path.read_text(encoding="utf-8")
+    keys: set[str] = set()
+    if path.suffix.lower() in (".yaml", ".yml"):
+        _flatten(mini_yaml.loads(text), "", keys)
+        return keys
+    logical: list[str] = []
+    for raw in re.split(r"\r\n|\r|\n", text):
+        line = raw.lstrip(" \t\f")
+        if not "".join(logical) and (not line or line[0] in "#!"):
+            logical = []  # Java starts a new line here, even after a continuation of an empty line
+            continue
+        trailing = len(line) - len(line.rstrip("\\"))
+        logical.append(line[:-1] if trailing % 2 else line)
+        if not trailing % 2:
+            _check_escapes("".join(logical))
+            keys.add(_property_key("".join(logical)))
+            logical = []
+    if logical:  # a continuation at the end of the file still ends a line
+        _check_escapes("".join(logical))
+        keys.add(_property_key("".join(logical)))
+    keys.discard("")
+    return keys
+
+
+def _keys_or_error(path: Path) -> set[str] | str:
+    """Return the keys of a property file, or why it could not be read."""
+    try:
+        return read_property_keys(path)
+    except (OSError, ValueError) as err:
+        return str(err)
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
+    """Parse a configuration file, or return the finding that explains why it could not be analysed."""
+    try:
+        return parse_config(path, project)
+    except xml.parsers.expat.ExpatError as err:
+        message = f"Not well-formed XML: {xml.parsers.expat.ErrorString(err.code)}"
+        return Finding(CHECK, "error", message, _relative(project, path), err.lineno, err.offset + 1, "xml")
+    except (_UnsupportedError, OSError) as err:
+        return Finding(CHECK, "warning", f"File not analysed: {err}", _relative(project, path), rule="xml")
+
+
+def _known(names: dict[str, str], uri: str) -> str:
+    known = sorted(name for name, owner in names.items() if owner == uri)
+    listed = ", ".join(known[:KNOWN_NAMES_LIMIT]) + (", ..." if len(known) > KNOWN_NAMES_LIMIT else "")
+    return f"; global elements in the same namespace: {listed}" if known else ""
+
+
+def check_config_refs(configs: list[ConfigFile], external_imports: int) -> list[Finding]:
+    names: dict[str, str] = {}
+    for config in configs:
+        for name, uri in config.globals.items():
+            names.setdefault(name, uri)
+    note = (
+        f" It can also be defined in one of the {external_imports} imported files this check cannot read; "
+        "mule_validate.py checks this with certainty."
+        if external_imports
+        else ""
+    )
+    findings = []
+    for config in configs:
+        for target, uri, line in config.references:
+            if "${" in target or "#[" in target or target in names:
+                continue
+            message = f"config-ref '{target}' does not name a global element in the project files{_known(names, uri)}."
+            findings.append(Finding(CHECK, "warning", message + note, config.path, line, rule="config-ref"))
+    return findings
+
+
+def check_properties(configs: list[ConfigFile], project: Path) -> tuple[list[Finding], bool]:
+    """Report placeholders that no loaded source defines; return (findings, whether every source was read)."""
+    resources = project / "src" / "main" / "resources"
+    test_resources = project / "src" / "test" / "resources"  # where a test-only property file may live
+    plain: set[str] = set(BUILT_IN_PROPERTIES)
+    secure: set[str] = set()
+    problems: list[Finding] = []
+    for config in configs:
+        plain |= config.global_properties
+        for names, target in ((config.property_files, plain), (config.secure_files, secure)):
+            for name in names:
+                files = _matching_files(resources, name)
+                if files is not None:
+                    files += _matching_files(test_resources, name) or []
+                if not files:
+                    reason = "uses a placeholder that cannot be matched" if files is None else "matches no file"
+                    message = (
+                        f"Property file '{name}' {reason} in src/main/resources or src/test/resources, "
+                        "so property keys were not checked."
+                    )
+                    problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
+                    continue
+                for path in files:
+                    keys = _keys_or_error(path)
+                    if isinstance(keys, str):
+                        message = (
+                            f"Property file '{_relative(project, path)}' could not be read ({keys}), so property keys "
+                            "were not checked."
+                        )
+                        problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
+                    else:
+                        target |= keys
+    if problems:
+        return problems, False
+    first: dict[str, tuple[str, int]] = {}
+    count: dict[str, int] = {}
+    for config in configs:
+        for key, line in config.placeholders:
+            prefix, separator, rest = key.partition("::")
+            if separator and prefix != "secure":
+                continue  # another properties provider, such as file::
+            if (rest in secure) if separator else (key in plain):
+                continue
+            first.setdefault(key, (config.path, line))
+            count[key] = count.get(key, 0) + 1
+    findings = []
+    for key, (file, line) in sorted(first.items(), key=lambda item: item[1]):
+        source = "a secure properties file" if key.startswith("secure::") else "a property file, a global-property"
+        uses = f" (used {count[key]} times)" if count[key] > 1 else ""
+        message = (
+            f"Property '{key}'{uses} is not defined in {source} or a built-in property; "
+            "it must come from the deployment."
+        )
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="property"))
+    return findings, True
+
+
+def _regex_allowed(script: str, out: list[str], index: int) -> bool:
+    """Tell whether a "/" at index starts a regex literal rather than a division."""
+    k = index - 1
+    while k >= 0 and script[k].isspace():
+        k -= 1
+    if k < 0:
+        return True
+    if out[k] == " ":
+        return False  # a string or comment ends here: an operand, so "/" divides
+    if script[k] in REGEX_PRECEDERS:
+        return True
+    start = k
+    while start > 0 and (script[start - 1].isalnum() or script[start - 1] == "_"):
+        start -= 1
+    return script[start : k + 1] in REGEX_KEYWORDS
+
+
+def _regex_end(script: str, index: int) -> int | None:
+    """Return the end of the regex literal that starts at index, or None when the line has no closing "/"."""
+    k = index + 1
+    in_class = False
+    while k < len(script) and script[k] != "\n":
+        if script[k] == "\\":
+            k += 2
+            continue
+        if script[k] == "[":
+            in_class = True
+        elif script[k] == "]":
+            in_class = False
+        elif script[k] == "/" and not in_class:
+            return k + 1
+        k += 1
+    return None
+
+
+def _mask(script: str) -> str:
+    """Blank the strings, regex literals and comments of a DataWeave script, keeping every line break in place."""
+    out = list(script)
+    i = 0
+    while i < len(script):
+        end: int | None
+        if script.startswith("//", i):
+            end = script.find("\n", i)
+            end = len(script) if end < 0 else end
+        elif script.startswith("/*", i):
+            end = script.find("*/", i + 2)
+            end = len(script) if end < 0 else end + 2
+        elif script[i] in "\"'`":
+            end = i + 1
+            while end < len(script) and script[end] != script[i]:
+                end += 2 if script[end] == "\\" else 1
+            end = min(end + 1, len(script))
+        elif script[i] == "/" and _regex_allowed(script, out, i):
+            end = _regex_end(script, i)
+            if end is None:
+                i += 1
+                continue
+        else:
+            i += 1
+            continue
+        for k in range(i, end):
+            if out[k] != "\n":
+                out[k] = " "
+        i = end
+    return "".join(out)
+
+
+def _header_end(masked: str) -> int:
+    """Return where the header separator "---" starts, ignoring the separators of nested do blocks; -1 if none."""
+    depth = 0
+    for index, char in enumerate(masked):
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(depth - 1, 0)
+        elif depth == 0 and masked.startswith("---", index):
+            return index
+    return -1
+
+
+def _template_start(template: str, position: int) -> int:
+    """Return where the next unescaped #[ starts.
+
+    As in Mule's template parser, a backslash right before #[ makes it literal text, whatever comes before it.
+    """
+    start = template.find("#[", position)
+    while start > 0 and template[start - 1] == "\\":
+        start = template.find("#[", start + 2)
+    return start
+
+
+def _expressions(template: str) -> list[str]:
+    """Return the #[...] expressions embedded in a template, such as a logger message."""
+    found = []
+    start = _template_start(template, 0)
+    while start >= 0:
+        body = template[start + 2 :]
+        depth = 1
+        for index, char in enumerate(_mask(body)):
+            depth += {"[": 1, "]": -1}.get(char, 0)
+            if depth == 0:
+                found.append(body[:index])
+                start = _template_start(template, start + 2 + index + 1)
+                break
+        else:
+            found.append(body)
+            break
+    return found
+
+
+def _imports(script: str, *, module_file: bool) -> list[tuple[str, int]]:
+    """Return (module, line offset) for each import in the header of a DataWeave script.
+
+    The header ends at the first "---" outside strings, regex literals, comments and nested blocks. A .dwl
+    file without one is a module and is all header; an inline expression without one has no header.
+    """
+    masked = _mask(script)
+    end = _header_end(masked)
+    if end < 0 and not module_file:
+        return []
+    header = masked if end < 0 else masked[:end]
+    return [(match.group("module"), header.count("\n", 0, match.start())) for match in IMPORT.finditer(header)]
+
+
+def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[list[Finding], bool]:
+    """Report imports of unknown modules; return (findings, whether every .dwl file could be read)."""
+    resources = project / "src" / "main" / "resources"
+    scripts = sorted(resources.rglob("*.dwl")) if resources.is_dir() else []
+    local = {"::".join(path.relative_to(resources).with_suffix("").parts) for path in scripts}
+    sources = [(c.path, text, line, False) for c in configs for text, line in c.scripts]
+    findings = []
+    for path in scripts:
+        text = _read_text(path)
+        if text is None:
+            message = "File not analysed: it could not be read as UTF-8 text, so its imports were not checked."
+            findings.append(Finding(CHECK, "warning", message, _relative(project, path), rule="dw-module"))
+        else:
+            sources.append((_relative(project, path), text, 1, True))
+    read_all = not findings
+    unknown: dict[str, tuple[str, int]] = {}
+    uses: dict[str, int] = {}
+    for file, text, first, module_file in sources:
+        for module, offset in _imports(text, module_file=module_file):
+            if module.startswith("java!") or module in DATAWEAVE_MODULES or module in local:
+                continue
+            unknown.setdefault(module, (file, first + offset))
+            uses[module] = uses.get(module, 0) + 1
+    for module, (file, line) in sorted(unknown.items(), key=lambda item: item[1]):
+        count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
+        message = (
+            f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "
+            "src/main/resources; unless a dependency supplies it, the scripts that import it fail when they run."
+        )
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+    return findings, read_all
+
+
+def lint(project: Path) -> dict[str, Any]:
+    """Run every check on the project and return the result as a JSON-ready dictionary."""
+    root = project / "src" / "main" / "mule"
+    findings: list[Finding] = []
+    configs: list[ConfigFile] = []
+    complete = True
+    for path in sorted(root.rglob("*.xml")) if root.is_dir() else []:
+        parsed = _parse_or_finding(path, project)
+        if isinstance(parsed, Finding):
+            findings.append(parsed)
+            complete = False
+        else:
+            configs.append(parsed)
+    resources = project / "src" / "main" / "resources"
+    seen = {config.path for config in configs}
+    external = 0
+    pending = [name for config in configs for name in config.imports]
+    while pending:  # imported files can import other files
+        name = pending.pop(0)
+        local = None if "${" in name else _local_file(project, (resources, root), name)
+        if local is None:
+            external += 1
+            continue
+        if _relative(project, local) in seen:
+            continue
+        seen.add(_relative(project, local))
+        parsed = _parse_or_finding(local, project)
+        if isinstance(parsed, Finding):
+            findings.append(parsed)
+            complete = False
+        else:
+            configs.append(parsed)
+            pending += parsed.imports
+    if complete:
+        # A configuration file that could not be read can define globals and properties: skip these checks then.
+        findings += check_config_refs(configs, external)
+        property_findings, complete = check_properties(configs, project)
+        findings += property_findings
+    module_findings, modules_read = check_dataweave_modules(configs, project)
+    findings += module_findings
+    complete = complete and modules_read
+    status = "errors" if any(finding.severity == "error" for finding in findings) else "clean"
+    return {"check": CHECK, "status": status, "complete": complete, "findings": [asdict(f) for f in findings]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check a Mule 4 application without Maven.")
+    parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
+    args = parser.parse_args(argv)
+    project: Path = args.project.resolve()
+    if not (project / "src" / "main" / "mule").is_dir():
+        parser.error(f"--project: no src/main/mule in {project}")
+    result = lint(project)
+    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    return 1 if result["status"] == "errors" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

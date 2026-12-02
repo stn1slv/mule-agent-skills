@@ -1,0 +1,10 @@
+{
+  "id": "upstream-errors",
+  "kind": "development",
+  "title": "Map system API failures to 503 and 502 problem responses with fixed texts",
+  "prompt": "prompt.md",
+  "protected_paths": ["pom.xml", "mule-artifact.json", "src/main/resources/api/", "src/test/munit/orders-exp-api-suite.xml"],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 15,
+  "solutions": {"reference": "pass", "broken-order": "fail", "broken-detail": "fail"}
+}

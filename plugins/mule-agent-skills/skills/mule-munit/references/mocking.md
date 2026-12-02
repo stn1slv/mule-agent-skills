@@ -1,0 +1,150 @@
+# Mocks, spies and call checks
+
+Measured on Mule 4.9.9 with MUnit 3.4.0, with the flows in [suites-and-events.md](suites-and-events.md). Mocks and spies go in `munit:behavior`; `verify-call` goes in `munit:validation`.
+
+## mock-when
+
+A mock replaces one processor: `processor` is the element name with its prefix, and `with-attribute` picks which one. Match on the attribute the conventions name in `processor-match` (`doc:name` by default). `doc:id` changes when a processor is copied, so do not match on it.
+
+```xml
+<munit-tools:mock-when processor="http:request">
+  <munit-tools:with-attributes>
+    <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
+  </munit-tools:with-attributes>
+  <munit-tools:then-return>
+    <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+  </munit-tools:then-return>
+</munit-tools:mock-when>
+```
+
+- **A mock that does not match is ignored without a warning.** The real processor then runs. Measured: with `whereValue="Get order"` for a request named `Get order from system`, the test ended with `HTTP:CONNECTIVITY ... Connection refused`. When a test calls a real system or fails with a connectivity error, compare the mock's attributes with the processor in the flow character by character.
+- When the processor has no `doc:name`, match on other attributes it has, such as `config-ref`, `method` or `path`. Do not add `doc:name` to the application only for a test, unless the task allows changes to the application.
+- **Write every `value` as an expression.** Measured: `value='{"id": "A1"}'` without `#[...]` stops the suite at startup with `BeanCreationException`.
+- Loggers and `ee:transform` cannot be mocked (MUnit documentation).
+
+## What then-return can return
+
+```xml
+<munit-tools:then-return>
+  <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+  <munit-tools:attributes value="#[{statusCode: 200}]"/>
+  <munit-tools:variables>
+    <munit-tools:variable key="etag" value="#['v1']"/>
+  </munit-tools:variables>
+</munit-tools:then-return>
+```
+
+Load files as [suites-and-events.md](suites-and-events.md) describes: `readUrl` without `mediaType`, or `getResourceAsString` with it.
+
+A mock must return what the real processor returns, in the same type. Measured with a mocked `http:request` and a flow that reads `payload.id` and `payload as String`:
+
+| `munit-tools:payload` | What the flow received |
+|---|---|
+| `value="#[MunitTools::getResourceAsString('testdata/one.json')]"` with `mediaType="application/json"` | an Object: `payload.id` works, `payload as String` fails, as with a JSON body read by DataWeave |
+| `value="#[write({id: 1}, 'application/json') as Binary {encoding: 'UTF-8'}]"` with `mediaType="application/octet-stream"` | Binary: `payload as String` gives the JSON text, `payload.id` fails, as with a binary source such as a Kafka record |
+| `value="#[write({id: 1}, 'application/json')]"` with `mediaType="application/json"` | a String: `payload.id` fails |
+| the same `write(...)` value without `mediaType` | Binary with media type `*/*`, holding a JSON string literal of the JSON text: encoded twice |
+
+Use the first form for a JSON reply and the second for a binary source. Do not mock with `write(...)` alone.
+
+When a test fails only with the mock, fix the mock, not the application. A mock that returns something the real processor never returns, such as an attribute or an error type you assumed, makes a wrong flow pass: check error types and attributes in the connector documentation or schema.
+
+### A flow-ref with target
+
+When the processor you mock writes its result to a variable (`target="order"`), the mock must return that variable. A mocked payload never reaches it. Measured on `<flow-ref name="fetch-order" target="order"/>`:
+
+```xml
+<munit-tools:mock-when processor="flow-ref">
+  <munit-tools:with-attributes>
+    <munit-tools:with-attribute attributeName="name" whereValue="fetch-order"/>
+  </munit-tools:with-attributes>
+  <munit-tools:then-return>
+    <munit-tools:variables>
+      <munit-tools:variable key="order" value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+    </munit-tools:variables>
+  </munit-tools:then-return>
+</munit-tools:mock-when>
+```
+
+With `munit-tools:payload` instead, `vars.order` stayed `null`. Mock a `flow-ref` only to isolate the calling flow: the sub-flow then counts as not run in the coverage. To test the sub-flow too, mock the connector call inside it instead.
+
+### Errors
+
+```xml
+<munit-tools:then-return>
+  <munit-tools:error typeId="HTTP:NOT_FOUND"/>
+</munit-tools:then-return>
+```
+
+Return the error the connector raises, not the application's own type. The processor's `error-mapping` still applies to a mocked error. Measured: with `<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>` on the request, the test received `APP:ORDER_NOT_FOUND`. A test that expected `HTTP:NOT_FOUND` failed (`expected:<[HTTP:]NOT_FOUND> but was:<[APP:ORDER_]NOT_FOUND>`). So a mocked error also tests the mapping.
+
+Two limits, measured:
+
+- **A type the connector does not declare is not a mock of it.** The HTTP connector has no `HTTP:CONFLICT` (see the mule-flows error-handling reference). A mock with `typeId="HTTP:CONFLICT"` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause. Do not change the application to handle what such a mock raises.
+- **A mocked error has no `errorMessage`.** With `typeId="HTTP:NOT_FOUND"`, `error.errorMessage` was empty, also when the `then-return` had `<munit-tools:attributes value="#[{statusCode: 409}]"/>`. A handler that reads `error.errorMessage.attributes.statusCode` or the error body cannot be reached this way. Test it with a stub that answers with that status (see "One test without a mock" below), or make the flow branch on the status code, so that a normal mocked response with `statusCode` in its attributes reaches the branch.
+
+Do not mock `apikit:router`. The test then skips the routing, the request validation of the specification and the status the router sets, such as 204, and the mocked answer can show a response shape that the API never sends.
+
+### Calls whose response is not used
+
+When the flow ignores the response, as with a notification, mock without `then-return`. The event goes on unchanged. Measured: the payload before and after the mocked request was the same.
+
+## spy
+
+A spy runs assertions right before or after a processor, without changing it. Use it to check what a processor receives, for example the payload a transformation produced.
+
+```xml
+<munit-tools:spy processor="set-payload">
+  <munit-tools:with-attributes>
+    <munit-tools:with-attribute attributeName="doc:name" whereValue="Done"/>
+  </munit-tools:with-attributes>
+  <munit-tools:before-call>
+    <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('original')]"/>
+  </munit-tools:before-call>
+</munit-tools:spy>
+```
+
+`munit-tools:after-call` checks the state after the processor ran.
+
+Put a spy where the checked property could still break. A check that the payload holds no secret, placed before a logging step in an error handler, cannot fail when the handler first replaces the payload with an error body. Put it in the `before-call` of the outbound request instead, where the payload could still hold the secret.
+
+## verify-call
+
+`verify-call` checks how often a processor ran. It works whether or not the processor is mocked.
+
+```xml
+<munit-tools:verify-call processor="http:request" times="1">
+  <munit-tools:with-attributes>
+    <munit-tools:with-attribute attributeName="doc:name" whereValue="Send notification"/>
+  </munit-tools:with-attributes>
+</munit-tools:verify-call>
+```
+
+- `times="0"` checks that a call did not happen, for example that a cancelled order sends no notification.
+- `atLeast` and `atMost` give a range.
+- A wrong count fails the test: `On http:request. Expected 2 but got 1 calls`.
+
+## One test without a mock
+
+A mocked `http:request` never sends anything, so a test with a mock does not prove the request itself: the path that the configuration's `basePath` and the operation's `path` make together, a URL built by an expression, a header read from a secure property, or the headers that must not be sent. For an outbound HTTP connection, when the task allows changes to `pom.xml` and to the test properties, you can add one test that sends the real request to a stub flow in the suite. Keep the mocked tests: the stub test is an extra test, not a replacement.
+
+```xml
+<http:listener-config name="orders-sys-stub-listener">
+  <http:listener-connection host="0.0.0.0" port="${orders.sys.port}"/>
+</http:listener-config>
+
+<flow name="orders-sys-stub">
+  <http:listener config-ref="orders-sys-stub-listener" path="/api/v1/orders/{orderId}">
+    <http:response statusCode="#[vars.stubStatus]"/>
+  </http:listener>
+  <set-variable variableName="stubStatus"
+                value="#[if ((attributes.headers.'x-api-key' == 'test-key') and (attributes.uriParams.orderId == 'A1')) 200 else 401]"/>
+  <set-payload value="#[output application/json --- {id: attributes.uriParams.orderId, total: 10}]"/>
+</flow>
+```
+
+- The stub answers an error unless the request is right, so a passing test proves the path, the headers and the body that the stub checks.
+- Point the application's request configuration at the stub in the test environment's property file: host `localhost`, the stub's port, and protocol `HTTP` (the stub listener has no TLS, so a request configuration that uses `HTTPS` must read its protocol from a property). Add the stub's port to the dynamic ports in `pom.xml` (`<dynamicPort>orders.sys.port</dynamicPort>`).
+- Enable the stub flow in the test with `munit:enable-flow-source`, next to the flows under test.
+- Compute the stub's status in its own step, as above. Inside one `ee:transform`, a variable script reads the incoming payload, not the payload the transform builds.
+- As for any test you are not sure about, you can check that it fails for a wrong request: change one value the stub expects, run the test alone, see it fail, and change the value back.

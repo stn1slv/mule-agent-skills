@@ -1,0 +1,9 @@
+{
+  "customerId": "C2",
+  "firstName": "Alan",
+  "nickname": null,
+  "tags": [
+    "new"
+  ],
+  "creditLimit": "200"
+}

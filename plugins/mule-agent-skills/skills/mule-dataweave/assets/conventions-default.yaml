@@ -1,0 +1,104 @@
+# Default conventions of mule-agent-skills.
+#
+# A project changes them with a mule-conventions.yaml file in its root:
+#
+#   version: 1
+#   extends: default      # "default" merges with this file, "none" replaces it
+#   errors:
+#     custom-namespace: ORDERS
+#     rules:
+#       - id: TEAM-01
+#         severity: must
+#         text: Every Kafka producer sets a client id.
+#
+# Settings are plain values that the skills and the lint read. Rules are short
+# statements for the agent; severity is must, should, may or off. A team rule
+# with the id of a default rule replaces it, and severity "off" disables it.
+#
+# Use block YAML; one-line lists such as [a, b] also work. Not accepted: {inline
+# maps}, anchors, tabs or multi-line strings.
+
+version: 1
+
+runtime:
+  mule: "4.9"
+  java: 17
+
+naming:
+  # Layer token used in application names, for example orders-prc.
+  layer-tokens:
+    experience: exp
+    process: prc
+    system: sys
+
+structure:
+  properties-format: yaml
+  # One property file per environment, selected with the mule.env property.
+  properties-file: ${mule.env}.yaml
+  global-config-file: global-config.xml
+
+configuration:
+  secrets-provider: secure-configuration-properties
+  rules:
+    - id: CFG-01
+      severity: must
+      text: No secret is written in code, configuration or API specifications.
+
+api:
+  router: apikit
+
+errors:
+  global-handler-file: error-handling.xml
+  custom-namespace: APP
+  strategy: propagate-in-sub-flows
+  response-body: problem-details
+  rules:
+    - id: ERR-01
+      severity: should
+      text: Sub-flows propagate errors. Only entry flows build the error response.
+    - id: ERR-02
+      severity: should
+      text: The error response body has the fields type, title, status, detail and correlationId.
+
+logging:
+  component: core-logger
+  correlation-id-outbound: always
+
+resilience:
+  http-timeout: from-properties
+  rules:
+    - id: RES-01
+      severity: should
+      text: Every HTTP request has an explicit response timeout, read from a property.
+
+messaging:
+  vm-queues: false
+  rules:
+    - id: MSG-01
+      severity: should
+      text: Every scheduler disallows concurrent execution.
+    - id: MSG-02
+      severity: should
+      text: Kafka producers enable idempotence and wait for acknowledgement from all replicas.
+    - id: MSG-03
+      severity: should
+      text: Kafka consumers read only committed messages.
+
+testing:
+  suite-dir: src/test/munit
+  suite-suffix: -suite.xml
+  test-name: "{suite}-{flow}-{scenario}"
+  testdata-dir: src/test/resources/testdata
+  processor-match: doc:name
+  coverage-application: 80
+  coverage-fail-build: true
+  tags:
+    happy-path: smoke
+    error: error-handling
+  rules:
+    - id: TST-01
+      severity: must
+      text: Tests are never disabled with ignore="true".
+    - id: TST-02
+      severity: should
+      text: Test data lives in files under the test data folder, not inline in the suite.

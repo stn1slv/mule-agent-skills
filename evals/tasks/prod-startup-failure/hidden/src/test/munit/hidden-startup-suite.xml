@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <!-- Hidden grading suite. The grader runs it once per environment (mule.env). -->
+  <munit:config name="hidden-startup-suite.xml"/>
+
+  <http:request-config name="hidden-client">
+    <http:request-connection host="localhost" port="${http.port}"/>
+  </http:request-config>
+
+  <http:listener-config name="hidden-carrier-stub-config">
+    <http:listener-connection host="0.0.0.0" port="${carrier.sys.port}"/>
+  </http:listener-config>
+
+  <flow name="hidden-carrier-stub">
+    <http:listener config-ref="hidden-carrier-stub-config" path="/api/v1/tracking/{shipmentId}"/>
+    <munit-tools:store key="hidden-carrier-request">
+      <munit-tools:value>#[{shipmentId: attributes.uriParams.shipmentId, apiKey: attributes.headers.'x-api-key', clientId: attributes.headers.'x-client-id'}]</munit-tools:value>
+    </munit-tools:store>
+    <set-payload value='#[output application/json --- {shipmentId: attributes.uriParams.shipmentId, status: "IN_TRANSIT"}]' mimeType="application/json"/>
+  </flow>
+
+  <munit:test name="hidden-properties-of-this-environment">
+    <munit:execution>
+      <set-variable variableName="expected" value="#[({'dev': {'carrier.sys.host': 'carrier-sys.dev.example.com', 'carrier.sys.protocol': 'HTTPS', 'carrier.sys.basePath': '/api/v1', 'carrier.sys.timeout': '10000'}, 'test': {'carrier.sys.host': 'localhost', 'carrier.sys.protocol': 'HTTP', 'carrier.sys.basePath': '/api/v1', 'carrier.sys.timeout': '2000'}, 'prod': {'carrier.sys.host': 'carrier-sys.example.com', 'carrier.sys.protocol': 'HTTPS', 'carrier.sys.basePath': '/api/v2', 'carrier.sys.timeout': '20000'}})[p('mule.env')]]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.expected]" is="#[MunitTools::notNullValue()]"/>
+      <munit-tools:assert-that expression="#[p('carrier.sys.host')]" is="#[MunitTools::equalTo(vars.expected['carrier.sys.host'])]"/>
+      <munit-tools:assert-that expression="#[p('carrier.sys.protocol')]" is="#[MunitTools::equalTo(vars.expected['carrier.sys.protocol'])]"/>
+      <munit-tools:assert-that expression="#[p('carrier.sys.basePath')]" is="#[MunitTools::equalTo(vars.expected['carrier.sys.basePath'])]"/>
+      <munit-tools:assert-that expression="#[p('carrier.sys.timeout')]" is="#[MunitTools::equalTo(vars.expected['carrier.sys.timeout'])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-call-in-the-test-environment">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="get-tracking"/>
+      <munit:enable-flow-source value="hidden-carrier-stub"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <choice>
+        <when expression="#[p('mule.env') == 'test']">
+          <http:request config-ref="hidden-client" method="GET" path="/api/shipments/H7/tracking"/>
+        </when>
+        <otherwise>
+          <set-payload value='#[output application/json --- {status: "IN_TRANSIT"}]'/>
+        </otherwise>
+      </choice>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[output application/java --- payload.status]" is="#[MunitTools::equalTo('IN_TRANSIT')]"/>
+      <choice>
+        <when expression="#[p('mule.env') == 'test']">
+          <logger level="DEBUG" message="no header to check"/>
+        </when>
+      </choice>
+    </munit:validation>
+  </munit:test>
+</mule>

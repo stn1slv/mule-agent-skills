@@ -1,0 +1,15 @@
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal on project orders-app: Could not resolve dependencies for project com.example:orders-app:mule-application:1.0.0-SNAPSHOT
+[ERROR] dependency: org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0 (compile)
+[ERROR] 	Could not find artifact org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0 in central (https://repo.maven.apache.org/maven2)
+[ERROR] 	Could not find artifact org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0 in anypoint-exchange-v2 (https://maven.anypoint.mulesoft.com/api/v2/maven)
+[ERROR] 	Could not find artifact org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0 in mulesoft-releases (https://repository.mulesoft.org/releases/)
+[ERROR] 	Could not find artifact org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0 in MuleEE-Repository (https://repository.mulesoft.org/nexus-ee/content/repositories/releases-ee/)
+[ERROR] 	Could not find artifact org.mule.connectors:mule-http-connector:jar:mule-plugin:1.99.0 in anypoint-exchange-v3 (https://maven.anypoint.mulesoft.com/api/v3/maven)
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException

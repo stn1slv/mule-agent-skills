@@ -1,0 +1,81 @@
+# Property files and environments
+
+Measured on Mule 4.9.9 with MUnit 3.4.0, unless a line says otherwise.
+
+## One file per environment
+
+```xml
+<global-property doc:name="Default environment" name="mule.env" value="dev"/>
+<configuration-properties doc:name="Environment properties" file="${mule.env}.yaml"/>
+```
+
+`src/main/resources/dev.yaml` and `prod.yaml` then hold the values of each deployed environment. Put the file for the tests, `test.yaml`, in `src/test/resources`: Mule loads it there in MUnit (measured), and it does not ship inside the deployable application. When the project already keeps its test file in `src/main/resources`, leave it there. The platform sets `mule.env` when it deploys the application; the MUnit plugin sets it for the tests:
+
+```xml
+<systemPropertyVariables><mule.env>test</mule.env></systemPropertyVariables>
+```
+
+Which `mule.env` wins, measured with all three set: a `-Dmule.env=prod` option wins over the plugin's `systemPropertyVariables` (`test`), which wins over the `global-property` (`dev`). So `mvn test` checks only the `test` files; the other environments are never loaded by the tests.
+
+## Values are text
+
+Mule reads YAML property files with YAML 1.1 rules and accepts only text values. A value that YAML reads as something else stops the start in that environment:
+
+```
+YAML configuration properties only supports string values, make sure to wrap the value with " so you force the value to be an string. Offending property is carrier.sys.port with value 443.
+```
+
+| Value without quotes | Result |
+|---|---|
+| `8081`, `-5`, `0x1F` | does not start (a number) |
+| `0123` | does not start; read as the octal number 83 |
+| `1.5` | does not start (a number) |
+| `true`, `yes`, `no`, `on` | does not start (a boolean) |
+| `null`, `~`, an empty value (`timeout:`) | does not start (a null) |
+| `2024-01-31` | does not start (a date) |
+| `dev`, `4.9.0`, `https://example.com/a` | works (text) |
+| `""` | works (empty text) |
+
+Write every value in double quotes: `port: "8081"`. The error appears only when that environment's file is loaded, so a number in `prod.yaml` passes every test that runs in `test`.
+
+A tab in the indentation also stops the start: "Couldn't read from file dev.yaml: while scanning for the next token".
+
+## Keys written twice
+
+- The same key twice under the same parent: the later value wins, without an error.
+- A top-level block written twice replaces the whole earlier block. With
+
+  ```yaml
+  carrier:
+    sys:
+      host: "carrier-sys.example.com"
+      basePath: "/api/v1"
+  carrier:
+    sys:
+      basePath: "/api/v2"
+  ```
+
+  `carrier.sys.host` is gone, and the start fails with "Couldn't find configuration property value for key ${carrier.sys.host}". Change the value inside the existing block instead of adding a block.
+
+## The same key in two files
+
+Many projects load a common file and an environment file:
+
+```xml
+<configuration-properties doc:name="Environment properties" file="${mule.env}.yaml"/>
+<configuration-properties doc:name="Common properties" file="config.yaml"/>
+```
+
+When both files define a key, the file declared first wins. Measured in both orders: with `config.yaml` declared first, its value was used and the environment file could not override it; with `${mule.env}.yaml` declared first, the environment value was used. So declare the environment file first when its values must override the common ones. Inside one file, the later key wins (see above).
+
+## Every key in every environment
+
+A key read by the configuration and missing in one environment's file stops the start there: "Couldn't find configuration property value for key ${carrier.sys.timeout}". When you add a key, add it to every environment's file, with that environment's value. Some teams set certain values on the platform instead (for example as Runtime Manager properties); keep to what the project already does for that kind of key.
+
+Port properties listed in the MUnit plugin's `dynamicPorts`, such as `http.port`, get a free port in the tests.
+
+## Checking other environments
+
+`project_check.py --project .` reads every environment's files and reports the problems above with file and line. `project_check.py --project . --start prod` starts the application with `prod` in a throwaway copy: every flow is created, but listeners and schedulers do not start (a scheduler flow with a logger did not run in the measurement). Global configurations are created, and some connectors may open connections then, for example database pools, brokers or token providers; that was not measured. Start only environments whose systems you may reach from this machine. A start resolves every `${...}` placeholder; a `p()` call in an expression runs only when the flow runs, so a start did not fail for a `p('secure::...')` value encrypted with another key.
+
+A `-Dmule.env` in the MUnit plugin's `<argLine>` may win over the value that `--start` writes; it was not measured.

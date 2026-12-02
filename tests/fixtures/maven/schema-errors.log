@@ -1,0 +1,25 @@
+[INFO] --- clean:3.2.0:clean (default-clean-1) @ orders-app ---
+[INFO] --- mule:4.3.0:clean (default-clean) @ orders-app ---
+[INFO] --- clean:3.2.0:clean (default-clean) @ orders-app ---
+[INFO] --- mule:4.3.0:validate (default-validate) @ orders-app ---
+[INFO] --- mule:4.3.0:initialize (default-initialize) @ orders-app ---
+[INFO] --- mule:4.3.0:generate-sources (default-generate-sources) @ orders-app ---
+[INFO] --- mule:4.3.0:process-sources (default-process-sources) @ orders-app ---
+[INFO] --- resources:3.3.1:resources (default-resources) @ orders-app ---
+[INFO] --- mule:4.3.0:process-resources (default-process-resources) @ orders-app ---
+[INFO] --- compiler:3.11.0:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.3.0:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes (default-process-classes) on project orders-app: Execution default-process-classes of goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes failed: There were '3' errors while parsing the given file 'app.xml'.
+[ERROR] Full list:
+[ERROR] org.xml.sax.SAXParseException; lineNumber: 19; columnNumber: 113; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/http":request-builder}'. One of '{"http://www.mulesoft.org/schema/mule/core":annotations, "http://www.mulesoft.org/schema/mule/core":error-mapping, "http://www.mulesoft.org/schema/mule/core":abstract-byte-streaming-strategy, "http://www.mulesoft.org/schema/mule/core":abstract-reconnection-strategy, "http://www.mulesoft.org/schema/mule/http":body, "http://www.mulesoft.org/schema/mule/http":headers, "http://www.mulesoft.org/schema/mule/http":uri-params, "http://www.mulesoft.org/schema/mule/http":query-params, "http://www.mulesoft.org/schema/mule/http":response-validator}' is expected.
+[ERROR] org.xml.sax.SAXParseException; lineNumber: 19; columnNumber: 156; cvc-complex-type.3.2.2: Attribute 'paramName' is not allowed to appear in element 'http:query-param'.
+[ERROR] org.xml.sax.SAXParseException; lineNumber: 19; columnNumber: 156; cvc-complex-type.4: Attribute 'key' must appear on element 'http:query-param'.
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/PluginExecutionException

@@ -1,0 +1,89 @@
+# mule-agent-skills
+
+Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](https://agentskills.io) format.
+
+AI coding agents often get the Mule DSL wrong. They invent attributes, reference configs that do not exist and call DataWeave functions that are not there. These skills give the agent the Mule knowledge it lacks. They also let it check its own output with a static lint, the validation built into the Mule Maven plugin and an MUnit run, and fix what the checks report before it hands the code back.
+
+> **Status:** early development. Version 0.4.3 has four skills: `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
+
+This is a community project. It is not affiliated with, endorsed by or supported by MuleSoft or Salesforce. Mule, MuleSoft, DataWeave, MUnit and Anypoint are trademarks of their respective owners.
+
+## Scope
+
+- **Runtime:** Mule 4 only, with Mule 4.9 LTS as the main target. Later LTS versions are added when they are released. Mule 3 and MEL are not supported.
+- **Agents:** Claude Code first. Other agents that read `SKILL.md` (GitHub Copilot CLI, Codex and others) follow.
+- **First focus:** writing Mule code. **Second focus:** reviewing it.
+
+## Install
+
+The plugin `mule-agent-skills` is in the marketplace file of this repository.
+
+Claude Code:
+
+```
+claude plugin marketplace add stn1slv/mule-agent-skills
+claude plugin install mule-agent-skills@mule-agent-skills
+```
+
+GitHub Copilot CLI:
+
+```
+copilot plugin marketplace add stn1slv/mule-agent-skills
+copilot plugin install mule-agent-skills@mule-agent-skills
+```
+
+Copilot CLI loads the same plugin. The skills have been evaluated with Claude Code only.
+
+Other agents that read `SKILL.md`, with the GitHub CLI:
+
+```
+gh skill install stn1slv/mule-agent-skills plugins/mule-agent-skills/skills/mule-flows --agent <agent>
+```
+
+Use `mule-munit`, `mule-dataweave` or `mule-project` instead of `mule-flows` for the other skills. Give the full path: the skill name alone selects the source folder in `skills/`, which does not hold the scripts the skill runs.
+
+## Skills
+
+| Skill | Status | Purpose |
+|---|---|---|
+| `mule-flows` | Available | Write flows and connector configuration |
+| `mule-munit` | Available | Write MUnit tests and raise coverage |
+| `mule-dataweave` | Available | Write DataWeave and run it on sample inputs through MUnit |
+| `mule-project` | Available | Set up property files per environment, secure properties, `pom.xml` and `mule-artifact.json`, and check every environment |
+
+## Evaluation
+
+The `mule-flows` skill was compared with a baseline on 9 reserved tasks in 54 runs. Both conditions solved almost every task, so the comparison shows no proven difference in task success. No skill run left an application that does not build, and 2 baseline runs did. The skill costs about 1.8 times the tokens and time. See [evals/RESULTS.md](evals/RESULTS.md) for the method and the limits.
+
+The `mule-munit` skill was compared with a baseline on 3 held-out tasks in 18 runs. The skill solved 9 of 9 runs and the baseline 6 of 9. All 3 differences come from one task, so this is too few to prove an effect. The skill cost about as many tokens as the baseline.
+
+The `mule-dataweave` skill was compared with a baseline on 3 held-out tasks in 18 runs. The skill solved 9 of 9 runs and the baseline 8 of 9, so there is no proven difference in task success. The skill used fewer tokens in 7 of 9 pairs, 29% fewer on average, but most of that comes from one task.
+
+The `mule-project` skill was compared with a baseline on 3 held-out tasks in 18 runs. Both conditions solved 9 of 9 runs. The skill used 44% more tokens and 59% more time per run, because it runs extra checks and starts the application in each environment.
+
+The whole plugin was compared with no plugin on 9 held-out tasks that each need at least 2 skills, in 3 rounds with `claude-sonnet-5-5` and 3 rounds with `claude-haiku-5-5` (108 runs). Sonnet solved 23 of 27 runs with the plugin and 22 of 27 without it; Haiku solved 10 of 27 in both conditions. So the plugin shows no proven effect on task success. With Sonnet, it used 24% more tokens per run.
+
+Two later re-evaluations, before 0.4.2 and before 0.4.3, ran 1 Sonnet round each on the same 9 tasks. Before 0.4.3, the plugin solved 9 of 9 tasks and the baseline 8 of 9, and the plugin used 47% more tokens per run. One round cannot show a small change in task success.
+
+## Team conventions
+
+The skills ship with an opinionated default set of naming and implementation conventions. A team can replace or extend them with a `mule-conventions.yaml` file in the project root.
+
+## Requirements
+
+To use the skills:
+
+- Python 3.9 or later (standard library only)
+- JDK 17
+- Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin)
+- Access to the MuleSoft Enterprise Maven repository, for MUnit runs, `dw_run.py` and `project_check.py --start`
+
+To develop the skills: [uv](https://docs.astral.sh/uv/) and `make`. Run `make setup`, then `make lint` and `make test`. `make build` writes self-contained skill folders to `dist/skills/` and the plugin to `dist/claude-plugin/`, and copies the plugin to `plugins/mule-agent-skills/`. That folder is committed because the marketplace installs from it; edit `skills/` and `shared/`, never the copy, and commit the rebuilt copy with the change. CI fails when the copy does not match the sources. Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as [SECURITY.md](SECURITY.md) describes.
+
+## License
+
+[Apache License 2.0](LICENSE)

@@ -1,0 +1,20 @@
+[INFO] Scanning for projects...
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ demo-app ---
+[INFO] --- surefire:3.1.2:test (default-test) @ demo-app ---
+[INFO] --- munit:3.4.0:test (test) @ demo-app ---
+[INFO] Running MULE_EE with version 4.9.9
+12:00:00.000 [Embedded] ERROR org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication - org.mule.runtime.core.api.config.ConfigurationException: [orders.xml:9]: Referenced component 'missing-config' must be one of stereotypes [HTTP:REQUEST_CONFIG].
+org.mule.runtime.deployment.model.api.DeploymentException: Failed to deploy artifact [demo-app]
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> orders-suite.xml (No tests run) <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	0
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project demo-app: Build Failed: MUnit Tests Failed -> [Help 1]

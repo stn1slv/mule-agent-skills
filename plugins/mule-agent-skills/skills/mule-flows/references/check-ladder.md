@@ -1,0 +1,36 @@
+# The check scripts
+
+All three scripts print one JSON object and use the same exit codes: 0 success, 1 a problem in the application, 2 a usage error (for example `--project` is not a Mule project), 3 the check could not finish (an environment problem, or for `mule_validate.py` a `partial` result). Exit 0 alone is not enough for the lint and the validation: `complete` must also be `true`, or some input was not checked. Each finding has a `severity`, a `file` and `line` when known, and a `message`.
+
+## mule_lint.py: static lint
+
+No Maven, so it is fast. Output: `check`, `status` (`clean` or `errors`), `complete`, `findings`. Each finding names its `rule`:
+
+- `xml` (error): a file in `src/main/mule` is not well-formed XML or uses an undeclared namespace prefix. Mule cannot load it.
+- `config-ref` (warning): a literal `config-ref` names no global element in the project's files. It can be right when the element comes from a plugin; `mule_validate.py` gives the certain answer.
+- `property` (warning): a `${key}` has no definition in the property files the configuration loads, in a `global-property` or among the built-in properties. It is expected for a value that `pom.xml` sets for tests (for example a dynamic port or `mule.env`) or that the deployment supplies; otherwise it is usually a missing definition.
+- `dw-module` (warning): a DataWeave script imports a module that is neither in the DataWeave 2.9 library nor a `.dwl` file of the project.
+
+`complete: false` means a file could not be analysed; the findings say which.
+
+## mule_validate.py: Maven validation
+
+Runs `mvn process-classes`. The Mule Maven plugin validates every configuration file against the schemas of the connector versions in `pom.xml`, reports unknown error types and missing `flow-ref` targets, and the script then reports each literal `config-ref` that names no global element.
+
+- `status`: `clean`, `errors`, `partial` (the schemas passed, but the model checks could not run) or `environment`.
+- The plugin stops at the first file with schema errors, so files after it are not checked yet. Fix and run again.
+- It does not find missing properties or broken DataWeave. The MUnit run does.
+- `--offline` runs Maven offline. Use it when there is no network; drop it when an artifact is missing from the local repository.
+- `--maven PATH` uses that Maven executable instead of `./mvnw` or `mvn` on the `PATH`. Maven 3.10 does not work with the Mule Maven plugin (`maven-incompatible`); pass a Maven 3.9.x executable. `munit_run.py`, `dw_run.py` and `project_check.py` accept the same option.
+- A warning `... is not a valid url: Illegal character ...` on an `http:request` whose `url` is an expression (`url="#[...]"`) comes from the plugin reading the expression as text. It does not mean the request is wrong; a test that calls the URL proves it.
+
+## munit_run.py: MUnit run
+
+Runs `mvn test` with the project's MUnit tests.
+
+- `status`: `passed`, `failed` or `environment`. `tests` holds the counts, or `null` when MUnit did not run. `passed` needs at least one test run.
+- `--check-all-flows` starts every flow and global element, not only the ones a test uses. A missing property or a DataWeave syntax error anywhere then stops the start. It does not run the flows, so an unknown DataWeave function is found only by a test that runs it. MUnit cannot do this with more than one suite in a run, so with several suites the script first starts every flow with one suite (`startup_check` names it and says whether the application started) and then runs all suites normally for the results.
+- `--test PATTERN` runs only matching suites (`name-suite.xml`, or `name-suite.xml#test-name`).
+- `--property KEY=VALUE` passes a value the tests need, for example `mule.env=test`, when `pom.xml` does not set it already.
+- When the application cannot start, the finding holds the cause Mule reported. When every test passes but the coverage limit fails the build, the finding says so.
+- `environment`: Maven or the JDK is missing, the MuleSoft repository credentials are missing, a port is in use or TLS material is missing. These are not defects of the application.

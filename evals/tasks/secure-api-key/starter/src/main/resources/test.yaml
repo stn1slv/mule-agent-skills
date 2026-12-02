@@ -1,0 +1,9 @@
+http:
+  port: "8081"
+carrier:
+  sys:
+    host: "localhost"
+    port: "8092"
+    protocol: "HTTP"
+    basePath: "/api/v1"
+    timeout: "2000"

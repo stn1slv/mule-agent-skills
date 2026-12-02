@@ -1,0 +1,53 @@
+# Flows, properties and expressions
+
+## The event
+
+A Mule 4 event holds `payload` (the message body), `attributes` (metadata from the source or the last operation, for example HTTP headers, URI and query parameters), `vars` (your variables) and `correlationId`. Most operations replace `payload` and `attributes` with their result.
+
+- `<set-variable variableName="customerId" value="#[attributes.uriParams.customerId]"/>` keeps a value for later; read it as `vars.customerId`.
+- An operation or `flow-ref` with `target="name"` stores its result in `vars.name` and leaves `payload` and `attributes` as they were: `<flow-ref name="load-customer" target="customer"/>`.
+- A `flow-ref` passes the whole event to the flow or sub-flow it calls and continues with the event that flow returns. Use sub-flows for reusable steps, flows for entry points and for steps that need their own error handler.
+
+## Two kinds of value
+
+- `${key}` is a property. Mule replaces it once, when the application starts, from the property files, `global-property` elements or system properties. It works in any attribute.
+- `#[...]` is a DataWeave expression, evaluated for each event. Inside it, read a property with `p('key')`.
+- Any other attribute value is plain text, taken as written. Measured: `value='"The order is locked"'` stored the text with both quote characters. Write plain text without quotes, `value="The order is locked"`, or as an expression, `value="#['The order is locked']"`.
+
+A property file is loaded with `<configuration-properties file="${mule.env}.yaml"/>`, usually in the global configuration file. Every `${key}` must be defined for every environment, or the application does not start. Keys in YAML files are nested: `customers: { sys: { host: ... } }` is read as `${customers.sys.host}`.
+
+Secrets come from encrypted properties. A key loaded by a `secure-properties:config` element is read as `${secure::key}`, and in DataWeave as `p('secure::key')`. The `secure::` prefix is required for every key of that file. Never write a secret in plain text.
+
+A secret that must travel in a request body, such as a password in a SOAP envelope, belongs inside the request's body expression (`<http:body>`), not in the payload or a variable. Logging steps and error handlers often write the current payload: if the payload is the body with the password when the request times out, the error handler logs the password. Build the body inside `<http:body>` so the payload stays the request without the secret, and test it: a spy before the request asserts that the payload does not contain the secret. A spy on a later logging step can miss it, because the error handler may have replaced the payload by then.
+
+## DataWeave inside flows
+
+Transformations go in `ee:transform` (namespace `http://www.mulesoft.org/schema/mule/ee/core`), with the script in `ee:message/ee:set-payload` or `ee:variables/ee:set-variable`. Short values can be inline: `value="#[payload.id]"`.
+
+DataWeave reserved words cannot be unquoted object keys or field names: `and`, `as`, `async`, `case`, `default`, `do`, `else`, `enum`, `false`, `for`, `fun`, `if`, `import`, `input`, `is`, `ns`, `null`, `or`, `output`, `private`, `throw`, `true`, `type`, `unless`, `using`, `var`, `yield`. Write `{"type": "x"}` and `payload."type"`, not `{type: "x"}` or `payload.type`. Other words, such as `status`, `title` or `id`, need no quotes.
+
+Inside one `ee:transform`, every script reads the event as it was before the transform. An `ee:set-variable` script sees the old payload, not the payload that `ee:set-payload` builds in the same transform. Measured: with `ee:set-payload` writing `{built: true}`, an `ee:set-variable` with the script `payload` kept the incoming `{original: true}`. A value that depends on the new payload needs a separate processor after the transform, for example a `set-variable`.
+
+An inline expression without an `output` directive writes its result in the media type of the current payload. When the payload is XML, a `set-variable` or `set-payload` expression that returns a string or a number fails. Measured on Mule 4.9.9: with an XML payload, `set-variable` and `set-payload` with `#[payload.order.id]` failed with "Trying to output non-whitespace characters outside main element tree", and so did a `set-variable` with `#[write(payload, 'application/xml')]`. A logger with the same expression did not fail. Start such an expression with its output: `value="#[output application/java --- payload.Envelope.Body.Response.code]"`. An `ee:transform` script states its output, so it does not have this problem.
+
+Use `default` for a value that can be missing: `payload.items default []`.
+
+`++` on two objects does not replace a key that both have. With JSON output the result keeps both entries and writes the key twice, and a DataWeave selector such as `.status` reads the first one; other JSON readers may keep the last one. With `application/java` output the last value wins. Do not rely on any of these: to change a field, remove it first, `(vars.base - "status") ++ {status: "active"}`.
+
+## What the checks find late
+
+- `mvn process-classes` does not report a missing property, a broken DataWeave expression or a missing configuration name used through `${...}`.
+- MUnit starts only the flows a test uses, unless it runs with `--check-all-flows`. Even then it does not run them: an unknown DataWeave function shows only when a test runs that expression.
+- A logger expression is evaluated only when the logger's level is enabled.
+
+## Schedulers
+
+A scheduler starts a flow on a timer. Set `disallowConcurrentExecution="true"` so a run does not start while the previous one is still running:
+
+```xml
+<scheduler doc:name="Every minute" disallowConcurrentExecution="true">
+  <scheduling-strategy>
+    <fixed-frequency frequency="1" timeUnit="MINUTES"/>
+  </scheduling-strategy>
+</scheduler>
+```

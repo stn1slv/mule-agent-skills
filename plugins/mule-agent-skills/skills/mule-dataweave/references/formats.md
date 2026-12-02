@@ -1,0 +1,56 @@
+# Formats: JSON, XML, CSV and Java
+
+Measured with DataWeave 2.9 on Mule 4.9.9.
+
+## Readers and writers
+
+The media type of the input decides how DataWeave reads it; the `output` directive decides how the script writes. Properties of the reader go into the media type, properties of the writer into the `output` directive:
+
+- Reader: `application/csv; separator=";"`. Quote a property value that holds `;` or another special character: `application/csv; separator=;` cannot be parsed. `dw_run.py` reports that as an `input` error.
+- Writer: with `output application/json indent=false, skipNullOn="everywhere"`, the body `{name: "Ada", gone: null, a: 1}` is written as `{"name": "Ada","a": 1}`: one line, without the `null` field. `output application/csv separator=";"` writes `sku;qty`.
+
+`dw_run.py` shows the exact text the writer produced, so a wrong writer property is visible in its output.
+
+## JSON
+
+- A field whose value is `null` is written as `null` unless the writer has `skipNullOn`.
+- An object built with `++` from two objects that share a key writes that key twice: see [language.md](language.md).
+
+## XML input
+
+```xml
+<orders xmlns:o="http://example.com/orders"><order id="1"><o:sku>A</o:sku><qty>2</qty></order><order id="2"><o:sku>B</o:sku><qty>3</qty></order></orders>
+```
+
+| Expression | Result |
+|---|---|
+| `payload.orders.order.@id` | `"1"`: a selector on repeated elements returns the first one only |
+| `payload.orders.*order.@id` | `["1", "2"]`: `*` selects every repeated element |
+| `payload.orders.order.qty` | `"2"`: element text is a string |
+| `payload.orders.order.qty as Number` | `2` |
+| `payload.orders.order.sku` | `"A"`: a namespaced element is found without its prefix |
+| `payload.orders.order.o#sku` | `"A"`, with `ns o http://example.com/orders` in the header: selects by namespace |
+| `payload.orders.order.nothing` | `null` |
+
+Use `*` whenever an element can repeat, also when the sample has only one: with one element, `payload.orders.*order` is still an array. With no matching element it is `null`, so write `payload.orders.*order default []` before `map` or `filter`.
+
+## XML output
+
+XML has exactly one root element, so the body must be an object with exactly one key. `output application/xml` with `{a: 1, b: 2}` fails: "Trying to output second root, <b>, while writing Xml". Wrap the content: `{order: {a: 1, b: 2}}`. Attributes are written with `@`: `{order @(id: "1"): {sku: "A"}}`.
+
+## CSV input and output
+
+```csv
+sku,qty
+A,2
+B,3
+```
+
+- With a header row (the default), each row becomes an object, and every value is a string: `payload[0]` is `{"sku": "A", "qty": "2"}`.
+- Arithmetic converts numeric strings (`sum(payload.qty)` is `5`), but a value copied to the output stays a string: `{qty: payload[0].qty}` writes `"qty": "2"`. Convert each field that must be a number: `$.qty as Number`.
+- For a file without a header row, use `application/csv; header=false`; the columns are then `column_0`, `column_1` and so on.
+- `output application/csv` needs an array of flat objects; the keys of the first object become the header.
+
+## Java output
+
+`output application/java` produces Java objects (maps, lists, strings, numbers), for example to set a variable that later processors read with selectors. It has no text form: `dw_run.py` shows it as DataWeave, with `media_type` `application/dw`.

@@ -1,0 +1,14 @@
+[INFO] --- mule:4.10.3:validate (default-validate) @ orders-app ---
+[INFO] --- mule:4.10.3:initialize (default-initialize) @ orders-app ---
+[INFO] --- mule:4.10.3:generate-sources (default-generate-sources) @ orders-app ---
+[INFO] --- mule:4.10.3:process-sources (default-process-sources) @ orders-app ---
+[INFO] --- resources:3.4.0:resources (default-resources) @ orders-app ---
+[INFO] --- mule:4.10.3:process-resources (default-process-resources) @ orders-app ---
+[INFO] --- compiler:3.14.1:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.10.3:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.10.3:process-classes (default-process-classes) @ orders-app ---
+[WARNING] [app.xml:9]: Connection is not secure. Should use `HTTPS`
+[WARNING] [app.xml:10]: Connection is not secure. Should use `HTTPS`
+[WARNING] [app.xml:8]: Could not resolve imported resource '${deployment-config}': Couldn't find configuration property value for key ${deployment-config}
+[WARNING] The application has a dynamic structure based on properties available only at design time, so an artifact AST for it cannot be generated at this time. See previous WARN messages for where that dynamic structure is being detected.
+[INFO] BUILD SUCCESS

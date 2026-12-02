@@ -1,0 +1,3 @@
+[INFO] --- munit:3.4.0:test (test) @ demo-app ---
+[INFO] Run of munit-maven-plugin skipped. Property [skipMunitTests] was set to true
+[INFO] BUILD SUCCESS

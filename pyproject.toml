@@ -1,0 +1,80 @@
+[project]
+name = "mule-agent-skills"
+version = "0.4.3"
+description = "Agent Skills for MuleSoft development on Mule 4.9 LTS"
+readme = "README.md"
+license = "Apache-2.0"
+# Skill scripts run on the user's machine with the standard library only.
+# 3.9 is the python3 that ships with the macOS Command Line Tools.
+requires-python = ">=3.9"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pytest",
+    "pyyaml",
+    "ruff",
+    "types-pyyaml",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "N",    # pep8-naming
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "S",    # flake8-bandit
+    "RUF",  # Ruff-specific rules
+    "ANN",  # flake8-annotations
+    "C4",   # flake8-comprehensions
+    "PT",   # flake8-pytest-style
+    "T20",  # flake8-print
+    "DTZ",  # flake8-datetimez
+    "PIE",  # flake8-pie
+    "TRY",  # tryceratops
+    "PERF", # perflint
+    "FURB", # refurb
+    "LOG",  # flake8-logging
+]
+ignore = [
+    "TRY003", # descriptive messages in ValueError/TypeError are fine
+    "TRY300", # direct return after try is more readable
+    "TRY301", # overly pedantic
+    "TRY400", # error() without traceback is legitimate
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "ANN001", "ANN201", "ANN202", "S105", "S106", "N803", "N806", "T20", "DTZ005"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.9"
+strict = true
+files = ["shared", "skills", "tests", "tools"]
+mypy_path = "shared/scripts:skills/mule-dataweave/scripts:skills/mule-project/scripts:tools"
+
+# Tests skip annotations, as the ruff ANN rules do; their bodies are still checked.
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["shared/scripts", "skills/mule-dataweave/scripts", "skills/mule-project/scripts", "tools"]

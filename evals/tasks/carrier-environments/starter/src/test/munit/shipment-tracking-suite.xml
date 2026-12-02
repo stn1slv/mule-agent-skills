@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <munit:config name="shipment-tracking-suite.xml"/>
+
+  <http:request-config name="visible-client">
+    <http:request-connection host="localhost" port="${http.port}"/>
+  </http:request-config>
+
+  <http:listener-config name="visible-carrier-stub-config">
+    <http:listener-connection host="0.0.0.0" port="${carrier.sys.port}"/>
+  </http:listener-config>
+
+  <flow name="visible-carrier-stub">
+    <http:listener config-ref="visible-carrier-stub-config" path="/api/v1/tracking/{shipmentId}"/>
+    <munit-tools:store key="visible-carrier-request">
+      <munit-tools:value>#[{shipmentId: attributes.uriParams.shipmentId, apiKey: attributes.headers.'x-api-key', clientId: attributes.headers.'x-client-id'}]</munit-tools:value>
+    </munit-tools:store>
+    <set-payload value='#[output application/json --- {shipmentId: attributes.uriParams.shipmentId, status: "IN_TRANSIT"}]' mimeType="application/json"/>
+  </flow>
+
+  <munit:test name="shipment-tracking-suite-returns-carrier-status">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="get-tracking"/>
+      <munit:enable-flow-source value="visible-carrier-stub"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="visible-client" method="GET" path="/api/shipments/S1/tracking"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('IN_TRANSIT')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

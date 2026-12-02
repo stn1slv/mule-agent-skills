@@ -1,0 +1,39 @@
+name: Bug report
+description: A script fails or reports something wrong, or a reference states something that Mule does not do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not include client, employer or private-project code, names, hosts or secret values. Reduce the case to a small neutral example. Report security problems as [SECURITY.md](https://github.com/stn1slv/mule-agent-skills/blob/main/SECURITY.md) describes, not here.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - mule-flows
+        - mule-munit
+        - mule-dataweave
+        - mule-project
+        - plugin or installation
+        - evaluations
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command or prompt, the output or error, and what you expected instead. For wrong guidance, quote the sentence and say what Mule really did.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: A minimal flow, script, test or project setup that shows it.
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Plugin version, Mule runtime, MUnit, connector versions, Maven, JDK, Python, OS, and the agent (for example Claude Code or Copilot CLI).
+    validations:
+      required: true

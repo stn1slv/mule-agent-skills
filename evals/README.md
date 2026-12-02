@@ -1,0 +1,59 @@
+# Evaluations
+
+These evaluations measure whether a skill makes an agent write better Mule 4 code. The same agent and model solve the same tasks with and without the skill, and an independent grader checks the result.
+
+Results are in [RESULTS.md](RESULTS.md).
+
+## Method
+
+- **Main result: task success.** A task succeeds when the application builds without errors, every hidden MUnit test runs and passes, and no protected file was changed. Style can never make up for broken behaviour.
+- **Tasks that ask for tests** (`"grading": "tests"` in `task.json`) grade the agent's MUnit tests instead. The grader takes only `src/test/munit` and `src/test/resources` from the workspace and runs them on the starter, which is a correct application. The task succeeds when the tests pass there with every flow started (at least `min_tests`, none skipped or disabled, with the coverage of `min_coverage` when set), every mutant is killed, and no protected file was changed. A mutant is a copy of the application with one planted bug that breaks a behaviour the prompt states; it is killed when at least one test fails or ends in an error on it. A coverage limit alone never kills a mutant. A run that ends as `environment` gives `"graded": false` and is graded again, not counted.
+- **Tasks about the project setup** may name `graded_files` in `task.json`: `pom.xml`, `mule-artifact.json` or both, never a protected path. The grader then takes these files from the workspace too, so a project that no longer builds or runs fewer hidden tests fails. `environments` lists property sets, such as `{"mule.env": "prod"}`. The hidden tests run once with each set, passed as `-D` options, which win over the values in `pom.xml` and in `global-property` elements, and every run must pass. `grade.json` then lists each run under `runs`, with its `mule.env` value and the names of the other properties, never their values.
+- **Reported separately:** lint warnings, conventions, tokens, time and turns.
+- **No LLM judge** in the first version. Architecture and clarity are reviewed by hand.
+- **Tasks:** synthetic Mule 4.9 applications that follow the default conventions. No client code, names or values. Development tasks are used to improve the skill. Reserved tasks are written by another AI agent, not the one that writes the skills, kept outside the repository (in `~/.cache/mulesoft-skills-eval/private-tasks/`) and frozen before the comparison.
+- **Runs:** Claude Code in print mode with one pinned model, from a clean configuration folder: no local plugins, MCP servers, memory or global `CLAUDE.md`. Skills and plugins synced from the claude.ai account still load; none of them is about MuleSoft, and both conditions get the same set. The agent works in a fresh copy of the starter outside the repository. The file tools are allowed only by rules for the workspace path, so Claude Code denies them, and read-only commands such as `cat`, anywhere else; the agent may also run `mvn` through Bash. Everything else is denied, including web access and local documentation. Both conditions get the same prompt and environment.
+- **Conditions:** `baseline` runs without any skill of this repository. `skill` builds the plugin with the `make build` code into the run folder and loads it with `--plugin-dir`; the agent may then also call the plugin's skills (no other skill), read the plugin folder and run each skill's scripts there: the four shared check scripts and the scripts of the skill itself, such as `dw_run.py`. `meta.json` records the plugin's SHA-256 hash and the Skill calls that ran, so a run in which the skill never triggered is visible.
+- **Limits:** a run stops after `--timeout` seconds (default 600) or before the request in flight and one more turn would take it over `--max-tokens` (default 1,000,000 input, cache and output tokens, counted from the event stream). `meta.json` says which limit stopped it. The stream is read every half second, between turns, so a burst of fast turns can still pass the token limit; `over_limit` then marks the run.
+- **Audit:** a run is invalid when a tool call that ran names a path outside its workspace. The plugin folder, Maven, the JDK and the folder where Claude Code keeps the output of the agent's own background commands count as inside. A path field or Glob pattern outside always counts. A word of a Bash command outside counts when it names something that exists, because it may be a search pattern such as `/api/`; `meta.json` lists the others apart. A wildcard is judged by the folder before it, so `../outside/*.txt` counts when `../outside` exists.
+
+## Layout
+
+```
+evals/tasks/<id>/
+  task.json        manifest: prompt, protected paths, hidden test prefix, expected test count, solutions
+  prompt.md        the task as the agent sees it
+  starter/         the application the agent starts from
+  hidden/          hidden MUnit suites, added only at grading time
+  solutions/       reference (must pass) and broken solutions (must fail), as overlays of changed files
+  mutants/         tests tasks only: one folder per mutant, an overlay of the changed application files
+```
+
+## Commands
+
+The harness finds Maven 3.9 in `EVAL_MAVEN_HOME` and JDK 17 in `JAVA_HOME`, or else `mvn` on `PATH` and the JDK that `java_home -v 17` (macOS) or `java` on `PATH` names. It stops with a message when the Maven is not 3.9 or the folder holds no JDK. The python3 that skill scripts use in a run is in `EVAL_PYTHON_TOOLS` (default: the macOS Command Line Tools folder).
+
+Grade a candidate or prove a task (needs Maven 3.9 and the local Maven repository; runs offline):
+
+```
+PYTHONPATH=shared/scripts uv run python tools/eval_grade.py --task evals/tasks/get-order --self-test --maven <maven 3.9 bin/mvn>
+PYTHONPATH=shared/scripts uv run python tools/eval_grade.py --task evals/tasks/get-order --candidate <workspace>
+```
+
+Run the agent on a task (paid: uses the subscription logged in to `~/.cache/mulesoft-skills-eval/claude-config`):
+
+```
+PYTHONPATH=shared/scripts:tools uv run python tools/eval_run.py --task evals/tasks/get-order --condition baseline
+PYTHONPATH=shared/scripts:tools uv run python tools/eval_run.py --task evals/tasks/get-order --condition skill
+```
+
+Runs are stored in `~/.cache/mulesoft-skills-eval/runs/<run id>/`: the agent's event stream, its final workspace, `meta.json` (versions, limits, usage as the CLI reports it, timing, audit, plugin hash and Skill calls) and `grade.json`.
+
+## Rules
+
+- CI never starts Maven or a paid run. The harness has unit tests with fakes.
+- Every task proves its tests before use: the starter fails, the reference passes and every broken solution fails (`--self-test`).
+- Hidden tests do not depend on names the agent chooses. Names they need, such as configuration names, are in the prompt or fixed by the starter.
+- The skill author never opens the reserved tasks; the harness shows only their results.
+- Sandbox: the permission rules cannot see inside `mvn` or the skill scripts, so every Bash command runs in the Claude Code sandbox (`sandbox-settings.json` in the run folder). It denies reads of the home folder, `TMPDIR` and every entry already in `/tmp`, and allows reads only of the workspace, the run's temp folders, Maven, the JDK, `~/.m2/repository` and the built plugin. Writes go only to the workspace and the run's temp folders, and there is no network. A Maven option that points outside the workspace fails, and the audit still marks the run invalid.
+- Known limit: files created in `/tmp` after a run starts are not denied. Keep reserved tasks and their results out of `/tmp`.

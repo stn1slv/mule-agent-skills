@@ -1,0 +1,142 @@
+# HTTP and APIkit
+
+Checked against HTTP connector 1.11 and APIkit 1.11 on Mule 4.9.
+
+## Element order inside `http:request`
+
+The schema accepts the children of `http:request` only in this order. Each one is optional:
+
+1. `error-mapping` (one or more)
+2. a streaming strategy, for example `non-repeatable-stream`
+3. a reconnection strategy, for example `reconnect`
+4. `http:body`
+5. `http:headers`
+6. `http:uri-params`
+7. `http:query-params`
+8. `http:response-validator`
+
+A wrong order, such as `http:headers` after `http:uri-params`, fails validation with `cvc-complex-type.2.4.a`.
+
+```xml
+<http:request method="GET" config-ref="customers-sys-config" path="/customers/{customerId}">
+  <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:CUSTOMER_NOT_FOUND"/>
+  <http:headers><![CDATA[#[{'x-channel': 'web'}]]]></http:headers>
+  <http:uri-params><![CDATA[#[{customerId: vars.customerId}]]]></http:uri-params>
+  <http:query-params><![CDATA[#[{expand: 'addresses'}]]]></http:query-params>
+</http:request>
+```
+
+## Element order inside `http:listener`
+
+1. a redelivery policy
+2. a streaming strategy
+3. a reconnection strategy
+4. `http:response`
+5. `http:error-response`
+
+Inside `http:response` and `http:error-response`, `http:body` comes before `http:headers`.
+
+```xml
+<http:listener config-ref="customers-api-httpListenerConfig" path="/api/*">
+  <http:response statusCode="#[vars.httpStatus default 200]">
+    <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+  </http:response>
+  <http:error-response statusCode="#[vars.httpStatus default 500]">
+    <http:body><![CDATA[#[payload]]]></http:body>
+    <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+  </http:error-response>
+</http:listener>
+```
+
+## Request configuration
+
+```xml
+<http:request-config name="customers-sys-config" basePath="${customers.sys.basePath}"
+                     responseTimeout="${customers.sys.responseTimeout}" sendCorrelationId="ALWAYS">
+  <http:request-connection host="${customers.sys.host}" port="${customers.sys.port}"/>
+</http:request-config>
+```
+
+- `basePath` on the configuration is the prefix of every request that uses it. The `path` of `http:request` is the rest of the path: do not repeat the base path in it.
+- `responseTimeout` is in milliseconds. It exists on the configuration and on `http:request`. Read it from a property.
+- `sendCorrelationId` is `AUTO`, `ALWAYS` or `NEVER`; the configuration default is `AUTO`. With `AUTO` the request already sends the `x-correlation-id` header; you do not need to add it yourself.
+- Every `${...}` needs a definition in each environment's property file.
+
+### OAuth client credentials
+
+A backend that needs an OAuth 2.0 token (client credentials) gets it from the OAuth module (`mule-oauth-module`, namespace `http://www.mulesoft.org/schema/mule/oauth`). The module fetches the token, caches it in the token manager and adds the `Authorization` header to each request:
+
+```xml
+<oauth:token-manager-config name="vendor-token-manager"/>
+
+<http:request-config name="vendor-config" responseTimeout="${vendor.responseTimeout}">
+  <http:request-connection host="${vendor.host}" port="${vendor.port}" protocol="HTTPS">
+    <http:authentication>
+      <oauth:client-credentials-grant-type clientId="${vendor.clientId}" clientSecret="${secure::vendor.clientSecret}"
+                                           tokenUrl="${vendor.tokenUrl}" tokenManager="vendor-token-manager"
+                                           refreshTokenWhen="#[attributes.statusCode == 401]"/>
+    </http:authentication>
+  </http:request-connection>
+</http:request-config>
+```
+
+`refreshTokenWhen` decides when the token counts as expired: the module then fetches a new token and sends the request again. Measured (OAuth module 1.1.24) with a backend that answers 403: without `refreshTokenWhen`, the backend received the request 2 times and the token endpoint was called 2 times; with `refreshTokenWhen="#[attributes.statusCode == 401]"`, the backend received it once. When a backend uses 403 for a business answer, such as "already done", or a request must not be sent twice, set the rule to 401 only. Compare numbers: `attributes.statusCode == '401'` compares a number with a string and is always false (measured: `401 == "401"` is false), so the token is never refreshed.
+
+## APIkit
+
+APIkit routes each request to a flow whose name is built from the specification:
+
+```
+<method>:<resource>[:<media type>]:<APIkit configuration name>
+```
+
+In the resource, `/` becomes `\`, `{` becomes `(` and `}` becomes `)`; the same applies to a media type (`application\json`). Example: `GET /customers/{customerId}` with the configuration `customers-api-config` gives `get:\customers\(customerId):customers-api-config`. When the project already has a flow for an operation, keep its name as it is.
+
+The flow name must match exactly, or the router answers `APIKIT:NOT_IMPLEMENTED`. Inside the flow, the URI parameters are in `attributes.uriParams` and the query parameters in `attributes.queryParams`.
+
+### Custom methods: a verb after the URI parameter
+
+For a resource such as `/orders/{orderId}:cancel` (a custom method in the same path segment as the parameter), write the colon in the flow name as `%3A`:
+
+```xml
+<flow name="post:\orders\(orderId)%3Acancel:orders-api-config">
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+</flow>
+```
+
+Measured: the router called this flow (200), also with the media type in the name (`post:\orders\(orderId)%3Acancel:application\json:orders-api-config`). With a literal `:` instead of `%3A`, the router answered `APIKIT:NOT_IMPLEMENTED` (501). When the project already has `%3A` names, keep them.
+
+An explicit flow mapping in the APIkit configuration also works, and gives the flow a name of your choice:
+
+```xml
+<apikit:config name="orders-api-config" api="orders-api.raml"
+               outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus">
+  <apikit:flow-mappings>
+    <apikit:flow-mapping resource="/orders/{orderId}:cancel" action="post" flow-ref="orders-cancel-route"/>
+  </apikit:flow-mappings>
+</apikit:config>
+```
+
+With the mapping, the router called `orders-cancel-route` and `attributes.uriParams.orderId` held the ID. The mapping worked without `content-type`, for a resource without a body and for one with a JSON body. In MUnit tests, enable the route flow by its own name.
+
+### A 204 response
+
+When the specification declares `204` as the only success (2xx) response of an operation, the router sets the status variable (`httpStatusVarName`) to 204. Measured with the listener above: the answer was 204 with no body, although the flow had set a JSON payload. You do not need to set the status yourself.
+
+### Null values and unknown fields
+
+The router validates the request body against the specification.
+
+- An optional property (`currency?: string`) does not accept `null`. Measured with APIkit 1.11.5 and a RAML type: a body with `"currency": null` got 400. A client that calls an API behind APIkit must leave null fields out, for example with `output application/json skipNullOn="everywhere"`.
+- A field the type does not declare is accepted without an error when the type is open, which is the RAML 1.0 default (`additionalProperties` is `true` unless the type sets it to `false`). Not measured with APIkit. A misspelled or renamed field therefore passes the router, and an implementation that reads the declared name never sees it. When you call another API, send the field names of its published specification, not the names your own model uses.
+
+### MUnit tests through the router
+
+MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it).
+
+```xml
+<munit:enable-flow-sources>
+  <munit:enable-flow-source value="customers-api-main"/>
+  <munit:enable-flow-source value="get:\customers\(customerId):customers-api-config"/>
+</munit:enable-flow-sources>
+```

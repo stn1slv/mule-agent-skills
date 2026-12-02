@@ -1,0 +1,20 @@
+[INFO] --- mule:4.10.3:validate (default-validate) @ orders-app ---
+[INFO] --- mule:4.10.3:initialize (default-initialize) @ orders-app ---
+[INFO] --- mule:4.10.3:generate-sources (default-generate-sources) @ orders-app ---
+[INFO] --- mule:4.10.3:process-sources (default-process-sources) @ orders-app ---
+[INFO] --- resources:3.4.0:resources (default-resources) @ orders-app ---
+[INFO] --- mule:4.10.3:process-resources (default-process-resources) @ orders-app ---
+[INFO] --- compiler:3.14.1:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.10.3:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.10.3:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.10.3:process-classes (default-process-classes) on project orders-app: Fail to compile: 
+[ERROR] [app.xml:19]: 'flow-ref' is pointing to 'missing-flow' which does not exist
+[ERROR] [app.xml:19]: Could not find error 'HTTP:NOT_EXISTING_TYPE'
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException

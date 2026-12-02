@@ -1,0 +1,19 @@
+{
+  "id": "invoice-mapping",
+  "kind": "development",
+  "title": "Map an order to an invoice: dates, names, money strings, empty lines, counts per category",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json"
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 4,
+  "solutions": {
+    "reference": "pass",
+    "broken-amount-numbers": "fail",
+    "broken-empty-lines": "fail",
+    "broken-date-format": "fail",
+    "broken-email-default": "fail"
+  }
+}

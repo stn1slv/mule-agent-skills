@@ -1,0 +1,10 @@
+[INFO] --- mule:4.10.3:validate (default-validate) @ orders-app ---
+[INFO] --- mule:4.10.3:initialize (default-initialize) @ orders-app ---
+[INFO] --- mule:4.10.3:generate-sources (default-generate-sources) @ orders-app ---
+[INFO] --- mule:4.10.3:process-sources (default-process-sources) @ orders-app ---
+[INFO] --- resources:3.4.0:resources (default-resources) @ orders-app ---
+[INFO] --- mule:4.10.3:process-resources (default-process-resources) @ orders-app ---
+[INFO] --- compiler:3.14.1:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.10.3:compile (default-compile) @ orders-app ---
+[INFO] --- mule:4.10.3:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD SUCCESS

@@ -1,0 +1,2 @@
+# Built by make build from skills/ and shared/; CI checks that it matches.
+plugins/** linguist-generated=true

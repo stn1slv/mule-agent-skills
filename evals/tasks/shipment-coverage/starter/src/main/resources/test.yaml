@@ -1,0 +1,6 @@
+shipments:
+  sys:
+    host: "localhost"
+    port: "8093"
+    basePath: "/api/v1"
+    protocol: "HTTP"

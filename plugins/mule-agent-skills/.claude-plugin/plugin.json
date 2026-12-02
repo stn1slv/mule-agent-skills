@@ -1,0 +1,19 @@
+{
+  "name": "mule-agent-skills",
+  "version": "0.4.3",
+  "description": "Agent Skills for MuleSoft development on Mule 4",
+  "author": {
+    "name": "stn1slv",
+    "url": "https://github.com/stn1slv"
+  },
+  "homepage": "https://github.com/stn1slv/mule-agent-skills",
+  "repository": "https://github.com/stn1slv/mule-agent-skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mulesoft",
+    "mule-4",
+    "dataweave",
+    "munit",
+    "agent-skills"
+  ]
+}

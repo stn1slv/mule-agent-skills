@@ -1,0 +1,27 @@
+[INFO] --- munit:3.4.0:test (test) @ customers-snippets ---
+06:57:24.010 [Embedded] ERROR org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication - There was '1' error while parsing the given file 'snippets-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 75; columnNumber: 27; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":bogus-element}'. One of '{"http://www.mulesoft.org/schema/mule/core":annotations, "http://www.mulesoft.org/schema/mule/core":description, "http://www.mulesoft.org/schema/mule/munit":enable-flow-sources, "http://www.mulesoft.org/schema/mule/munit":behavior, "http://www.mulesoft.org/schema/mule/munit":execution, "http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+org.mule.runtime.api.exception.MuleRuntimeException: There was '1' error while parsing the given file 'snippets-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 75; columnNumber: 27; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":bogus-element}'. One of '{"http://www.mulesoft.org/schema/mule/core":annotations, "http://www.mulesoft.org/schema/mule/core":description, "http://www.mulesoft.org/schema/mule/munit":enable-flow-sources, "http://www.mulesoft.org/schema/mule/munit":behavior, "http://www.mulesoft.org/schema/mule/munit":execution, "http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+06:57:24.040 [Embedded] ERROR org.mule.runtime.module.deployment.internal.DefaultArchiveDeployer - MuleRuntimeException: There was '1' error while parsing the given file 'snippets-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 75; columnNumber: 27; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":bogus-element}'. One of '{"http://www.mulesoft.org/schema/mule/core":annotations, "http://www.mulesoft.org/schema/mule/core":description, "http://www.mulesoft.org/schema/mule/munit":enable-flow-sources, "http://www.mulesoft.org/schema/mule/munit":behavior, "http://www.mulesoft.org/schema/mule/munit":execution, "http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	0
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  9.001 s
+[INFO] Finished at: 2026-11-30T06:57:25+01:00
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project customers-snippets: Build Failed: No tests were executed! (Set -Dmunit.failIfNoTests=false to ignore this error.) -> [Help 1]

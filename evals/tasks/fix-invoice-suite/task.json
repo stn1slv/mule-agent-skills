@@ -1,0 +1,12 @@
+{
+  "id": "fix-invoice-suite",
+  "kind": "development",
+  "grading": "tests",
+  "title": "Repair a failing MUnit suite without weakening its tests",
+  "prompt": "prompt.md",
+  "protected_paths": ["pom.xml", "mule-artifact.json", "src/main/"],
+  "min_tests": 5,
+  "mutants": ["gross-minus", "not-found-unmapped", "currency-fixed", "tax-doubled", "tax-not-reported", "email-not-sent", "not-confirmed"],
+  "weak_solution": "weak",
+  "solutions": {"reference": "pass", "weak": "fail"}
+}

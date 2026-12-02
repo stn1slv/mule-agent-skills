@@ -1,0 +1,24 @@
+{
+  "invoiceNumber": "INV-A1",
+  "invoiceDate": "2024-01-31",
+  "customerName": "Ada Lovelace",
+  "contactEmail": "unknown@example.com",
+  "lines": [
+    {
+      "sku": "S1",
+      "quantity": 2,
+      "amount": "21.00"
+    },
+    {
+      "sku": "S2",
+      "quantity": 1,
+      "amount": "3.00"
+    }
+  ],
+  "net": "24.00",
+  "vat": "5.04",
+  "categories": {
+    "BOOK": 1,
+    "FOOD": 1
+  }
+}

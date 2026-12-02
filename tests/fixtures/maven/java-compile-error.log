@@ -1,0 +1,8 @@
+[INFO] --- compiler:3.14.1:compile (default-compile) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] COMPILATION ERROR :
+[ERROR] /home/dev/project/src/main/java/com/example/Forbidden.java:[3,23] cannot find symbol
+  symbol:   variable missingVariable
+  location: class com.example.Forbidden
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.14.1:compile (default-compile) on project orders-app: Compilation failure
+[ERROR] -> [Help 1]

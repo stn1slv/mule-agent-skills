@@ -1,0 +1,181 @@
+# Suites, tests and events
+
+Measured on Mule 4.9.9 with MUnit 3.4.0. The examples test this application flow, which reads an order from a system API and returns two of its fields:
+
+```xml
+<flow name="get-order-flow">
+  <set-variable variableName="orderId" value="#[attributes.uriParams.orderId]" doc:name="Set order ID"/>
+  <flow-ref name="fetch-order" target="order" doc:name="Fetch order"/>
+  <choice doc:name="Cancelled?">
+    <when expression="#[vars.order.status == 'CANCELLED']">
+      <raise-error type="APP:ORDER_CANCELLED" description="The order is cancelled."/>
+    </when>
+  </choice>
+  <ee:transform doc:name="Build response">...{id: vars.order.id, total: vars.order.total}...</ee:transform>
+  <error-handler>
+    <on-error-propagate type="APP:ORDER_CANCELLED">
+      <set-variable variableName="httpStatus" value="409"/>
+      <set-payload value='#[output application/json --- {title: "Order cancelled", status: 409}]'/>
+    </on-error-propagate>
+  </error-handler>
+</flow>
+
+<sub-flow name="fetch-order">
+  <http:request method="GET" config-ref="orders-sys-config" path="/orders/{orderId}" doc:name="Get order from system">
+    <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
+    <http:uri-params><![CDATA[#[{orderId: vars.orderId}]]]></http:uri-params>
+  </http:request>
+</sub-flow>
+```
+
+## The suite file
+
+A suite is a Mule configuration file in `src/test/munit` whose name ends with the suffix from the conventions (`-suite.xml` by default). `munit:config` names it; use the file name.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="orders-suite.xml"/>
+
+  <!-- tests -->
+</mule>
+```
+
+Add the namespace and schema location of every other prefix the suite uses, for example `http` for HTTP entry tests.
+
+Give the global elements of a suite, such as an HTTP request configuration for tests, names that no other suite and no application file uses. Measured: two suites that both declared `orders-api-client` failed with "Two (or more) configuration elements have been defined with the same global name. Global name 'orders-api-client' must be unique". When the clashing name was in a parameterized suite, the error did not appear.
+
+## Parameterized suites
+
+`munit:parameterizations` belongs in `munit:config` and repeats every test of the suite once per parameterization. Each parameter is read as `${name}`:
+
+```xml
+<munit:config name="orders-status-suite.xml">
+  <munit:parameterizations>
+    <munit:parameterization name="notFound">
+      <munit:parameters>
+        <munit:parameter propertyName="systemStatus" value="404"/>
+        <munit:parameter propertyName="expectedStatus" value="404"/>
+      </munit:parameters>
+    </munit:parameterization>
+    <munit:parameterization name="serverError">
+      <munit:parameters>
+        <munit:parameter propertyName="systemStatus" value="500"/>
+        <munit:parameter propertyName="expectedStatus" value="502"/>
+      </munit:parameters>
+    </munit:parameterization>
+  </munit:parameterizations>
+</munit:config>
+```
+
+A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a mock and `#[MunitTools::equalTo(${expectedStatus} as Number)]` in an assertion. Inside `munit:test`, `munit:parameterizations` is a schema error that stops the whole run (`cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":parameterizations}'`). Put the tests that need parameters in their own suite.
+
+## The test
+
+```xml
+<munit:test name="orders-suite-get-order-flow-open-order" tags="smoke"
+            description="An open order returns its ID and total">
+  <munit:behavior>
+    <munit-tools:mock-when processor="http:request">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return>
+        <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+      </munit-tools:then-return>
+    </munit-tools:mock-when>
+  </munit:behavior>
+  <munit:execution>
+    <munit:set-event>
+      <munit:attributes value="#[{uriParams: {orderId: 'A1'}}]"/>
+    </munit:set-event>
+    <flow-ref name="get-order-flow"/>
+  </munit:execution>
+  <munit:validation>
+    <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({id: 'A1', total: 10})]"/>
+  </munit:validation>
+</munit:test>
+```
+
+- **Name:** the conventions' `test-name` pattern. With the default `{suite}-{flow}-{scenario}`, `{suite}` is the suite file name without `.xml`, so `orders-suite.xml` gives `orders-suite-get-order-flow-open-order`. Names must be unique in the suite.
+- **Tags:** from the conventions' `tags` (by default `smoke` for the main path, `error-handling` for error tests).
+- **Order:** `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Each is optional, but another order is a schema error that stops the whole run (`cvc-complex-type.2.4.d: Invalid content was found starting with element 'munit:behavior'`).
+- **Never** `ignore="true"`: a disabled test hides a failure.
+- **Stopped flows:** a flow with `initialState="stopped"` cannot be called with `flow-ref` (measured: "Cannot process event as ... is stopped"). MUnit starts no flow source unless a test enables it, so a scheduler or listener flow can stay started and be called with `flow-ref`; do not stop it only for the tests.
+
+## The event
+
+`munit:set-event` goes in `munit:execution`, right before the `flow-ref`. It is in the `munit` namespace; `munit-tools:set-event` does not exist and is a schema error.
+
+```xml
+<munit:set-event>
+  <munit:payload value="#[readUrl('classpath://testdata/get-order/request.json')]"/>
+  <munit:attributes value="#[{uriParams: {orderId: 'A1'}, queryParams: {expand: 'lines'}}]"/>
+  <munit:variables>
+    <munit:variable key="correlationId" value="#['test-correlation-id']"/>
+  </munit:variables>
+</munit:set-event>
+```
+
+Write every `value` as an expression (`#[...]`). Use realistic values: a flow that parses an ID or a path breaks on a placeholder such as `{orderId}`. Set the variables the flow reads but does not set itself, such as values a caller or the listener flow normally provides.
+
+## Test data files
+
+Keep payloads in files under the conventions' `testdata-dir` (by default `src/test/resources/testdata`, read as `classpath://testdata/...`), one folder per flow. There are two ways to load a file, and the media type decides which one works:
+
+| You need | Write |
+|---|---|
+| The parsed value (object, array) | `#[readUrl('classpath://testdata/get-order/order-open.json')]` with **no** `mediaType` |
+| The file as text with a media type, as a connector returns it | `#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]` with `mediaType="application/json"` |
+
+Measured: `readUrl(...)` together with `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` without a `mediaType` is plain text, so `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`).
+
+## Tests through HTTP
+
+Test through the listener when the behaviour is in the listener or the router: status codes, headers, error responses. The test starts the listener flow, calls it with an HTTP request and accepts every status so it can assert error responses:
+
+```xml
+<http:request-config name="orders-api-client">
+  <http:request-connection host="localhost" port="${http.port}"/>
+</http:request-config>
+
+<munit:test name="orders-suite-orders-api-main-cancelled-order" tags="error-handling">
+  <munit:enable-flow-sources>
+    <munit:enable-flow-source value="orders-api-main"/>
+  </munit:enable-flow-sources>
+  <munit:behavior>
+    <munit-tools:mock-when processor="http:request">
+      <munit-tools:with-attributes>
+        <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
+      </munit-tools:with-attributes>
+      <munit-tools:then-return>
+        <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-cancelled.json')]"/>
+      </munit-tools:then-return>
+    </munit-tools:mock-when>
+  </munit:behavior>
+  <munit:execution>
+    <http:request config-ref="orders-api-client" method="GET" path="/api/orders/A1">
+      <http:response-validator>
+        <http:success-status-code-validator values="100..599"/>
+      </http:response-validator>
+    </http:request>
+  </munit:execution>
+  <munit:validation>
+    <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(409)]"/>
+    <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Order cancelled')]"/>
+  </munit:validation>
+</munit:test>
+```
+
+- The listener port must be a dynamic port in `pom.xml` (`<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration), so tests never clash with a port in use.
+- The mock matches the request by `doc:name`, so the test's own `http:request` (no `doc:name`) is not mocked.
+- With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answers `APIKIT:NOT_IMPLEMENTED`.
+- Keep the response validator: it accepts every status, so the validation can read error responses.
+- Send a JSON body as JSON: `<http:body><![CDATA[#[output application/json --- {id: 'A1'}]]]></http:body>`. Without `output application/json`, the body is a Java object, and APIkit answered 415 (`APIKIT:UNSUPPORTED_MEDIA_TYPE`) in the measurement. The same holds for a body loaded with `readUrl(...)`.
+- An `http:request-config` sends its own `x-correlation-id` by default (`sendCorrelationId="AUTO"`). Measured: the application received the test event's ID, a random UUID, as `x-correlation-id`. When a test checks how the application reads or creates the correlation ID, set `sendCorrelationId="NEVER"` on the test's request configuration and send the headers the test needs yourself.

@@ -1,0 +1,11 @@
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal on project orders-sys-app: Could not collect dependencies for project com.example.private:orders-sys-app:mule-application:1.0.5-SNAPSHOT
+[ERROR] Failed to read artifact descriptor for com.example.private:orders-sys:zip:raml:1.0.3
+[ERROR] 	Caused by: The following artifacts could not be resolved: com.example.private:orders-sys:pom:1.0.3 (present, but unavailable): Could not transfer artifact com.example.private:orders-sys:pom:1.0.3 from/to anypoint-exchange-v2 (https://maven.anypoint.mulesoft.com/api/v2/maven): status code: 401, reason phrase: Unauthorized (401)
+[ERROR] -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException

@@ -1,0 +1,10 @@
+{
+  "orderId": "B2",
+  "orderDate": "29/02/2024",
+  "customer": {
+    "firstName": "alan",
+    "lastName": "turing",
+    "email": ""
+  },
+  "discountCode": "SPRING"
+}

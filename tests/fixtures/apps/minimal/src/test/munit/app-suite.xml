@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="app-suite.xml"/>
+  <munit:test name="logic-transforms-payload">
+    <munit:execution>
+      <munit:set-event><munit:payload value='#[{first: "Ann", last: "Lee", items: [1, 2]}]'/></munit:set-event>
+      <flow-ref name="logic"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.fullName]" is="#[MunitTools::equalTo('Ann Lee')]"/>
+      <munit-tools:assert-that expression="#[payload.items]" is="#[MunitTools::equalTo([2, 4])]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

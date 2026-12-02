@@ -1,0 +1,564 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import mule_validate
+import project_check
+import pytest
+
+NS = (
+    'xmlns="http://www.mulesoft.org/schema/mule/core" '
+    'xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"'
+)
+POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <build><plugins><plugin>
+    <groupId>com.mulesoft.munit.tools</groupId><artifactId>munit-maven-plugin</artifactId>
+    <configuration>
+      <dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>
+      <systemPropertyVariables><mule.env>test</mule.env></systemPropertyVariables>
+    </configuration>
+  </plugin></plugins></build>
+</project>
+"""
+GLOBAL = f"""<mule {NS}>
+  <global-property name="mule.env" value="dev"/>
+  <configuration-properties file="${{mule.env}}.yaml"/>
+  {{secure}}
+  <flow name="f"><set-payload value="${{carrier.host}}"/>{{extra}}</flow>
+</mule>
+"""
+SECURE = '<secure-properties:config name="s" file="secure-${mule.env}.yaml" key="KEY"/>'
+
+
+def project(tmp_path: Path, files: dict[str, str], *, secure: str = "", extra: str = "") -> Path:
+    root = tmp_path / "app"
+    defaults = {
+        "pom.xml": POM,
+        "mule-artifact.json": '{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"]}',
+        "src/main/mule/global.xml": GLOBAL.replace("{secure}", secure).replace("{extra}", extra),
+    }
+    for name, text in {**defaults, **files}.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def rules(result: dict[str, Any], severity: str | None = None) -> list[str]:
+    return [f["rule"] for f in result["findings"] if severity is None or f["severity"] == severity]
+
+
+ENVS = {
+    "src/main/resources/dev.yaml": 'carrier:\n  host: "dev.example.com"\n',
+    "src/main/resources/test.yaml": 'carrier:\n  host: "localhost"\n',
+    "src/main/resources/prod.yaml": 'carrier:\n  host: "example.com"\n',
+}
+
+
+def test_a_clean_project_has_no_findings(tmp_path):
+    result = project_check.check(project(tmp_path, ENVS))
+    assert result["status"] == "clean"
+    assert result["environments"] == ["dev", "prod", "test"]
+    assert result["findings"] == []
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        ("443", True),
+        ("-5", True),
+        ("0x1F", True),
+        ("0123", True),
+        ("1.5", True),
+        ("true", True),
+        ("yes", True),
+        ("no", True),
+        ("on", True),
+        ("null", True),
+        ("~", True),
+        ("2024-01-31", True),
+        ("1e5", True),
+        ("12:30", True),
+        ("08", False),
+        ("09", False),
+        ("08:30", False),
+        ("y", False),
+        ("", True),
+        ('"443"', False),
+        ('""', False),
+        ("dev", False),
+        ("4.9.0", False),
+        ("https://example.com/a", False),
+        ("'8081'", False),
+    ],
+)
+def test_values_that_yaml_does_not_read_as_text_stop_the_start(tmp_path, value, error):
+    files = {**ENVS, "src/main/resources/prod.yaml": f'carrier:\n  host: "example.com"\n  port: {value}\n'}
+    result = project_check.check(project(tmp_path, files))
+    found = [f for f in result["findings"] if f["rule"] == "yaml-type"]
+    assert bool(found) is error
+    if error:
+        assert found[0]["file"] == "src/main/resources/prod.yaml"
+        assert found[0]["line"] == 3
+        assert result["status"] == "errors"
+
+
+def test_a_comment_after_a_quoted_value_is_not_part_of_it(tmp_path):
+    files = {**ENVS, "src/main/resources/prod.yaml": 'carrier:\n  host: "example.com" # the prod host\n'}
+    assert project_check.check(project(tmp_path, files))["findings"] == []
+
+
+def test_a_block_written_twice_replaces_the_first_one(tmp_path):
+    prod = 'carrier:\n  host: "example.com"\n  path: "/v1"\n# later\ncarrier:\n  path: "/v2"\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
+    duplicate = next(f for f in result["findings"] if f["rule"] == "yaml-duplicate")
+    assert duplicate["severity"] == "error"
+    assert duplicate["line"] == 5
+    assert "replaces the whole earlier block" in duplicate["message"]
+    parity = next(f for f in result["findings"] if f["rule"] == "env-parity")
+    assert "'carrier.host'" in parity["message"]
+    assert "prod" in parity["message"]
+
+
+def test_a_nested_and_a_dotted_key_with_the_same_name_only_warn(tmp_path):
+    dev = 'carrier:\n  host: "a"\ncarrier.host: "b"\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/dev.yaml": dev}))
+    assert rules(result) == ["yaml-duplicate"]
+    assert rules(result, "warning") == ["yaml-duplicate"]
+
+
+def test_a_tab_in_the_indentation_is_an_error(tmp_path):
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/dev.yaml": 'carrier:\n\thost: "a"\n'}))
+    assert "yaml-tab" in rules(result, "error")
+
+
+def test_a_key_missing_in_one_environment_warns_but_dynamic_ports_and_unused_keys_do_not(tmp_path):
+    files = {
+        "src/main/resources/dev.yaml": 'http:\n  port: "8081"\ncarrier:\n  host: "a"\n  unused: "x"\n',
+        "src/main/resources/test.yaml": 'carrier:\n  host: "b"\n',
+        "src/main/resources/prod.yaml": 'other: "c"\n',
+    }
+    result = project_check.check(project(tmp_path, files, extra='<set-payload value="${http.port}"/>'))
+    messages = [f["message"] for f in result["findings"] if f["rule"] == "env-parity"]
+    assert len(messages) == 1
+    assert messages[0].startswith("'carrier.host' is read by the configuration but missing for prod.")
+    assert result["status"] == "clean"  # a warning: the platform may set the value
+
+
+SECURE_FILES = {
+    "src/main/resources/secure-dev.yaml": 'carrier:\n  key: "![abc=]"\n',
+    "src/main/resources/secure-test.yaml": 'carrier:\n  key: "![abc=]"\n',
+    "src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![def=]"\n',
+}
+SECURE_REF = SECURE.replace('key="KEY"', 'key="${mule.key}"')
+
+
+def test_secure_files_are_not_environments_of_the_plain_files(tmp_path):
+    result = project_check.check(
+        project(
+            tmp_path, {**ENVS, **SECURE_FILES}, secure=SECURE_REF, extra='<set-payload value="${secure::carrier.key}"/>'
+        )
+    )
+    assert result["environments"] == ["dev", "prod", "test"]
+    assert result["files"]["secure-${mule.env}.yaml"]["prod"] == "src/main/resources/secure-prod.yaml"
+    assert result["findings"] == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "detail"),
+    [
+        ('<set-payload value="${carrier.key}"/>', "does not start"),
+        ("<set-payload value=\"#[p('carrier.key')]\"/>", "returns null"),
+    ],
+)
+def test_a_secure_key_read_without_the_prefix_is_an_error(tmp_path, extra, detail):
+    result = project_check.check(project(tmp_path, {**ENVS, **SECURE_FILES}, secure=SECURE_REF, extra=extra))
+    finding = next(f for f in result["findings"] if f["rule"] == "secure-prefix")
+    assert finding["file"] == "src/main/mule/global.xml"
+    assert detail in finding["message"]
+    assert result["status"] == "errors"
+
+
+def test_secure_key_problems(tmp_path):
+    files = {**ENVS, **SECURE_FILES, "src/main/resources/secure-prod.yaml": 'carrier:\n  key: "plain"\n'}
+    result = project_check.check(
+        project(tmp_path, files, secure=SECURE, extra='<set-payload value="${secure::carrier.other}"/>')
+    )
+    assert "secure-key" in rules(result, "error")  # key="KEY" is written in the configuration
+    assert "secure-missing" in rules(result, "error")
+    assert "secure-plain" in rules(result, "warning")
+
+
+@pytest.mark.parametrize(
+    ("artifact", "expected"),
+    [
+        ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["1.8"]}', [("warning", "artifact")]),
+        ('{"minMuleVersion": "4.4.0"}', []),
+        ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": ["global.xml"]}', []),
+        ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": []}', [("error", "artifact")]),
+        (
+            '{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": ["global.xml", "gone.xml"]}',
+            [("error", "artifact")],
+        ),
+        ("{not json", [("error", "artifact")]),
+    ],
+)
+def test_mule_artifact_json(tmp_path, artifact, expected):
+    result = project_check.check(project(tmp_path, {**ENVS, "mule-artifact.json": artifact}))
+    assert [(f["severity"], f["rule"]) for f in result["findings"]] == expected
+
+
+def test_start_runs_an_empty_suite_in_a_copy_with_the_environment_in_the_pom(tmp_path, monkeypatch):
+    root = project(tmp_path, {**ENVS, "src/test/munit/own-suite.xml": "<mule/>"})
+    seen: dict[str, Any] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["options"] = options
+        seen["suites"] = sorted(p.name for p in (work / "src/test/munit").iterdir())
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        seen["work"] = work
+        return {"status": "failed", "findings": [{"message": "did not start: wrong key s3cret-key"}]}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    result = project_check.check(root, starts=["prod"], properties={"mule.key": "s3cret-key"}, maven=["mvn"])
+    assert seen["suites"] == ["project-check-start.xml"]  # the project's own tests are not in the copy
+    assert "<mule.env>prod</mule.env>" in seen["pom"]
+    assert "<mule.key>s3cret-key</mule.key>" in seen["pom"]
+    assert seen["options"] == {
+        "offline": False,
+        "check_all_flows": True,
+        "test": None,
+        "properties": {"mule.key": "s3cret-key"},  # masked by the runner too, before it shortens a message
+    }
+    assert not seen["work"].exists()
+    assert result["starts"] == [{"environment": "prod", "status": "failed", "message": "did not start: wrong key ****"}]
+    assert result["status"] == "errors"
+
+
+def test_start_without_the_munit_plugin_is_a_usage_error(tmp_path):
+    root = project(tmp_path, {**ENVS, "pom.xml": '<project xmlns="http://maven.apache.org/POM/4.0.0"/>'})
+    with pytest.raises(project_check.UsageError, match="munit-maven-plugin"):
+        project_check.check(root, starts=["prod"], maven=["mvn"])
+
+
+def test_cli(tmp_path, capsys):
+    root = project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": "carrier:\n  host: example.com\n  port: 443\n"})
+    assert project_check.main(["--project", str(root)]) == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "errors"
+    with pytest.raises(SystemExit):
+        project_check.main(["--project", str(root), "--property", "mule.key=x"])
+    with pytest.raises(SystemExit):
+        project_check.main(["--project", str(root), "--start", "prod", "--property", "mule.env=prod"])
+
+
+@pytest.mark.parametrize(
+    "prod",
+    [
+        'carrier:\n  host: "example.com"\n  pem: |\n    -----BEGIN-----\n    abc: def\n  sql: >-\n    select 1\n',
+        'carrier:\n  host: "example.com"\n  items:\n  - "a"\n  - "b"\n',
+        'carrier:\n  host: "say \\"hi # keep"\n',
+        'carrier:\n  host: "first part\n    second part"\n  path: "/v1"\n',
+    ],
+    ids=["block scalars", "list at the same indent", "escaped quote before a hash", "quoted value on two lines"],
+)
+def test_valid_yaml_forms_are_not_errors(tmp_path, prod):
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
+    assert result["findings"] == []
+
+
+def test_an_unclosed_quote_is_an_error(tmp_path):
+    prod = 'carrier:\n  host: "example.com\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
+    assert "yaml-syntax" in rules(result, "error")
+
+
+def test_anchors_and_aliases_skip_the_parity_check(tmp_path):
+    prod = 'defaults: &defaults\n  host: "example.com"\ncarrier:\n  <<: *defaults\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
+    assert "env-parity" not in rules(result)
+
+
+def test_a_file_for_every_environment_is_not_an_environment(tmp_path):
+    files = {
+        "src/main/resources/dev.yaml": 'carrier:\n  host: "a"\n',
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "b"\n',
+        "src/main/resources/common.yaml": 'carrier:\n  path: "/v1"\n  port: 443\n',
+        "src/main/mule/common.xml": f'<mule {NS}><configuration-properties file="common.yaml"/>'
+        '<flow name="g"><set-payload value="${carrier.path}"/></flow></mule>',
+    }
+    result = project_check.check(project(tmp_path, files))
+    assert result["environments"] == ["dev", "prod"]
+    assert result["files"]["common.yaml"] == {"*": "src/main/resources/common.yaml"}
+    assert "env-parity" not in rules(result)
+    assert rules(result, "error") == ["yaml-type"]  # the file is still checked
+
+
+def test_a_repeated_environment_placeholder_is_one_environment(tmp_path):
+    files = {
+        "src/main/resources/config/dev/dev.yaml": 'carrier:\n  host: "a"\n',
+        "src/main/resources/config/prod/prod.yaml": 'carrier:\n  host: "b"\n',
+        "src/main/resources/config/prod/dev.yaml": 'carrier:\n  host: "c"\n',
+        "src/main/mule/global.xml": f"<mule {NS}>"
+        '<configuration-properties file="config/${mule.env}/${mule.env}.yaml"/>'
+        '<flow name="f"><set-payload value="${carrier.host}"/></flow></mule>',
+    }
+    result = project_check.check(project(tmp_path, files))
+    assert result["environments"] == ["dev", "prod"]
+
+
+def test_studio_entities_in_p_calls_are_read(tmp_path):
+    extra = '<set-payload value="#[p(&apos;carrier.key&apos;)]"/>'
+    result = project_check.check(project(tmp_path, {**ENVS, **SECURE_FILES}, secure=SECURE_REF, extra=extra))
+    assert "secure-prefix" in rules(result, "error")
+
+
+@pytest.mark.parametrize(
+    ("files", "extra_xml"),
+    [
+        ({}, '<global-property name="mule.key" value="shipments-dev-16"/>'),
+        ({"src/main/resources/dev.yaml": 'carrier:\n  host: "dev.example.com"\nmule:\n  key: "k"\n'}, ""),
+    ],
+    ids=["global-property", "property file"],
+)
+def test_an_encryption_key_set_in_the_project_is_an_error(tmp_path, files, extra_xml):
+    root = project(tmp_path, {**ENVS, **SECURE_FILES, **files}, secure=SECURE_REF + extra_xml)
+    result = project_check.check(root)
+    assert "secure-key" in rules(result, "error")
+
+
+def test_the_start_copy_drops_coverage_limits_and_pinned_suites(tmp_path, monkeypatch):
+    pom = POM.replace(
+        "<dynamicPorts>",
+        "<coverage><runCoverage>true</runCoverage><requiredApplicationCoverage>80</requiredApplicationCoverage>"
+        "</coverage><munitTest>own-suite.xml</munitTest><dynamicPorts>",
+    )
+    seen: dict[str, str] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}), starts=["dev"], maven=["mvn"])
+    assert result["starts"] == [{"environment": "dev", "status": "started"}]
+    assert "coverage" not in seen["pom"]
+    assert "munitTest" not in seen["pom"]
+    assert "dynamicPort" in seen["pom"]
+
+
+def test_reads_in_comments_do_not_count(tmp_path):
+    extra = "<!-- old: ${carrier.key} -->"
+    dwl = "%dw 2.0\n// p('carrier.key') was the old way\n/* ${carrier.key} */\n---\np('secure::carrier.key')\n"
+    files = {**ENVS, **SECURE_FILES, "src/main/resources/dw/key.dwl": dwl}
+    result = project_check.check(project(tmp_path, files, secure=SECURE_REF, extra=extra))
+    assert "secure-prefix" not in rules(result)
+
+
+def test_a_global_property_counts_as_a_plain_definition(tmp_path):
+    extra = '<global-property name="carrier.key" value="public"/><set-payload value="${carrier.key}"/>'
+    result = project_check.check(project(tmp_path, {**ENVS, **SECURE_FILES}, secure=SECURE_REF, extra=extra))
+    assert "secure-prefix" not in rules(result)
+
+
+def test_secure_missing_is_reported_when_the_secure_files_are_empty(tmp_path):
+    empty = dict.fromkeys(SECURE_FILES, "# nothing yet\n")
+    extra = '<set-payload value="${secure::carrier.key}"/>'
+    result = project_check.check(project(tmp_path, {**ENVS, **empty}, secure=SECURE_REF, extra=extra))
+    assert "secure-missing" in rules(result, "error")
+
+
+def test_text_after_a_closing_quote_is_an_error(tmp_path):
+    prod = 'carrier:\n  host: "example.com" extra\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
+    assert "yaml-syntax" in rules(result, "error")
+
+
+def test_the_start_uses_the_active_munit_plugin(tmp_path, monkeypatch):
+    managed = (
+        "<pluginManagement><plugins><plugin><groupId>com.mulesoft.munit.tools</groupId>"
+        "<artifactId>munit-maven-plugin</artifactId><configuration><systemPropertyVariables>"
+        "<mule.env>managed</mule.env></systemPropertyVariables></configuration></plugin></plugins></pluginManagement>"
+    )
+    pom = POM.replace("<build>", "<build>" + managed)
+    seen: dict[str, str] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}), starts=["prod"], maven=["mvn"])
+    assert "<mule.env>managed</mule.env>" in seen["pom"]  # left as it was
+    assert "<mule.env>prod</mule.env>" in seen["pom"]
+    assert "<mule.env>test</mule.env>" not in seen["pom"]
+
+
+def test_no_maven_gives_json_with_the_static_findings(tmp_path, monkeypatch, capsys):
+    def missing(project: Path, explicit: str | None) -> list[str]:
+        raise mule_validate.MavenEnvironmentError("Maven was not found")
+
+    monkeypatch.setattr(project_check, "select_maven", missing)
+    root = project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": 'carrier:\n  host: "b"\n  port: 443\n'})
+    assert project_check.main(["--project", str(root), "--start", "prod"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["starts"] == [{"environment": "prod", "status": "environment", "message": "Maven was not found"}]
+    assert "yaml-type" in rules(result, "error")
+
+
+def test_imported_configuration_files_are_followed(tmp_path):
+    files = {
+        **ENVS,
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "b"\n  port: 443\n',
+        "src/main/mule/global.xml": f'<mule {NS}><import file="shared/props.xml"/>'
+        '<flow name="f"><set-payload value="${carrier.host}"/></flow></mule>',
+        "src/main/resources/shared/props.xml": f"<mule {NS}>"
+        '<configuration-properties file="${mule.env}.yaml"/></mule>',
+    }
+    result = project_check.check(project(tmp_path, files))
+    assert result["environments"] == ["dev", "prod", "test"]
+    assert "yaml-type" in rules(result, "error")
+
+
+def test_an_escaped_quote_inside_a_value_on_several_lines(tmp_path):
+    prod = 'carrier:\n  host: "first\n    say \\"hi\\" here\n    last"\n  path: "/v1"\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
+    assert result["findings"] == []
+
+
+def test_properties_keys_follow_java_escapes(tmp_path):
+    files = {
+        **ENVS,
+        "src/main/resources/secure-dev.properties": "carrier\\u002ekey=![abc=]\n",
+        "src/main/resources/secure-test.properties": "carrier.key=![abc=]\n",
+        "src/main/resources/secure-prod.properties": "carrier.key=![def=]\n",
+    }
+    secure = SECURE_REF.replace("secure-${mule.env}.yaml", "secure-${mule.env}.properties")
+    result = project_check.check(
+        project(tmp_path, files, secure=secure, extra='<set-payload value="${secure::carrier.key}"/>')
+    )
+    assert result["findings"] == []
+
+
+def test_a_block_of_text_in_a_secure_file_is_plain(tmp_path):
+    files = {**ENVS, **SECURE_FILES, "src/main/resources/secure-prod.yaml": "carrier:\n  key: |-\n    plain text\n"}
+    result = project_check.check(
+        project(tmp_path, files, secure=SECURE_REF, extra='<set-payload value="${secure::carrier.key}"/>')
+    )
+    assert rules(result) == ["secure-plain"]
+
+
+def test_aliases_never_cause_missing_or_prefix_errors(tmp_path):
+    secure = {
+        **SECURE_FILES,
+        "src/main/resources/secure-prod.yaml": 'base: &base\n  key: "![def=]"\ncarrier:\n  <<: *base\n',
+    }
+    plain = {**ENVS, "src/main/resources/prod.yaml": 'base: &base\n  host: "x"\ncarrier:\n  <<: *base\n'}
+    extra = '<set-payload value="${secure::carrier.other}"/><set-payload value="${carrier.key}"/>'
+    result = project_check.check(project(tmp_path, {**plain, **secure}, secure=SECURE_REF, extra=extra))
+    assert "secure-missing" not in rules(result)
+    assert "secure-prefix" not in rules(result)
+
+
+def test_a_global_property_default_is_not_a_missing_key(tmp_path):
+    files = {
+        "src/main/resources/dev.yaml": 'carrier:\n  host: "a"\n  timeout: "100"\n',
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "b"\n',
+    }
+    extra = '<global-property name="carrier.timeout" value="30000"/><set-payload value="${carrier.timeout}"/>'
+    result = project_check.check(project(tmp_path, files, extra=extra))
+    assert "env-parity" not in rules(result)
+
+
+def test_the_start_also_changes_an_execution_configuration(tmp_path, monkeypatch):
+    execution = (
+        "<executions><execution><id>test</id><goals><goal>test</goal></goals><configuration>"
+        "<munitTest>own-suite.xml</munitTest><systemPropertyVariables><mule.env>test</mule.env>"
+        "</systemPropertyVariables></configuration></execution></executions>"
+    )
+    pom = POM.replace("<configuration>", execution + "<configuration>", 1)
+    seen: dict[str, str] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}), starts=["prod"], maven=["mvn"])
+    assert "<mule.env>test</mule.env>" not in seen["pom"]
+    assert seen["pom"].count("<mule.env>prod</mule.env>") == 2
+    assert "munitTest" not in seen["pom"]
+
+
+def test_another_environment_property_is_followed(tmp_path, monkeypatch):
+    files = {
+        "src/main/resources/config/dev-app.yaml": 'carrier:\n  host: "a"\n',
+        "src/main/resources/config/prod-app.yaml": 'carrier:\n  host: "b"\n  port: 443\n',
+        "src/main/mule/global.xml": f'<mule {NS}><configuration-properties file="config/${{env}}-app.yaml"/>'
+        '<configuration-properties file="config/${other}.yaml"/>'
+        '<flow name="f"><set-payload value="${carrier.host}"/></flow></mule>',
+    }
+    seen: dict[str, str] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    result = project_check.check(project(tmp_path, files), starts=["prod"], maven=["mvn"])
+    assert result["environment_property"] == "env"
+    assert result["environments"] == ["dev", "prod"]
+    assert "yaml-type" in rules(result, "error")
+    assert "env-unknown" in rules(result, "warning")
+    assert "<env>prod</env>" in seen["pom"]
+
+
+def test_a_second_placeholder_in_a_file_name_is_reported(tmp_path):
+    files = {
+        **ENVS,
+        "src/main/mule/region.xml": f"<mule {NS}>"
+        '<configuration-properties file="${region}/${mule.env}.yaml"/></mule>',
+    }
+    result = project_check.check(project(tmp_path, files))
+    assert "env-unknown" in rules(result, "warning")
+    assert result["environments"] == ["dev", "prod", "test"]
+
+
+def test_property_cannot_set_the_environment_property(tmp_path):
+    files = {
+        "src/main/resources/dev.yaml": 'carrier:\n  host: "a"\n',
+        "src/main/mule/global.xml": f'<mule {NS}><configuration-properties file="${{env}}.yaml"/></mule>',
+    }
+    with pytest.raises(project_check.UsageError, match="cannot set env"):
+        project_check.check(project(tmp_path, files), starts=["prod"], properties={"env": "dev"}, maven=["mvn"])
+
+
+def test_a_test_file_in_test_resources_is_an_environment_and_is_copied_for_the_start(tmp_path, monkeypatch):
+    files = {
+        "src/main/resources/dev.yaml": 'carrier:\n  host: "dev.example.com"\n',
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "example.com"\n',
+        "src/test/resources/test.yaml": 'other: "x"\n',
+    }
+    root = project(tmp_path, files)
+    result = project_check.check(root)
+    assert "test" in result["environments"]
+    [parity] = [f for f in result["findings"] if f["rule"] == "env-parity"]
+    assert parity["message"].startswith("'carrier.host' is read by the configuration but missing for test.")
+    seen: dict[str, Any] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["test_file"] = (work / "src/test/resources/test.yaml").is_file()
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    started = project_check.check(root, starts=["test"], maven=["mvn"])
+    assert seen["test_file"] is True
+    assert started["starts"] == [{"environment": "test", "status": "started"}]
+
+
+def test_a_file_in_main_resources_wins_over_test_resources(tmp_path):
+    files = {**ENVS, "src/test/resources/test.yaml": 'other: "x"\n'}
+    result = project_check.check(project(tmp_path, files))
+    assert [f for f in result["findings"] if f["rule"] == "env-parity"] == []

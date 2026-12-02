@@ -1,0 +1,9 @@
+http:
+  port: "8081"
+carrier:
+  sys:
+    host: "carrier-sys.uat.example.com"
+    port: "443"
+    protocol: "HTTPS"
+    basePath: "/api/v1"
+    timeout: "15000"

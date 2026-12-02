@@ -1,0 +1,38 @@
+# Dates, times and numbers
+
+Measured with DataWeave 2.9 on Mule 4.9.9.
+
+## Dates and times
+
+- `|2024-01-31|` is a `Date` literal.
+- `"2024-01-31" as Date` is `|2024-01-31|`: without a format, the text must be ISO 8601.
+- `"31/01/2024" as Date` fails: "Cannot coerce String (31/01/2024) to Date".
+- `"31/01/2024" as Date {format: "dd/MM/yyyy"}` is the date, and it keeps that format: JSON output writes `"31/01/2024"`.
+- `("31/01/2024" as Date {format: "dd/MM/yyyy"}) as String {format: "yyyy-MM-dd"}` is `"2024-01-31"`.
+- `|2024-01-31| as String {format: "dd.MM.yyyy"}` is `"31.01.2024"`.
+- `"2024-01-31 10:00" as LocalDateTime {format: "yyyy-MM-dd HH:mm"}` is a date and time without a zone.
+- `|2024-01-31T10:00:00Z| >> "Europe/Amsterdam"` is `|2024-01-31T11:00:00+01:00|`: the same moment in another zone.
+- `|2024-01-31| + |P1M|` is `|2024-02-29|`: adding a period keeps the date valid.
+- `(|2024-03-01| - |2024-01-31|).days` is `30`.
+- `|2024-01-31T00:00:00Z| as Number` is `1706659200`, the seconds since 1970.
+
+- A date parsed with a format keeps that format until you write it with another one. When the output must be ISO, format it explicitly, as shown above.
+- Patterns follow Java: `yyyy` year, `MM` month, `dd` day, `HH` hour (0 to 23), `mm` minute, `ss` second, `XXX` zone offset. `mm` is minutes, `MM` is months.
+- `now()` is the current date and time; `today()` needs `import * from dw::core::Dates`.
+
+## Numbers
+
+| Expression | Result |
+|---|---|
+| `"12.5" as Number` | `12.5` |
+| `"1,5" as Number` | fails: "Cannot coerce String (1,5) to Number" |
+| `0.1 + 0.2` | `0.3`: numbers are decimals, not binary floating point |
+| `round(2.5)`, `round(-2.5)` | `3`, `-3`: halves round away from zero |
+| `floor(2.7)`, `ceil(2.1)` | `2`, `3` |
+| `1234.5 as String {format: "#,##0.00", locale: "en"}` | `"1,234.50"` |
+| `2.345 as String {format: "0.00"}` | `"2.35"` |
+
+- A number that must keep its decimals in the output, such as an amount, is a string with a format (`"6.00"`); as a number, JSON writes `6`.
+- A format follows a locale: `1234.5 as String {format: "#,##0.00", locale: "de"}` is `"1.234,50"`. Without `locale` it uses the default locale of the Java VM (English on the machine where this was measured), so set `locale: "en"` when the output must always use a decimal point. Write the locale as `"de"` or `"de-DE"`: `"de_DE"` is ignored without an error.
+- To read a number with a decimal comma, give the format and the locale: `"1.234,5" as Number {format: "#,##0.0", locale: "de"}` is `1234.5`.
+- For a simple decimal comma without thousands separators, replacing the comma also works: `("1,5" replace "," with ".") as Number` is `1.5`.

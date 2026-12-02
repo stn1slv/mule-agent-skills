@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <flow name="get-invoice-flow">
+    <set-variable variableName="invoiceId" value="#[attributes.uriParams.invoiceId]" doc:name="Set invoice ID"/>
+    <http:request method="GET" config-ref="invoices-sys-api-config" path="/invoices/{invoiceId}" target="invoice" doc:name="Get invoice from system">
+      <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:INVOICE_NOT_FOUND"/>
+      <http:uri-params><![CDATA[#[{invoiceId: vars.invoiceId}]]]></http:uri-params>
+    </http:request>
+    <flow-ref name="calculate-tax" target="tax" doc:name="Calculate tax"/>
+    <ee:transform doc:name="Build invoice response">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: vars.invoice.invoiceId,
+  net: vars.invoice.net,
+  tax: 0,
+  gross: vars.invoice.net + vars.tax,
+  currency: vars.invoice.currency
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <error-handler>
+      <on-error-propagate type="APP:INVOICE_NOT_FOUND">
+        <set-variable variableName="httpStatus" value="#[404]"/>
+        <set-payload value='#[output application/json --- {"type": "about:blank", title: "Invoice not found", status: 404}]'/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+
+  <sub-flow name="calculate-tax">
+    <http:request method="GET" config-ref="tax-sys-api-config" path="/tax-rates/{country}" target="rate" doc:name="Get tax rate">
+      <http:uri-params><![CDATA[#[{country: vars.invoice.country}]]]></http:uri-params>
+    </http:request>
+    <set-payload value="#[vars.invoice.net * vars.rate.rate]" doc:name="Tax amount"/>
+  </sub-flow>
+
+  <flow name="send-invoice-flow">
+    <http:request method="POST" config-ref="mail-sys-api-config" path="/messages" target="mailResponse" doc:name="Send invoice email">
+      <http:body><![CDATA[#[output application/json --- {to: vars.invoice.email, subject: "Invoice " ++ vars.invoice.invoiceId}]]]></http:body>
+    </http:request>
+    <set-payload value='#[output application/json --- {sent: true}]' doc:name="Build send response"/>
+  </flow>
+</mule>

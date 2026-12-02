@@ -1,0 +1,15 @@
+invoices:
+  sys:
+    host: "localhost"
+    port: "8094"
+    protocol: "HTTP"
+tax:
+  sys:
+    host: "localhost"
+    port: "8095"
+    protocol: "HTTP"
+mail:
+  sys:
+    host: "localhost"
+    port: "8096"
+    protocol: "HTTP"

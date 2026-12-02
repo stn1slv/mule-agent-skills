@@ -1,0 +1,809 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import mule_validate
+import munit_run
+import pytest
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+MAVEN_VERSION_OUTPUT = "Apache Maven 3.9.16 (abc)\n"
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "project"
+    (root / "src" / "main" / "mule").mkdir(parents=True)
+    (root / "src" / "main" / "mule" / "orders.xml").write_text("<mule/>\n", encoding="utf-8")
+    (root / "src" / "test" / "munit").mkdir(parents=True)
+    (root / "src" / "test" / "munit" / "orders-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    (root / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+    return root
+
+
+def fixture(name: str) -> str:
+    return (FIXTURES / "munit" / name).read_text(encoding="utf-8")
+
+
+def fake_maven(monkeypatch, output: str, exit_code: int, report: str | None = None) -> list[list[str]]:
+    """Replace Maven; the test run writes the given MUnit report, as the real plugin does."""
+    commands: list[list[str]] = []
+
+    def run(command, project, timeout):
+        commands.append(command)
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if report:
+            reports = project / "target" / "surefire-reports"
+            reports.mkdir(parents=True, exist_ok=True)
+            (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(fixture(report), encoding="utf-8")
+        return subprocess.CompletedProcess(command, exit_code, output, "")
+
+    monkeypatch.setattr(munit_run, "_run", run)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    return commands
+
+
+def run(
+    project: Path, *, check_all_flows: bool = False, test: str | None = None, properties: dict[str, str] | None = None
+) -> dict[str, Any]:
+    return munit_run.run_tests(
+        project, ["mvn"], offline=False, check_all_flows=check_all_flows, test=test, properties=properties
+    )
+
+
+def test_a_passing_run_reports_the_counts(project, monkeypatch):
+    commands = fake_maven(monkeypatch, fixture("pass.log"), 0)
+    result = run(project)
+    assert result["status"] == "passed"
+    assert result["tests"] == {"tests": 2, "errors": 0, "failures": 0, "skipped": 1}
+    assert result["findings"] == []
+    assert set(munit_run.NO_SKIP) <= set(commands[-1])
+    assert munit_run.EAGER not in commands[-1]
+
+
+def test_check_all_flows_and_test_filter_reach_maven(project, monkeypatch):
+    commands = fake_maven(monkeypatch, fixture("pass.log"), 0)
+    run(project, check_all_flows=True, test="orders-suite.xml#orders-passes")
+    assert munit_run.EAGER in commands[-1]
+    assert "-Dmunit.test=orders-suite.xml#orders-passes" in commands[-1]
+
+
+def test_property_values_are_masked_in_the_output(project, monkeypatch):
+    output = fixture("startup-property.log").replace("${orders.api.host}", "${orders.api.host} near s3cr3t-value")
+    commands = fake_maven(monkeypatch, output, 1)
+    result = run(project, properties={"orders.token": "s3cr3t-value", "orders.retries": "1"})
+    assert "-Dorders.token=s3cr3t-value" in commands[-1]
+    assert "-Dorders.token=****" in result["maven"]["command"]
+    assert "-Dorders.retries=****" in result["maven"]["command"]
+    assert "s3cr3t-value" not in json.dumps(result)
+    assert "orders.api.host" in result["findings"][0]["message"]
+
+
+def test_a_failed_assertion_points_at_the_test_suite(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, "assertion.xml")
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/test/munit/orders-suite.xml", 14)
+    assert finding["message"].startswith(
+        "Test 'orders-maps-items' in orders-suite.xml failed: java.lang.AssertionError"
+    )
+    assert 'Expected: "Bob"' in finding["message"]
+    assert "do-not-print" not in json.dumps(result)
+
+
+def test_a_test_error_points_at_the_configuration_file_mule_names(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("test-error.log"), 1, "test-error.xml")
+    [finding] = run(project)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/orders.xml", 12)
+    assert "ended with an error" in finding["message"]
+    assert "dw::core::Strngs" in finding["message"]
+
+
+def test_failures_ignored_by_maven_still_fail(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("assertion.log").replace("BUILD FAILURE", "BUILD SUCCESS"), 0, "assertion.xml")
+    assert run(project)["status"] == "failed"
+
+
+def test_without_reports_the_console_names_the_failed_test(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("assertion.log"), 1)
+    [finding] = run(project)["findings"]
+    assert finding["message"] == "Test 'orders-maps-items' failed; see the MUnit output for details."
+
+
+def test_a_report_from_an_earlier_run_is_ignored(project, monkeypatch):
+    reports = project / "target" / "surefire-reports"
+    reports.mkdir(parents=True)
+    old = reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml"
+    old.write_text(fixture("assertion.xml"), encoding="utf-8")
+    past = time.time() - 3600
+    os.utime(old, (past, past))
+    fake_maven(monkeypatch, fixture("assertion.log"), 1)
+    [finding] = run(project)["findings"]
+    assert finding["file"] is None
+
+
+def test_a_startup_failure_in_the_application_fails(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("startup-config.log"), 1)
+    result = run(project, check_all_flows=True)
+    assert result["status"] == "failed"
+    assert result["tests"] == {"tests": 0, "errors": 0, "failures": 0, "skipped": 0}
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/orders.xml", 9)
+    assert finding["message"].startswith("The application did not start: ")
+
+
+def test_a_missing_property_at_startup_has_no_location(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("startup-property.log"), 1)
+    [finding] = run(project)["findings"]
+    assert (finding["file"], finding["line"]) == (None, None)
+    assert "${orders.api.host}" in finding["message"]
+
+
+def test_a_port_in_use_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("startup-port.log"), 1)
+    result = run(project, check_all_flows=True)
+    assert result["status"] == "environment"
+    assert "not from the application" in result["findings"][0]["message"]
+
+
+def test_a_skipped_run_is_never_passed(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("skipped.log"), 0)
+    result = run(project)
+    assert result["status"] == "environment"
+    assert result["tests"] is None
+    assert "skipMunitTests" in result["findings"][0]["message"]
+
+
+def test_a_run_without_tests_is_never_passed(project, monkeypatch):
+    output = fixture("pass.log").replace(
+        "Tests: 2, Errors: 0, Failures: 0, Skipped: 1", "Tests: 0, Errors: 0, Failures: 0, Skipped: 0"
+    )
+    fake_maven(monkeypatch, output, 0)
+    result = run(project)
+    assert result["status"] == "failed"
+    assert result["findings"][0]["message"].startswith("MUnit ran no test (none found or all ignored)")
+
+
+def test_a_suite_with_every_test_ignored_is_never_passed(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("ignored.log"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    assert result["findings"][0]["message"].startswith("MUnit ran no test (none found or all ignored)")
+
+
+def test_a_coverage_gate_says_that_the_tests_passed(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("coverage.log"), 1)
+    result = run(project, test="orders-suite.xml")
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["message"].startswith("All 1 tests passed, but the project fails the build on coverage: ")
+    assert "Required: 80.0% - Current: 66.67%" in finding["message"]
+    assert "Only the tests selected with --test ran" in finding["message"]
+
+
+def test_a_startup_failure_without_a_suite_summary_keeps_its_cause(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("startup-no-summary.log"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    assert "${secure.key}" in result["findings"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(
+            "org.mule.runtime.core.api.config.ConfigurationException: [orders.xml:9]: Referenced component "
+            "'TLS_Context' must be one of stereotypes [TLS:CONTEXT].",
+            id="config name with TLS",
+        ),
+        pytest.param("Couldn't find configuration property value for key ${keystore.password}", id="keystore property"),
+    ],
+)
+def test_tls_words_in_application_names_are_not_environment_problems(project, monkeypatch, message):
+    output = fixture("startup-port.log").replace(
+        "Could not start HTTP server for 'api-listener' on port 8081: Address already in use", message
+    )
+    fake_maven(monkeypatch, output, 1)
+    assert run(project, check_all_flows=True)["status"] == "failed"
+
+
+def test_a_test_that_cannot_bind_its_port_is_an_environment_problem(project, monkeypatch):
+    report = fixture("test-error.xml").replace(
+        "Error [MULE:EXPRESSION] while running test 'orders-maps-items': Unable to resolve module with identifier "
+        "dw::core::Strngs. [orders.xml:12]",
+        "LifecycleException: Could not start HTTP server for 'api' on port 8081: Address already in use",
+    )
+    commands = fake_maven(monkeypatch, fixture("test-error.log"), 1)
+    reports = project / "target" / "surefire-reports"
+    reports.mkdir(parents=True)
+
+    def run_and_report(command, project, timeout):
+        (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(report, encoding="utf-8")
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 1, fixture("test-error.log"), "")
+
+    monkeypatch.setattr(munit_run, "_run", run_and_report)
+    assert run(project)["status"] == "environment"
+
+
+def test_a_timeout_does_not_print_property_values(project, monkeypatch, capsys):
+    def slow(command, project, timeout):
+        raise mule_validate.MavenEnvironmentError(f"{' '.join(command)} did not finish within 900 seconds")
+
+    monkeypatch.setattr(munit_run, "_run", slow)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "select_maven", lambda project, explicit: ["mvn"])
+    assert munit_run.main(["--project", str(project), "--property", "token=s3cr3t-value"]) == 3
+    out = capsys.readouterr().out
+    assert "s3cr3t-value" not in out
+    assert "-Dtoken=****" in out
+
+
+@pytest.mark.parametrize("key", ["munit.disable.lazy.initialization", "skipMunitTests", "munit.test"])
+def test_a_property_cannot_change_what_the_script_controls(project, key, capsys):
+    with pytest.raises(SystemExit):
+        munit_run.main(["--project", str(project), "--check-all-flows", "--property", f"{key}=false"])
+    assert "set by this script" in capsys.readouterr().err
+    with pytest.raises(ValueError, match=key):
+        run(project, properties={key: "false"})
+
+
+def test_a_rejected_property_is_not_repeated(project, capsys):
+    with pytest.raises(SystemExit):
+        munit_run.main(["--project", str(project), "--property", "bad/key=CANARY_SECRET_123"])
+    assert "CANARY_SECRET_123" not in capsys.readouterr().err
+
+
+def test_values_are_masked_before_messages_are_cut(project, monkeypatch):
+    long_secret = "L" * 1200
+    output = fixture("startup-property.log").replace("${orders.api.host}", f"${{orders.api.host}} {long_secret}")
+    fake_maven(monkeypatch, output, 1)
+    result = run(project, properties={"long.token": long_secret, "short.token": "LLLLL"})
+    assert "LLLLL" not in json.dumps(result)
+
+
+def test_an_assertion_about_a_port_message_is_an_application_failure(project, monkeypatch):
+    report = fixture("assertion.xml").replace('Expected: "Bob"', 'Expected: "Address already in use"')
+    fake_maven(monkeypatch, fixture("assertion.log"), 1)
+    reports = project / "target" / "surefire-reports"
+
+    def run_and_report(command, project, timeout):
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(report, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 1, fixture("assertion.log"), "")
+
+    monkeypatch.setattr(munit_run, "_run", run_and_report)
+    assert run(project)["status"] == "failed"
+
+
+def test_an_assertion_keeps_its_test_location_whatever_its_values_contain(project):
+    text = 'java.lang.AssertionError:  at file: [orders-suite.xml], line: [14]\nExpected: 1\n but: "[orders.xml:9]"'
+    assert munit_run._test_location(project, "orders-suite.xml", text) == ("src/test/munit/orders-suite.xml", 14)
+
+
+def test_a_broken_report_link_is_skipped(project, monkeypatch):
+    reports = project / "target" / "surefire-reports"
+    reports.mkdir(parents=True)
+    (reports / "TEST-munit.broken.xml").symlink_to("does-not-exist.xml")
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    assert run(project)["status"] == "passed"
+
+
+def test_a_property_value_that_appears_in_maven_markers_does_not_change_the_result(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    result = run(project, properties={"mule.env": "test"})
+    assert result["status"] == "passed"
+    assert result["tests"]["tests"] == 2
+
+
+def test_a_port_error_does_not_hide_an_assertion_failure_without_a_report(project, monkeypatch):
+    output = fixture("assertion.log").replace("Errors: 0, Failures: 1", "Errors: 1, Failures: 1")
+    report = fixture("test-error.xml").replace(
+        "Error [MULE:EXPRESSION] while running test 'orders-maps-items': Unable to resolve module with identifier "
+        "dw::core::Strngs. [orders.xml:12]",
+        "LifecycleException: Could not start HTTP server for 'api' on port 8081: Address already in use",
+    )
+
+    def run_and_report(command, project, timeout):
+        reports = project / "target" / "surefire-reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / "TEST-munit.MULE_EE.4.9.9.port-suite.xml").write_text(report, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 1, output, "")
+
+    monkeypatch.setattr(munit_run, "_run", run_and_report)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    assert run(project)["status"] == "failed"
+
+
+def test_a_configuration_file_in_a_subfolder_keeps_its_location(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "sub").mkdir()
+    (project / "src" / "main" / "mule" / "sub" / "nested.xml").write_text("<mule/>\n", encoding="utf-8")
+    message = "Error [MULE:EXPRESSION] while running test 'x': Unable to resolve module. [nested.xml:12]"
+    assert munit_run._test_location(project, "orders-suite.xml", message) == ("src/main/mule/sub/nested.xml", 12)
+
+
+def test_a_port_message_quoted_from_application_source_is_not_an_environment_problem(project, monkeypatch):
+    report = fixture("test-error.xml").replace(
+        "[orders.xml:12]",
+        "[orders.xml:12]\nScript: var message = \"Could not start HTTP server for 'x' on port 1: "
+        'Address already in use"',
+    )
+
+    def run_and_report(command, project, timeout):
+        reports = project / "target" / "surefire-reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(report, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 1, fixture("test-error.log"), "")
+
+    monkeypatch.setattr(munit_run, "_run", run_and_report)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    assert run(project)["status"] == "failed"
+
+
+def test_a_full_port_message_inside_a_one_line_script_is_not_an_environment_problem(project, monkeypatch):
+    script = (
+        '%dw 2.0 import dw::Missing var message = "Could not start HTTP server for '
+        "'probe' on port 8081: Address already in use\" output application/json --- message"
+    )
+    report = fixture("test-error.xml").replace("[orders.xml:12]", f"[orders.xml:12] Script: {script}")
+
+    def run_and_report(command, project, timeout):
+        reports = project / "target" / "surefire-reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(report, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 1, fixture("test-error.log"), "")
+
+    monkeypatch.setattr(munit_run, "_run", run_and_report)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    assert run(project)["status"] == "failed"
+
+
+def test_configuration_errors_before_munit_are_reported(project, monkeypatch):
+    fake_maven(monkeypatch, (FIXTURES / "maven" / "semantic-errors.log").read_text(encoding="utf-8"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    assert result["tests"] is None
+    assert result["findings"]
+    assert all(finding["check"] == "munit-run" for finding in result["findings"])
+
+
+def test_credentials_problems_are_environment_problems(project, monkeypatch):
+    fake_maven(monkeypatch, (FIXTURES / "maven" / "unauthorized.log").read_text(encoding="utf-8"), 1)
+    result = run(project)
+    assert result["status"] == "environment"
+    assert "authentication" in result["findings"][0]["message"]
+
+
+def test_cli_rejects_a_malformed_property(project, capsys):
+    with pytest.raises(SystemExit) as info:
+        munit_run.main(["--project", str(project), "--property", "no-equals-sign"])
+    assert info.value.code == 2
+    assert "expected KEY=VALUE" in capsys.readouterr().err
+
+
+def test_cli_exit_code_follows_the_status(project, monkeypatch, capsys):
+    fake_maven(monkeypatch, fixture("startup-port.log"), 1)
+    monkeypatch.setattr(munit_run, "select_maven", lambda project, explicit: ["mvn"])
+    assert munit_run.main(["--project", str(project), "--check-all-flows"]) == 3
+    assert json.loads(capsys.readouterr().out)["check_all_flows"] is True
+
+
+@pytest.mark.skipif(
+    os.environ.get("MULESOFT_SKILLS_MAVEN_TESTS") != "1",
+    reason="needs Maven 3.9 and the MuleSoft repositories; set MULESOFT_SKILLS_MAVEN_TESTS=1",
+)
+@pytest.mark.parametrize(
+    ("change", "eager", "status"),
+    [
+        pytest.param(None, False, "passed", id="valid app"),
+        pytest.param(("equalTo('Ann Lee')", "equalTo('Bob')"), False, "failed", id="failed assertion"),
+        pytest.param(
+            ("</mule>", '<flow name="unused"><logger message="${not.defined}"/></flow></mule>'),
+            False,
+            "passed",
+            id="unused flow, lazy",
+        ),
+        pytest.param(
+            ("</mule>", '<flow name="unused"><logger message="${not.defined}"/></flow></mule>'),
+            True,
+            "failed",
+            id="unused flow, all flows",
+        ),
+    ],
+)
+def test_real_maven_run(tmp_path, change, eager, status):
+    app = tmp_path / "app"
+    shutil.copytree(FIXTURES / "apps" / "minimal", app)
+    if change:
+        target = app / ("src/test/munit/app-suite.xml" if "equalTo" in change[0] else "src/main/mule/app.xml")
+        target.write_text(target.read_text(encoding="utf-8").replace(*change), encoding="utf-8")
+    maven = mule_validate.select_maven(app, os.environ.get("MULESOFT_SKILLS_MAVEN"))
+    result = munit_run.run_tests(app, maven, offline=False, check_all_flows=eager)
+    assert result["status"] == status, result
+    if status == "failed":
+        assert result["findings"], result
+
+
+SUITE = """<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit">
+  <munit:config name="{name}"/>
+  <munit:test name="t1"{ignore}/>
+</mule>
+"""
+
+
+def write_suites(project: Path, *names: str, ignored: tuple[str, ...] = ()) -> None:
+    folder = project / "src" / "test" / "munit"
+    (folder / "orders-suite.xml").unlink()
+    for name in (*names, *ignored):
+        flag = ' ignore="true"' if name in ignored else ""
+        (folder / name).write_text(SUITE.format(name=name, ignore=flag), encoding="utf-8")
+
+
+def fake_maven_sequence(monkeypatch, outputs: list[tuple[str, int]]) -> list[list[str]]:
+    """Replace Maven; each test run prints the next output."""
+    commands: list[list[str]] = []
+    remaining = list(outputs)
+
+    def run(command, project, timeout):
+        commands.append(command)
+        output, code = remaining.pop(0)
+        return subprocess.CompletedProcess(command, code, output, "")
+
+    monkeypatch.setattr(munit_run, "_run", run)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    return commands
+
+
+def test_active_suites_leave_out_ignored_and_foreign_files(project):
+    write_suites(project, "b-suite.xml", "a-suite.xml", ignored=("c-suite.xml",))
+    off = SUITE.format(name="off", ignore="").replace('name="off"/>', 'name="off" ignore="true"/>')
+    (project / "src" / "test" / "munit" / "0-off-suite.xml").write_text(off, encoding="utf-8")
+    (project / "src" / "test" / "munit" / "data.xml").write_text("<data/>", encoding="utf-8")
+    (project / "src" / "test" / "munit" / "broken.xml").write_text("<mule", encoding="utf-8")
+    assert [p.name for p in munit_run.active_suites(project)] == ["a-suite.xml", "b-suite.xml"]
+
+
+def test_several_suites_start_every_flow_with_one_suite_then_run_all(project, monkeypatch):
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("pass.log"), 0), (fixture("pass.log"), 0)])
+    result = run(project, check_all_flows=True)
+    probe, full = commands
+    assert munit_run.EAGER in probe
+    assert "-Dmunit.test=\\Qa-suite.xml\\E" in probe
+    assert munit_run.EAGER not in full
+    assert not any(part.startswith("-Dmunit.test") for part in full)
+    assert result["status"] == "passed"
+    assert result["check_all_flows"] is True
+    assert result["startup_check"] == {"suite": "src/test/munit/a-suite.xml", "started": True}
+
+
+def test_a_failed_test_in_the_start_check_still_runs_all_suites(project, monkeypatch):
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("assertion.log"), 1), (fixture("pass.log"), 0)])
+    result = run(project, check_all_flows=True)
+    assert len(commands) == 2
+    assert result["status"] == "passed"
+
+
+def test_an_application_that_cannot_start_stops_after_the_start_check(project, monkeypatch):
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("startup-property.log"), 1)])
+    result = run(project, check_all_flows=True)
+    assert len(commands) == 1
+    assert result["status"] == "failed"
+    assert result["startup_check"]["started"] is False
+    assert "did not start" in result["findings"][0]["message"]
+
+
+def test_a_start_failure_with_test_errors_reports_its_cause(project, monkeypatch):
+    fake_maven_sequence(monkeypatch, [(fixture("startup-several-suites.log"), 1)])
+    result = run(project, check_all_flows=True, test="a-suite.xml|b-suite.xml")
+    assert result["status"] == "failed"
+    message = result["findings"][0]["message"]
+    assert message.startswith("The application did not start: Error creating bean")
+    assert "select a single suite with --test" in message
+
+
+def test_one_suite_keeps_a_single_eager_run(project, monkeypatch):
+    write_suites(project, "a-suite.xml")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("pass.log"), 0)])
+    result = run(project, check_all_flows=True)
+    assert len(commands) == 1
+    assert munit_run.EAGER in commands[0]
+    assert "startup_check" not in result
+
+
+def test_the_start_check_names_a_suite_in_a_subfolder_by_its_relative_path(project, monkeypatch):
+    write_suites(project)
+    path = project / "src" / "test" / "munit" / "orders" / "a-suite.xml"
+    path.parent.mkdir()
+    path.write_text(SUITE.format(name="orders/a-suite.xml", ignore=""), encoding="utf-8")
+    (project / "src" / "test" / "munit" / "z-suite.xml").write_text(SUITE.format(name="z", ignore=""), encoding="utf-8")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("pass.log"), 0), (fixture("pass.log"), 0)])
+    result = run(project, check_all_flows=True)
+    assert "-Dmunit.test=\\Qorders/a-suite.xml\\E" in commands[0]
+    assert result["startup_check"]["suite"] == "src/test/munit/orders/a-suite.xml"
+
+
+def test_a_start_check_where_no_test_ran_is_not_proof_of_a_start(project, monkeypatch):
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("ignored.log"), 0)])
+    result = run(project, check_all_flows=True)
+    assert len(commands) == 1
+    assert result["startup_check"]["started"] is False
+    assert result["status"] != "passed"
+
+
+def test_a_suite_that_breaks_its_schema_names_each_error(project, monkeypatch):
+    (project / "src" / "test" / "munit" / "snippets-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    fake_maven_sequence(monkeypatch, [(fixture("startup-suite-schema.log"), 1)])
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]  # the same error is printed three times
+    assert finding["file"] == "src/test/munit/snippets-suite.xml"
+    assert (finding["line"], finding["column"]) == (75, 27)
+    assert "breaks its schema: cvc-complex-type.2.4.a: Invalid content" in finding["message"]
+
+
+def test_a_suite_schema_error_is_found_with_a_custom_log_layout(project, monkeypatch):
+    # A project's own log4j2.xml (here the Anypoint Studio pattern) changes the shape of Mule's error lines.
+    (project / "src" / "test" / "munit" / "snippets-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    fake_maven_sequence(monkeypatch, [(fixture("startup-suite-schema-custom-layout.log"), 1)])
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "src/test/munit/snippets-suite.xml"
+    assert (finding["line"], finding["column"]) == (75, 27)
+    assert "breaks its schema: cvc-complex-type.2.4.a: Invalid content" in finding["message"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "INFO  2026-11-30 06:57:24,010 [main] [event: ] com.example.Audit: saw ERROR "
+        "org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication: quoted text",
+        "ERROR 2026-11-30 06:57:24,010 [main] [event: ] com.example.OrdersFlow: copied "
+        "org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication: quoted text",
+        'expected:<"ERROR org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication - x">',
+    ],
+)
+def test_a_line_that_only_quotes_a_start_error_is_not_one(line):
+    assert munit_run.STARTUP_ERROR.search(line) is None
+
+
+def test_both_log_layouts_match_a_start_error():
+    logger = "org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication"
+    default = f"06:57:24.010 [Embedded] ERROR {logger} - There was '1' error"
+    custom = f"ERROR 2026-11-30 06:57:24,010 [Embedded] [event: ] {logger}: There was '1' error"
+    for line in (default, custom):
+        match = munit_run.STARTUP_ERROR.search(line)
+        assert match is not None
+        assert match.group("message") == "There was '1' error"
+
+
+@pytest.mark.parametrize("exit_code", [1, 0])
+def test_a_suite_schema_error_is_found_with_an_unknown_log_layout(project, monkeypatch, exit_code):
+    # A layout that puts the level after the logger: the start line is not recognised, the SAX lines still are.
+    (project / "src" / "test" / "munit" / "snippets-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    log = fixture("startup-suite-schema.log").replace(
+        "06:57:24.010 [Embedded] ERROR org.mule.runtime.module.deployment.impl.internal.application."
+        "DefaultMuleApplication - ",
+        "org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication [ERROR] ",
+    )
+    assert munit_run.STARTUP_ERROR.search(log) is None
+    if exit_code == 0:  # second case: no MUnit summary at all, as when the run stops before it
+        log = log.split("[INFO] MUnit Run Summary")[0] + "[INFO] BUILD FAILURE\n"
+        exit_code = 1
+    fake_maven_sequence(monkeypatch, [(log, exit_code)])
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "src/test/munit/snippets-suite.xml"
+    assert (finding["line"], finding["column"]) == (75, 27)
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_a_broken_suite_is_reported_when_other_suites_pass(project, monkeypatch, exit_code):
+    # The broken suite is left out and the others run: its tests vanish from the counts without an error.
+    (project / "src" / "test" / "munit" / "snippets-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    block = fixture("startup-suite-schema-custom-layout.log").split("[INFO] MUnit Run Summary")[0]
+    log = fixture("pass.log").replace(
+        "[INFO] Running MULE_EE with version 4.9.9\n", "[INFO] Running MULE_EE with version 4.9.9\n" + block
+    )
+    fake_maven_sequence(monkeypatch, [(log, exit_code)])
+    result = run(project)
+    assert result["status"] == "failed"
+    assert result["tests"]["tests"] == 2
+    schema = [f for f in result["findings"] if "breaks its schema" in f["message"]]
+    assert [(f["file"], f["line"], f["column"]) for f in schema] == [("src/test/munit/snippets-suite.xml", 75, 27)]
+    assert schema[0]["message"].startswith("snippets-suite.xml breaks its schema, so its tests did not run: ")
+
+
+def test_schema_errors_stay_with_their_own_file(project, monkeypatch):
+    for name in ("a-suite.xml", "b-suite.xml"):
+        (project / "src" / "test" / "munit" / name).write_text("<mule/>\n", encoding="utf-8")
+    block = fixture("startup-suite-schema.log")
+    second = block.replace("snippets-suite.xml", "b-suite.xml").replace("lineNumber: 75", "lineNumber: 9")
+    unrelated = "org.xml.sax.SAXParseException; lineNumber: 1; columnNumber: 1; Content is not allowed in prolog.\n"
+    output = unrelated + block.replace("snippets-suite.xml", "a-suite.xml") + second
+    fake_maven_sequence(monkeypatch, [(output, 1)])
+    result = run(project)
+    located = sorted((f["file"], f["line"]) for f in result["findings"])
+    assert located == [("src/test/munit/a-suite.xml", 75), ("src/test/munit/b-suite.xml", 9)]
+
+
+COVERAGE_DATA = {
+    "resources": [
+        {
+            "name": "orders.xml",
+            "weight": 100.0,
+            "flows": [
+                {
+                    "name": "get-order",
+                    "type": "FLOW",
+                    "locations": [
+                        {"path": "get-order/processors/0", "lineNumber": 10},
+                        {"path": "get-order/processors/1", "lineNumber": 12},
+                        {"path": "get-order/errorHandler/0/processors/0", "lineNumber": 15},
+                    ],
+                    "coveredLocations": [{"path": "get-order/processors/0", "lineNumber": 10}],
+                },
+                {
+                    "name": "build-problem",
+                    "type": "SUB_FLOW",
+                    "locations": [{"path": "build-problem/processors/0", "lineNumber": 20}],
+                    "coveredLocations": [{"path": "build-problem/processors/0", "lineNumber": 20}],
+                },
+            ],
+        }
+    ]
+}
+
+
+def fake_coverage_run(monkeypatch, output: str, exit_code: int, data: str | None) -> None:
+    """Replace Maven; the test run writes the MUnit plugin's coverage data file when data is given."""
+
+    def run(command, project, timeout):
+        if data is not None:
+            folder = project / "target" / "munit-reports"
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "coverage-report.data").write_text(data, encoding="utf-8")
+        return subprocess.CompletedProcess(command, exit_code, output, "")
+
+    monkeypatch.setattr(munit_run, "_run", run)
+    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+
+
+def test_coverage_is_null_when_the_project_does_not_run_it(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    assert run(project)["coverage"] is None
+
+
+def test_coverage_lists_the_flows_no_test_ran(project, monkeypatch):
+    fake_coverage_run(monkeypatch, fixture("coverage.log"), 1, json.dumps(COVERAGE_DATA))
+    result = run(project)
+    assert result["status"] == "failed"
+    assert result["coverage"] == {
+        "application_percent": 66.67,
+        "below_limit": ["Application coverage is below defined limit. Required: 80.0% - Current: 66.67%"],
+        "uncovered": [
+            {"file": "src/main/mule/orders.xml", "flow": "get-order", "processors": 3, "not_run": 2, "lines": [12, 15]}
+        ],
+        "uncovered_truncated": False,
+        "selected_tests_only": False,
+    }
+    assert 'See "coverage" for details.' in result["findings"][0]["message"]
+
+
+def test_coverage_data_from_an_earlier_run_is_not_used(project, monkeypatch):
+    folder = project / "target" / "munit-reports"
+    folder.mkdir(parents=True)
+    (folder / "coverage-report.data").write_text(json.dumps(COVERAGE_DATA), encoding="utf-8")
+    fake_coverage_run(monkeypatch, fixture("coverage.log"), 1, None)
+    result = run(project, test="orders-suite.xml")
+    assert result["coverage"]["application_percent"] == 66.67
+    assert result["coverage"]["uncovered"] is None
+    assert result["coverage"]["selected_tests_only"] is True
+
+
+@pytest.mark.parametrize("data", ["not json", "[]", '{"resources": [{"name": "orders.xml"}]}'])
+def test_coverage_data_in_another_shape_keeps_the_summary(project, monkeypatch, data):
+    fake_coverage_run(monkeypatch, fixture("coverage.log"), 1, data)
+    result = run(project)
+    assert result["coverage"]["uncovered"] is None
+    assert result["coverage"]["below_limit"]
+
+
+def test_coverage_lists_a_limited_number_of_flows(project, monkeypatch):
+    flows = [
+        {
+            "name": f"flow-{n}",
+            "locations": [{"path": f"flow-{n}/processors/0", "lineNumber": n}],
+            "coveredLocations": [],
+        }
+        for n in range(munit_run.MAX_UNCOVERED_FLOWS + 1)
+    ]
+    data = {"resources": [{"name": "orders.xml", "flows": flows}]}
+    fake_coverage_run(monkeypatch, fixture("coverage.log"), 1, json.dumps(data))
+    result = run(project)["coverage"]
+    assert len(result["uncovered"]) == munit_run.MAX_UNCOVERED_FLOWS
+    assert result["uncovered_truncated"] is True
+
+
+def test_coverage_with_a_decimal_comma_is_read(project, monkeypatch):
+    output = fixture("coverage.log").replace("Application Coverage: 66.67%", "Application Coverage: 66,67%")
+    fake_coverage_run(monkeypatch, output, 1, None)
+    assert run(project)["coverage"]["application_percent"] == 66.67
+
+
+@pytest.mark.parametrize("folder", ["inside", "elsewhere"])
+def test_a_suite_that_is_not_well_formed_points_at_its_line(project, monkeypatch, folder):
+    root = str(project) if folder == "inside" else "/somewhere/else/build"
+    fake_maven(monkeypatch, fixture("not-well-formed.log").replace("PROJECT", root), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "src/test/munit/orders-suite.xml"
+    assert (finding["line"], finding["column"]) == (36, 7)
+    assert finding["message"].startswith("src/test/munit/orders-suite.xml is not well-formed XML: The element type")
+    assert "[Help 1]" not in finding["message"]
+
+
+DEAD_SUITE = """<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
+  <munit:config name="errors-suite.xml"/>
+  <munit:test name="dead" expectedErrorType="APP:NOT_FOUND">
+    <munit:execution><flow-ref name="get-order"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.httpStatus]" is="#[MunitTools::equalTo(404)]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="alive">
+    <munit:execution><flow-ref name="get-order"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="ignored" expectedErrorType="APP:NOT_FOUND" ignore="true">
+    <munit:execution><flow-ref name="get-order"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="no-validation" expectedErrorType="APP:NOT_FOUND">
+    <munit:execution><flow-ref name="get-order"/></munit:execution>
+  </munit:test>
+</mule>
+"""
+
+
+def test_a_validation_after_an_expected_error_is_reported_as_a_warning(project, monkeypatch):
+    (project / "src" / "test" / "munit" / "errors-suite.xml").write_text(DEAD_SUITE, encoding="utf-8")
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    result = run(project)
+    assert result["status"] == "passed"
+    warnings = [f for f in result["findings"] if f["severity"] == "warning"]
+    assert [(f["file"], f["line"]) for f in warnings] == [("src/test/munit/errors-suite.xml", 7)]
+    assert "'dead'" in warnings[0]["message"]
+
+
+def test_a_suite_that_cannot_be_parsed_gives_no_warning(project):
+    (project / "src" / "test" / "munit" / "broken-suite.xml").write_text("<mule><munit:test", encoding="utf-8")
+    assert munit_run.dead_validations(project) == []
+
+
+def test_a_suite_that_is_switched_off_gives_no_warning(project):
+    suite = DEAD_SUITE.replace(
+        '<munit:config name="errors-suite.xml"/>', '<munit:config name="errors-suite.xml" ignore="true"/>'
+    )
+    (project / "src" / "test" / "munit" / "errors-suite.xml").write_text(suite, encoding="utf-8")
+    assert munit_run.dead_validations(project) == []

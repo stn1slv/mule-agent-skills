@@ -1,0 +1,246 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] -------------------< com.example:customers-snippets >-------------------
+[INFO] Building customers-snippets 1.0.0-SNAPSHOT
+[INFO]   from pom.xml
+[INFO] --------------------------[ mule-application ]--------------------------
+[INFO] 
+[INFO] --- mule:4.3.0:validate (default-validate) @ customers-snippets ---
+[INFO] 
+[INFO] --- mule:4.3.0:initialize (default-initialize) @ customers-snippets ---
+[INFO] 
+[INFO] --- mule:4.3.0:generate-sources (default-generate-sources) @ customers-snippets ---
+[INFO] 
+[INFO] --- mule:4.3.0:process-sources (default-process-sources) @ customers-snippets ---
+[INFO] About to fetch required dependencies for artifact: com.example:customers-snippets:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ customers-snippets ---
+[INFO] Copying 3 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- mule:4.3.0:process-resources (default-process-resources) @ customers-snippets ---
+[INFO] 
+[INFO] --- compiler:3.11.0:compile (default-compile) @ customers-snippets ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- mule:4.3.0:compile (default-compile) @ customers-snippets ---
+[INFO] 
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ customers-snippets ---
+[INFO] About to fetch required dependencies for artifact: 8ad21d40-ecce-11f1-80fa-3afc0fa4a7f3:8ad21d40-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[INFO] About to fetch required dependencies for artifact: 8b0f9b70-ecce-11f1-80fa-3afc0fa4a7f3:8b0f9b70-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[WARNING] Component 'console' in extension 'APIKit' already has a 'config-ref' parameter defined. Skipping ConfigRefDeclarationEnricher for it.
+[WARNING] Component 'router' in extension 'APIKit' already has a 'config-ref' parameter defined. Skipping ConfigRefDeclarationEnricher for it.
+[INFO] About to fetch required dependencies for artifact: 8b332900-ecce-11f1-80fa-3afc0fa4a7f3:8b332900-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[WARNING] Internal plugin library 'org.mule.runtime:mule-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-metadata-model-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-message-metadata-model' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration-persistence' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:api-annotations' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-commons' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[INFO] About to fetch required dependencies for artifact: 8b4ea040-ecce-11f1-80fa-3afc0fa4a7f3:8b4ea040-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[WARNING] Internal plugin library 'org.mule.runtime:mule-api' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-metadata-model-api' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-message-metadata-model' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration-persistence' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:api-annotations' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-metadata-model-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-message-metadata-model' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration-persistence' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:api-annotations' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-commons' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[INFO] About to fetch required dependencies for artifact: 8b77d320-ecce-11f1-80fa-3afc0fa4a7f3:8b77d320-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[INFO] About to fetch required dependencies for artifact: 8b8fef00-ecce-11f1-80fa-3afc0fa4a7f3:8b8fef00-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[INFO] About to fetch required dependencies for artifact: 8b9c7220-ecce-11f1-80fa-3afc0fa4a7f3:8b9c7220-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[WARNING] Component 'console' in extension 'APIKit' already has a 'config-ref' parameter defined. Skipping ConfigRefDeclarationEnricher for it.
+[WARNING] Component 'router' in extension 'APIKit' already has a 'config-ref' parameter defined. Skipping ConfigRefDeclarationEnricher for it.
+[INFO] About to fetch required dependencies for artifact: 8bba8170-ecce-11f1-80fa-3afc0fa4a7f3:8bba8170-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[WARNING] Internal plugin library 'org.mule.runtime:mule-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-metadata-model-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-message-metadata-model' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration-persistence' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:api-annotations' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-commons' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[INFO] About to fetch required dependencies for artifact: 8bd6bc00-ecce-11f1-80fa-3afc0fa4a7f3:8bd6bc00-ecce-11f1-80fa-3afc0fa4a7f3:pom:4.7.2. This may take a while...
+[WARNING] Internal plugin library 'org.mule.runtime:mule-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-metadata-model-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-message-metadata-model' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration-persistence' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:api-annotations' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-api' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-embedded-commons' is a Mule Runtime dependency. It will not be used by 'munit-runner-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-api' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-metadata-model-api' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-message-metadata-model' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:mule-artifact-declaration-persistence' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[WARNING] Internal plugin library 'org.mule.runtime:api-annotations' is a Mule Runtime dependency. It will not be used by 'munit-tools-3.4.0-mule-plugin.jar' in order to avoid classloading issues. Please consider removing it, or at least not putting it with 'compile' scope.
+[INFO] 
+[INFO] --- mule:4.3.0:generate-test-sources (default-generate-test-sources) @ customers-snippets ---
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ customers-snippets ---
+[INFO] Copying 3 resources from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- mule:4.3.0:generate-test-resources (default-generate-test-resources) @ customers-snippets ---
+[INFO] 
+[INFO] --- compiler:3.11.0:testCompile (default-testCompile) @ customers-snippets ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- mule:4.3.0:test-compile (default-test-compile) @ customers-snippets ---
+[INFO] 
+[INFO] --- surefire:3.1.2:test (default-test) @ customers-snippets ---
+[INFO] 
+[INFO] --- munit:3.4.0:test (test) @ customers-snippets ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] About to fetch required dependencies for artifact: com.example:customers-snippets:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Running MULE_EE with version 4.9.9
+[INFO] --add-opens: java.base/java.lang.invoke=org.mule.runtime.embedded.api
+[INFO] --add-opens: java.base/java.lang.reflect=org.mule.runtime.embedded.api
+[INFO] --add-opens: java.base/java.lang=org.mule.runtime.embedded.api
+[INFO] --add-opens: java.sql/java.sql=org.mule.runtime.embedded.api
+
+
+================================================================================
+=== Running suite: dw-run-suite.xml                                          ===
+================================================================================
+
+
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
++ Running test: case-1                                                         +
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+DWRUN-TOKEN-1-BEGINapplication/json|{"total": 6,"skus": "A,B"}DWRUN-TOKEN-1-END
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
++ Running test: case-2                                                         +
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+
+
+
+********************************************************************************
+Message               : "Unexpected end-of-input at payload@[2:1] (line:column), expected false or true or null or {...} or [...] or number but was , while reading `payload` as Json.
+ 
+2| 
+   ^" evaluating expression: "%dw 2.0
+output application/json indent=false
+---
+{total: sum(payload.lines map ($.qty * $.price)), skus: payload.lines.sku joinBy ","}
+".
+Element               : dw-run-flow/processors/0 @ customers-snippets:dw-run.xml:7
+Element DSL           : <ee:transform>
+<ee:message>
+<ee:set-payload resource="dw-run-TOKEN/script.dwl"></ee:set-payload>
+</ee:message>
+</ee:transform>
+Error type            : MULE:EXPRESSION
+FlowStack             : at dw-run-flow(dw-run-flow/processors/0 @ customers-snippets:dw-run.xml:7)
+
+  (set debug level logging or '-Dmule.verbose.exceptions=true' for everything)
+********************************************************************************
+
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+org.mule.munit.runner.model.TestExecutionException: Error [MULE:EXPRESSION] while running test 'case-2':"Unexpected end-of-input at payload@[2:1] (line:column), expected false or true or null or {...} or [...] or number but was , while reading `payload` as Json.
+ 
+2| 
+   ^" evaluating expression: "%dw 2.0
+output application/json indent=false
+---
+{total: sum(payload.lines map ($.qty * $.price)), skus: payload.lines.sku joinBy ","}
+".
+	at org.mule.munit.runner.flow.TestFlow.run(TestFlow.java:320)
+	at org.mule.munit.runner.model.Test.run(Test.java:98)
+	at org.mule.munit.runner.model.Suite.run(Suite.java:112)
+	at org.mule.munit.runner.SuiteRunner.doRun(SuiteRunner.java:61)
+	at org.mule.munit.runner.SuiteRunner.run(SuiteRunner.java:46)
+	at org.mule.munit.runner.remote.api.server.RunMessageHandler.runSuite(RunMessageHandler.java:97)
+	at org.mule.munit.runner.remote.api.server.RunMessageHandler.parseAndRun(RunMessageHandler.java:80)
+	at org.mule.munit.runner.remote.api.server.RunMessageHandler.handle(RunMessageHandler.java:73)
+	at org.mule.munit.runner.remote.api.server.RunnerServer.handleClientMessage(RunnerServer.java:146)
+	at org.mule.munit.runner.remote.api.server.RunnerServer.run(RunnerServer.java:94)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:539)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:264)
+	at org.mule.service.scheduler@1.9.9/org.mule.service.scheduler.internal.AbstractRunnableFutureDecorator.doRun(AbstractRunnableFutureDecorator.java:180)
+	at org.mule.service.scheduler@1.9.9/org.mule.service.scheduler.internal.RunnableFutureDecorator.run(RunnableFutureDecorator.java:56)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+Caused by: java.util.concurrent.ExecutionException: org.mule.runtime.api.component.execution.ComponentExecutionException: org.mule.runtime.core.api.expression.ExpressionRuntimeException: "Unexpected end-of-input at payload@[2:1] (line:column), expected false or true or null or {...} or [...] or number but was , while reading `payload` as Json.
+ 
+2| 
+   ^" evaluating expression: "%dw 2.0
+output application/json indent=false
+---
+{total: sum(payload.lines map ($.qty * $.price)), skus: payload.lines.sku joinBy ","}
+".
+	at java.base/java.util.concurrent.CompletableFuture.reportGet(CompletableFuture.java:396)
+	at java.base/java.util.concurrent.CompletableFuture.get(CompletableFuture.java:2073)
+	at org.mule.munit.runner.flow.TestFlow$ExceptionAwareCallable.call(TestFlow.java:384)
+	at org.mule.munit.runner.flow.TestFlow$ExceptionAwareCallable.call(TestFlow.java:373)
+	... 6 more
+Caused by: org.mule.runtime.api.component.execution.ComponentExecutionException: org.mule.runtime.core.api.expression.ExpressionRuntimeException: "Unexpected end-of-input at payload@[2:1] (line:column), expected false or true or null or {...} or [...] or number but was , while reading `payload` as Json.
+ 
+2| 
+   ^" evaluating expression: "%dw 2.0
+output application/json indent=false
+---
+{total: sum(payload.lines map ($.qty * $.price)), skus: payload.lines.sku joinBy ","}
+".
+Caused by: org.mule.runtime.core.api.expression.ExpressionRuntimeException: "Unexpected end-of-input at payload@[2:1] (line:column), expected false or true or null or {...} or [...] or number but was , while reading `payload` as Json.
+ 
+2| 
+   ^" evaluating expression: "%dw 2.0
+output application/json indent=false
+---
+{total: sum(payload.lines map ($.qty * $.price)), skus: payload.lines.sku joinBy ","}
+".
+Caused by: org.mule.runtime.api.el.ExpressionExecutionException: Unexpected end-of-input at payload@[2:1] (line:column), expected false or true or null or {...} or [...] or number but was , while reading `payload` as Json.
+ 
+2| 
+   ^
+
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ERROR - test: case-2 - Time elapsed: 0.01 sec
+================================================================================
+
+
+= Tests run: 2 - Failed: 0 - Errors: 1 - Skipped: 0 - Time elapsed: 0.17 sec   =
+================================================================================
+
+
+
+
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> dw-run-suite.xml test result: Tests: 2, Errors: 1, Failures: 0, Skipped: 0
+[INFO] 	 --- case-2 <<< ERROR
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	2
+[INFO]  > Errors:  	1
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  10.766 s
+[INFO] Finished at: 2026-11-30T15:58:55+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project customers-snippets: Build Failed: MUnit Tests Failed -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

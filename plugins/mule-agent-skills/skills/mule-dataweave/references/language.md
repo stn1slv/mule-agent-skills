@@ -1,0 +1,133 @@
+# DataWeave language
+
+Measured with DataWeave 2.9 on Mule 4.9.9. The examples read this payload:
+
+```json
+{"customer": {"name": "Ada", "email": null}, "lines": [{"sku": "A", "qty": 2, "price": 1.5}, {"sku": "B", "qty": 1, "price": 3}], "tags": []}
+```
+
+## The shape of a script
+
+```dataweave
+%dw 2.0
+import capitalize from dw::core::Strings
+output application/json
+var vatRate = 0.21
+fun lineTotal(line) = line.qty * line.price
+---
+{
+  customer: capitalize(payload.customer.name),
+  total: sum(payload.lines map lineTotal($)),
+  vat: sum(payload.lines map lineTotal($)) * vatRate
+}
+```
+
+Output: `{"customer": "Ada", "total": 6, "vat": 1.26}` (with the writer's default indentation).
+
+The header holds the version, imports, the `output` directive, `var` and `fun`; the body follows `---`. `if` always needs `else`: `if (x) "a"` alone does not compile ("Missing Else").
+
+## Selectors
+
+| Expression | Result |
+|---|---|
+| `payload.customer.name` | `"Ada"` |
+| `payload.lines.sku` | `["A", "B"]`: a selector on an array selects in every element |
+| `payload.lines[0].qty` | `2` |
+| `payload.lines[5]` | `null`: an index out of range is `null`, not an error |
+| `payload.customer.phone` | `null`: a missing field is `null` |
+| `payload.customer.phone.number` | `null`: selectors on `null` stay `null` |
+| `payload."type"` | for keys that are reserved words: `type`, `default`, `if`, `as` and others must be quoted, as keys and as selectors. An unquoted one, as in `{case: 1}`, fails to compile with "The name `case` is a reserved word" and, unlike most compile errors, with no line number |
+
+For repeated XML elements and attributes, see [formats.md](formats.md).
+
+## null and default
+
+- `default` replaces `null`, not an empty value. `payload.tags default ["none"]` is `[]`, because the list is empty, not `null`. Use `if (isEmpty(payload.tags)) ["none"] else payload.tags` when an empty value must be replaced too. `isEmpty(null)` is `true`.
+- `default` also replaces a value whose coercion fails. Measured: `("abc" as Number) default 0` is `0`, without an error.
+- `default` binds more tightly than `++`: `payload.customer.email default "n/a" ++ "!"` is `(payload.customer.email default "n/a") ++ "!"`, so `"n/a!"`.
+- Many core functions return `null` for `null`: `upper(null)`, `sizeOf(null)` and `null map $` are `null`. Operators do not: `"Customer " ++ payload.customer.email` fails with "You called the function '++' with these arguments: 1: String, 2: Null". Guard each value that can be `null`: `"Customer " ++ (payload.customer.email default "")`.
+
+## Operators and comparison
+
+- `1 == "1"` is `false`: values of different types are never equal. Convert first: `payload.id as String == "1"`.
+- `"2" + 1` is `3`: arithmetic converts a numeric string. `"1,5" as Number` fails ("Cannot coerce String (1,5) to Number"); `"12.5" as Number` is `12.5`.
+- `"true" as Boolean` is `true`. `p('key')` always returns a String, also for `true` or `8081` in the property file. Measured: `{ flag: p('flag') }` wrote `{"flag": "true"}`. Cast before you write it as JSON: `p('flag') as Boolean`, `p('limit') as Number`.
+- String interpolation: `"Total: $(sum(payload.lines.qty))"` is `"Total: 3"`.
+- Put parentheses around each comparison and each `map` that another operator follows. These group differently than they read:
+
+  | Expression | Result |
+  |---|---|
+  | `["a", "b"] contains "a" and false` | fails: "Cannot coerce String (a) to Boolean" (`contains` takes `"a" and false`) |
+  | `"ab" == "a" ++ "b"` | `"falseb"`, without an error: `("ab" == "a") ++ "b"` |
+  | `[1, 2, 3] map (n) -> {v: n} filter ($.v > 1)` | fails: "You called the function 'filter' with these arguments: 1: Object" (the `filter` is inside the lambda) |
+  | `([1, 2, 3] map (n) -> {v: n}) filter ($.v > 1)` | `[{"v": 2}, {"v": 3}]` |
+
+## Objects
+
+- `++` on two objects that share a key keeps both entries, so JSON output writes the key twice. To change a field, remove it first: `(payload.customer - "email") ++ {email: "ada@example.com"}`.
+- `update` changes a value at a path and keeps the rest: `payload update { case .customer.name -> "Grace" }`.
+- `mapObject`, `pluck`, `filterObject` work on keys and values; `keysOf(obj)` lists the keys.
+
+## Arrays
+
+- `map`, `filter`, `reduce`, `flatMap`, `distinctBy`, `orderBy`, `groupBy`, `joinBy`, `sum`, `max`, `min`, `sizeOf` are core functions: no import.
+- `sum([])` is `0`; `max([])` is `null`.
+- `orderBy` sorts in ascending order; for descending numbers, negate: `payload.lines orderBy -$.qty`.
+- `groupBy` returns an object whose keys are strings, also when the grouping value is a number: `payload.lines groupBy $.qty` has the keys `"2"` and `"1"`.
+- `null filter (...)` and `null map (...)` are `null`.
+- A range slice that would be empty is `null`, not `[]`. Measured: `["x", "y"][0 to -2]` is `["x"]`, but `["x"][0 to -2]` is `null`. A `reduce` that rebuilds its list with such a slice loses the list; keep the parts in an accumulator object instead.
+- `skipNullOn="everywhere"` removes null entries from arrays, but it does not renumber values computed before. Measured: `["a", null, "c"] map ((v, i) -> if (v == null) null else {seq: i, v: v})` wrote `seq` 0 and 2. When sequence numbers must have no gaps, remove the entries first, then number them.
+
+## Functions that need an import
+
+Only the functions of `dw::Core` are available without an import. Others must be imported from their module, or the script fails with "Unable to resolve reference of: `capitalize`" (or `countBy`, and so on):
+
+| Module | Examples |
+|---|---|
+| `dw::core::Strings` | `capitalize`, `camelize`, `leftPad`, `rightPad`, `substringBefore`, `substringAfter`, `isNumeric` |
+| `dw::core::Arrays` | `countBy`, `some`, `every`, `sumBy`, `divideBy`, `firstWith` |
+| `dw::core::Objects` | `mergeWith`, `keySet`, `valueSet` |
+| `dw::core::Dates` | `today`, `date`, `atBeginningOfMonth` |
+
+```dataweave
+%dw 2.0
+import capitalize, leftPad from dw::core::Strings
+import countBy from dw::core::Arrays
+output application/json
+---
+{
+  name: capitalize("ada lovelace"),
+  code: leftPad("7", 3, "0"),
+  bigLines: payload.lines countBy ($.qty > 1)
+}
+```
+
+Output: `{"name": "Ada Lovelace", "code": "007", "bigLines": 1}`.
+
+## Modules of the project
+
+A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type` and `import` declarations: no `output` directive and no body.
+
+```dataweave
+%dw 2.0
+fun money(n: Number): String = n as String {format: "0.00"}
+```
+
+```dataweave
+%dw 2.0
+import dw::Formats
+output application/json
+---
+{total: Formats::money(sum(payload.lines map ($.qty * $.price)))}
+```
+
+Output: `{"total": "6.00"}`.
+
+`p()` cannot be called inside a module. Measured: a module function that called `p('routing.providers')` failed when the script ran, with "Unable to resolve reference of: `p`", reported against the importing script; `mule_validate.py` and `--check-all-flows` did not find it. Pass the values, or pass `p` itself as a function argument:
+
+```dataweave
+%dw 2.0
+fun providerFor(code: String, prop: (String) -> Any): String = prop('routing.' ++ code)
+```
+
+and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project.

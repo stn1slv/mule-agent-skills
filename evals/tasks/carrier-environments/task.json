@@ -1,0 +1,33 @@
+{
+  "id": "carrier-environments",
+  "kind": "development",
+  "title": "Add uat and prod settings and a client ID header per environment",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/test/munit/shipment-tracking-suite.xml"
+  ],
+  "environments": [
+    {
+      "mule.env": "dev"
+    },
+    {
+      "mule.env": "test"
+    },
+    {
+      "mule.env": "uat"
+    },
+    {
+      "mule.env": "prod"
+    }
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 2,
+  "solutions": {
+    "reference": "pass",
+    "broken-unquoted-prod": "fail",
+    "broken-uat-missing-client": "fail",
+    "broken-no-header": "fail"
+  }
+}

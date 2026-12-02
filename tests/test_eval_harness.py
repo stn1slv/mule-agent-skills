@@ -1,0 +1,836 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import eval_grade
+import eval_run
+import mule_lint
+import mule_validate
+import munit_run
+import pytest
+
+
+@pytest.fixture
+def task(tmp_path):
+    root = tmp_path / "task"
+    for name, text in {
+        "starter/pom.xml": "<project/>",
+        "starter/src/main/mule/app.xml": "<mule>starter</mule>",
+        "starter/src/main/mule/old.xml": "<mule>old</mule>",
+        "starter/src/main/resources/api/spec.raml": "#%RAML 1.0",
+        "starter/src/test/munit/visible-suite.xml": "<mule/>",
+        "hidden/src/test/munit/hidden-suite.xml": "<mule>hidden</mule>",
+    }.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    manifest = {
+        "id": "demo",
+        "prompt": "prompt.md",
+        "protected_paths": ["pom.xml", "src/main/resources/api/", "src/test/munit/visible-suite.xml"],
+        "hidden_test_prefix": "hidden-",
+        "expected_hidden_tests": 2,
+        "solutions": {},
+    }
+    (root / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+def workspace(tmp_path: Path, files: dict[str, str]) -> Path:
+    root = tmp_path / "candidate"
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def test_a_full_workspace_replaces_application_files_but_never_the_spec_or_tests(task, tmp_path):
+    candidate = workspace(
+        tmp_path,
+        {
+            "pom.xml": "<project>changed</project>",
+            "src/main/mule/app.xml": "<mule>candidate</mule>",
+            "src/main/resources/api/spec.raml": "changed",
+            "src/test/munit/hidden-suite.xml": "<mule>fake pass</mule>",
+        },
+    )
+    target = tmp_path / "grading"
+    eval_grade.build_grading_copy(task, candidate, target, overlay=False)
+    assert (target / "src/main/mule/app.xml").read_text(encoding="utf-8") == "<mule>candidate</mule>"
+    assert not (target / "src/main/mule/old.xml").exists()  # deleted by the candidate
+    assert (target / "src/main/resources/api/spec.raml").read_text(encoding="utf-8") == "#%RAML 1.0"
+    assert (target / "pom.xml").read_text(encoding="utf-8") == "<project/>"
+    assert (target / "src/test/munit/hidden-suite.xml").read_text(encoding="utf-8") == "<mule>hidden</mule>"
+
+
+def test_an_overlay_keeps_the_starter_files_it_does_not_change(task, tmp_path):
+    candidate = workspace(tmp_path, {"src/main/mule/app.xml": "<mule>fix</mule>"})
+    target = tmp_path / "grading"
+    eval_grade.build_grading_copy(task, candidate, target, overlay=True)
+    assert (target / "src/main/mule/old.xml").exists()
+    assert (target / "src/main/mule/app.xml").read_text(encoding="utf-8") == "<mule>fix</mule>"
+
+
+def test_a_resource_named_like_the_spec_folder_is_kept(task, tmp_path):
+    candidate = workspace(tmp_path, {"src/main/resources/api-response.dwl": "%dw 2.0\n---\n{}"})
+    target = tmp_path / "grading"
+    eval_grade.build_grading_copy(task, candidate, target, overlay=False)
+    assert (target / "src/main/resources/api-response.dwl").is_file()
+    assert (target / "src/main/resources/api/spec.raml").is_file()
+
+
+def test_a_maven_failure_is_a_recorded_grade_not_a_crash(task, tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+
+    def broken(work: Path, maven: list[str], offline: bool) -> dict[str, Any]:
+        raise mule_validate.MavenEnvironmentError("cannot start mvn")
+
+    monkeypatch.setattr(mule_validate, "validate", broken)
+    result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
+    assert result["success"] is False
+    assert result["validate"]["status"] == "environment"
+    assert "cannot start mvn" in result["tests"]["findings"][0]
+
+
+def test_protected_changes_are_listed(task, tmp_path):
+    candidate = workspace(
+        tmp_path,
+        {
+            "pom.xml": "<project/>",
+            "src/main/resources/api/spec.raml": "changed",
+            "src/test/munit/visible-suite.xml": "<mule/>",
+        },
+    )
+    task_data = json.loads((task / "task.json").read_text(encoding="utf-8"))
+    assert eval_grade.changed_protected(task_data, task, candidate) == ["src/main/resources/api/spec.raml"]
+
+
+@pytest.mark.parametrize(
+    ("validate", "tests", "counts", "success"),
+    [
+        pytest.param("clean", "passed", 2, True, id="all hidden tests pass"),
+        pytest.param("errors", "passed", 2, False, id="build errors"),
+        pytest.param("clean", "failed", 2, False, id="a hidden test fails"),
+        pytest.param("clean", "passed", 1, False, id="a hidden test did not run"),
+    ],
+)
+def test_success_needs_a_clean_build_and_every_hidden_test(
+    task, tmp_path, monkeypatch, validate, tests, counts, success
+):
+    calls: dict[str, Any] = {}
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(mule_validate, "validate", lambda work, maven, offline: {"status": validate, "complete": True})
+
+    def fake_tests(work, maven, *, offline, check_all_flows, test):
+        calls["test"] = test
+        counts_dict = {"tests": counts, "errors": 0, "failures": 0, "skipped": 0}
+        return {"status": tests, "tests": counts_dict, "findings": []}
+
+    monkeypatch.setattr(munit_run, "run_tests", fake_tests)
+    candidate = workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"})
+    result = eval_grade.grade(task, candidate, ["mvn"], overlay=True)
+    assert result["success"] is success
+    assert calls["test"] == "hidden-.*"
+
+
+def test_the_agent_environment_holds_only_what_the_run_needs(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "should-not-leak")
+    env = eval_run.agent_environment(tmp_path / "config", tmp_path / "tmp", tmp_path / "cli-tmp")
+    allowed = {"HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS", "CLAUDE_CODE_TMPDIR"}
+    assert set(env) <= allowed | {"CLAUDE_TMPDIR", "CLAUDE_CONFIG_DIR", "LANG", "TERM"}
+    assert "ANTHROPIC_API_KEY" not in env
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "config")
+    assert env["PATH"].split(":")[0] == str(eval_run.MAVEN_HOME / "bin")
+
+
+def test_the_agent_command_denies_everything_not_allowed(tmp_path):
+    command = eval_run.agent_command("do it", "claude-sonnet-5-5", tmp_path)
+    assert command[command.index("--permission-mode") + 1] == "dontAsk"
+    assert "Bash(mvn *)" in command
+    allowed = command[command.index("--allowedTools") + 1 : command.index("--disallowedTools")]
+    for tool in ("Read", "Edit", "Glob", "Grep"):
+        # A bare file tool would also allow paths outside the workspace.
+        assert tool not in allowed
+        assert f"{tool}(/{tmp_path.resolve()}/**)" in allowed
+    assert "WebFetch" in command[command.index("--disallowedTools") :]
+    assert command[command.index("--model") + 1] == "claude-sonnet-5-5"
+
+
+def test_events_are_read_and_summarized(tmp_path):
+    log = tmp_path / "events.jsonl"
+    log.write_text(
+        "not json\n"
+        + json.dumps({"type": "system", "subtype": "init", "model": "m", "tools": ["Read"], "skills": []})
+        + "\n"
+        + json.dumps({"type": "result", "subtype": "success", "num_turns": 7, "usage": {"input_tokens": 10}})
+        + "\n",
+        encoding="utf-8",
+    )
+    summary = eval_run.summarize(eval_run.read_events(log))
+    assert summary["cli_model"] == "m"
+    assert summary["loaded"]["skills"] == []
+    assert summary["num_turns"] == 7
+    assert summary["usage"] == {"input_tokens": 10}
+
+
+def tool(name: str, number: int, **arguments: str) -> dict[str, Any]:
+    return {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "id": f"t{number}", "name": name, "input": arguments}]},
+    }
+
+
+def test_tool_calls_outside_the_workspace_make_a_run_invalid(tmp_path):
+    work = tmp_path / "ws"
+    work.mkdir()
+    (tmp_path / "outside").mkdir()
+    (work / "linked").symlink_to(tmp_path / "outside", target_is_directory=True)
+    for name in ("ws-other/secret.xml", "secret.xml", "notes.txt", "outside/sentinel.txt"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    events = [
+        tool("Read", 1, file_path=f"{work}/src/main/mule/a.xml"),
+        tool("Read", 2, file_path=f"{tmp_path}/ws-other/secret.xml"),
+        tool("Read", 3, file_path=f"{work}/../secret.xml"),
+        tool("Bash", 4, command="cat ../notes.txt && ls src/main/mule && cat /srv/private/x.yaml > /dev/null"),
+        tool("Bash", 5, command="mvn -o -Dmaven.repo.local=/elsewhere/repo test"),
+        tool("Grep", 6, pattern="x", path="src"),
+        tool("Bash", 7, command="cp a /tmp/x"),
+        tool("Read", 8, file_path="linked/sentinel.txt"),
+        tool("Bash", 9, command="mvn -o -f/srv/a/pom.xml -s~/../x/s.xml -Durl=file:///srv/b -gs/srv/d test</srv/c"),
+        tool("Bash", 10, command='grep -n "</flow>" src/main/mule/app.xml; mvn -o test 2>&1 | grep "</testsuite>"'),
+        {
+            "type": "user",
+            "message": {
+                "content": [{"type": "tool_result", "tool_use_id": "t7", "content": "Permission to use Bash denied"}]
+            },
+        },
+        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "/Users/someone/secret"}]}},
+    ]
+    assert eval_run.outside_paths(events, work) == sorted(
+        [f"{tmp_path}/ws-other/secret.xml", f"{work}/../secret.xml", "../notes.txt", "linked/sentinel.txt"]
+    )
+    # Bash words that name no existing file may be search patterns; they are listed apart.
+    assert eval_run.outside_paths(events, work, existing=False) == sorted(
+        ["/srv/private/x.yaml", "/elsewhere/repo", "/srv/a/pom.xml", "~/../x/s.xml", "/srv/b", "/srv/c", "/srv/d"]
+    )
+
+
+def test_a_path_field_outside_counts_even_when_no_file_is_there(tmp_path):
+    work = tmp_path / "ws"
+    work.mkdir()
+    events = [tool("Read", 1, file_path=f"{tmp_path}/gone.xml"), tool("Write", 2, file_path="/srv/new.xml")]
+    assert eval_run.outside_paths(events, work) == sorted([f"{tmp_path}/gone.xml", "/srv/new.xml"])
+    assert eval_run.outside_paths(events, work, existing=False) == []
+
+
+def test_a_wildcard_is_judged_by_the_folder_before_it(tmp_path):
+    work = tmp_path / "ws"
+    work.mkdir()
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "secret.txt").write_text("x", encoding="utf-8")
+    events = [
+        tool("Glob", 1, pattern="../outside/*.txt"),
+        tool("Bash", 2, command="cat ../outside/*.txt"),
+        tool("Bash", 3, command="ls src/*/mule"),
+        tool("Bash", 4, command='grep -rn "/nothing/*" src'),
+        tool("Bash", 5, command="mvn -f ../outside/*/pom.xml validate"),
+        tool("Glob", 6, pattern="*/../../outside/secret.txt"),
+    ]
+    assert eval_run.outside_paths(events, work) == sorted(
+        ["../outside/*.txt", "../outside/*/pom.xml", "*/../../outside/secret.txt"]
+    )
+    assert eval_run.outside_paths(events, work, existing=False) == ["/nothing/*"]
+
+
+def test_a_search_pattern_and_the_cli_task_output_do_not_make_a_run_invalid(tmp_path):
+    work = tmp_path / "ws"
+    work.mkdir()
+    task_output = eval_run.cli_temp_folder(work) / "session" / "tasks" / "b1.output"
+    events = [tool("Bash", 1, command='grep -rn "/api/" src'), tool("Read", 2, file_path=str(task_output))]
+    assert eval_run.outside_paths(events, work) == []  # a path field: it would count if the folder were outside
+    assert eval_run.outside_paths(events, work, existing=False) == ["/api/"]
+    other = tool("Read", 3, file_path=str(eval_run.cli_temp_folder(tmp_path / "other") / "tasks" / "b2.output"))
+    assert eval_run.outside_paths([other], work) != []
+    slug = str(work.resolve()).replace("/", "-").replace("_", "-").replace(".", "-")
+    assert eval_run.cli_temp_folder(work).name == slug
+
+
+def test_the_cli_files_of_this_run_in_the_configuration_folder_do_not_make_a_run_invalid(tmp_path):
+    work = tmp_path / "ws"
+    work.mkdir()
+    config = tmp_path / "claude-config"
+    own = eval_run.cli_project_folder(config, work)
+    events = [
+        tool("Read", 1, file_path=str(own / "session" / "tool-results" / "b1.txt")),
+        tool("Read", 2, file_path=str(own / "memory" / "MEMORY.md")),
+    ]
+    assert eval_run.outside_paths(events, work, config_dir=config) == []
+    assert eval_run.outside_paths(events, work) != []
+    other = eval_run.cli_project_folder(config, tmp_path / "other")
+    elsewhere = [
+        tool("Read", 3, file_path=str(other / "memory" / "MEMORY.md")),
+        tool("Read", 4, file_path=str(config / ".credentials.json")),
+    ]
+    assert len(eval_run.outside_paths(elsewhere, work, config_dir=config)) == 2
+
+
+@pytest.fixture
+def plugin(tmp_path):
+    root = tmp_path / "plugin"
+    (root / "skills" / "mule-flows" / "scripts").mkdir(parents=True)
+    (root / "skills" / "mule-flows" / "SKILL.md").write_text("---\nname: mule-flows\n---\n", encoding="utf-8")
+    (root / "skills" / "mule-dataweave" / "scripts").mkdir(parents=True)
+    (root / "skills" / "mule-dataweave" / "SKILL.md").write_text("---\nname: mule-dataweave\n---\n", encoding="utf-8")
+    for name in ("dw_run.py", "munit_run.py", "mini_yaml.py"):
+        (root / "skills" / "mule-dataweave" / "scripts" / name).write_text("", encoding="utf-8")
+    (root / ".claude-plugin").mkdir()
+    (root / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
+    return root
+
+
+def test_the_skill_condition_loads_the_plugin_and_allows_only_its_parts(tmp_path, plugin):
+    work = tmp_path / "ws"
+    command = eval_run.agent_command("do it", "m", work, plugin)
+    assert command[command.index("--plugin-dir") + 1] == str(plugin)
+    allowed = command[command.index("--allowedTools") + 1 : command.index("--disallowedTools")]
+    root = plugin.resolve()
+    assert "Skill(mule-agent-skills:mule-flows)" in allowed
+    assert "Skill" not in allowed  # the synced claude.ai skills stay out of reach
+    assert f"Read(/{root}/**)" in allowed
+    assert f"Edit(/{root}/**)" not in allowed
+    assert f"Bash(python3 {root}/skills/mule-flows/scripts/munit_run.py *)" in allowed
+    assert not any(rule.startswith("Bash(python3 *") for rule in allowed)
+    assert f"Bash(python3 {root}/skills/mule-dataweave/scripts/dw_run.py *)" in allowed
+    assert f"Bash(python3 {root}/skills/mule-flows/scripts/dw_run.py *)" not in allowed
+    assert not any("mini_yaml.py" in rule for rule in allowed)
+    assert sum("mule-dataweave/scripts/munit_run.py" in rule for rule in allowed) == 1
+
+
+def test_the_baseline_condition_has_no_plugin_and_no_skill(tmp_path):
+    command = eval_run.agent_command("do it", "m", tmp_path)
+    assert "--plugin-dir" not in command
+    assert not any(part.startswith(("Skill", "Bash(python3")) for part in command)
+
+
+def test_the_plugin_folder_counts_as_inside_for_the_audit(tmp_path, plugin):
+    work = tmp_path / "ws"
+    work.mkdir()
+    script = plugin / "skills" / "mule-flows" / "scripts" / "mule_lint.py"
+    events = [
+        tool("Read", 1, file_path=str(plugin / "skills" / "mule-flows" / "SKILL.md")),
+        tool("Bash", 2, command=f"python3 {script} --project ."),
+    ]
+    assert eval_run.outside_paths(events, work, plugin) == []
+    assert eval_run.outside_paths(events, work) != []
+
+
+def test_skill_calls_that_ran_are_recorded(tmp_path):
+    events = [
+        tool("Skill", 1, skill="mule-agent-skills:mule-flows"),
+        tool("Skill", 2, skill="other:thing"),
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "Permission to use X"}]},
+        },
+    ]
+    assert eval_run.skill_calls(events) == ["mule-agent-skills:mule-flows"]
+    assert eval_run.summarize(events)["skill_calls"] == ["mule-agent-skills:mule-flows"]
+
+
+def test_the_plugin_hash_changes_with_its_content(plugin):
+    first = eval_run.plugin_hash(plugin)
+    cache = plugin / "skills" / "mule-flows" / "scripts" / "__pycache__"
+    cache.mkdir()
+    (cache / "mule_lint.cpython-39.pyc").write_bytes(b"cache")
+    assert first == eval_run.plugin_hash(plugin)
+    (plugin / "skills" / "mule-flows" / "SKILL.md").write_text("changed", encoding="utf-8")
+    assert eval_run.plugin_hash(plugin) != first
+
+
+FAKE_AGENT = """
+import json, sys, time
+for number in range(int(sys.argv[1])):
+    usage = {"input_tokens": 10, "cache_read_input_tokens": 80, "output_tokens": 10}
+    event = {"type": "assistant", "message": {"id": f"m{number}", "usage": usage}}
+    print(json.dumps(event), flush=True)
+    print(json.dumps(event), flush=True)  # one message can appear in several events
+    time.sleep(0.2)
+"""
+
+
+def test_the_token_meter_counts_each_message_once(tmp_path):
+    log = tmp_path / "events.jsonl"
+    event = {"type": "assistant", "message": {"id": "m1", "usage": {"input_tokens": 5, "output_tokens": 7}}}
+    log.write_text(json.dumps(event) + "\n" + json.dumps(event) + "\n" + '{"type": "assist', encoding="utf-8")
+    meter = eval_run.TokenMeter(log)
+    assert meter.read() == 12
+    assert meter.next_turn_exceeds(35)
+    assert not meter.next_turn_exceeds(36)
+
+
+def test_a_run_stops_before_it_would_cross_the_token_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(eval_run, "POLL_SECONDS", 0.05)
+    command = [sys.executable, "-c", FAKE_AGENT, "50"]
+    outcome = eval_run.run_agent(command, tmp_path, {}, 60, tmp_path / "events.jsonl", max_tokens=350)
+    assert outcome["stopped_by"] == "tokens"
+    assert not outcome["timed_out"]
+    assert outcome["streamed_tokens"] <= 350
+
+
+def test_a_run_within_its_limits_is_not_stopped(tmp_path, monkeypatch):
+    monkeypatch.setattr(eval_run, "POLL_SECONDS", 0.05)
+    command = [sys.executable, "-c", FAKE_AGENT, "2"]
+    outcome = eval_run.run_agent(command, tmp_path, {}, 60, tmp_path / "events.jsonl", max_tokens=10_000)
+    assert outcome["stopped_by"] is None
+    assert outcome["streamed_tokens"] == 200
+    assert outcome["over_limit"] is False
+
+
+def test_a_run_that_ends_between_reads_is_marked_over_the_limit(tmp_path):
+    # The production poll interval: a fast agent finishes before the meter reads its stream.
+    command = [sys.executable, "-c", FAKE_AGENT.replace("time.sleep(0.2)", "pass"), "5"]
+    outcome = eval_run.run_agent(command, tmp_path, {}, 60, tmp_path / "events.jsonl", max_tokens=350)
+    assert outcome["streamed_tokens"] == 500
+    assert outcome["over_limit"] is True
+
+
+def test_messages_without_an_id_are_each_counted(tmp_path):
+    log = tmp_path / "events.jsonl"
+    event = {"type": "assistant", "message": {"usage": {"output_tokens": 5}}}
+    log.write_text(json.dumps(event) + "\n" + json.dumps(event) + "\n", encoding="utf-8")
+    assert eval_run.TokenMeter(log).read() == 10
+
+
+def test_the_sandbox_denies_home_and_existing_temp_entries_but_opens_the_run(tmp_path, plugin, monkeypatch):
+    monkeypatch.setattr(eval_run, "_temp_entries", lambda: [Path("/private/tmp/other-tool")])
+    work, java_tmp, cli_tmp = tmp_path / "ws", tmp_path / "tmp", tmp_path / "cli"
+    sandbox = eval_run.sandbox_settings(work, java_tmp, cli_tmp, plugin)["sandbox"]
+    files = sandbox["filesystem"]
+    assert str(Path.home().resolve()) in files["denyRead"]
+    assert "/private/tmp/other-tool" in files["denyRead"]
+    assert "/tmp" not in files["denyRead"]  # noqa: S108  # a full deny would make every command exit 1
+    assert str(plugin.resolve()) in files["allowRead"]
+    assert str((Path.home() / ".m2" / "repository").resolve()) in files["allowRead"]
+    assert not any(path.endswith("/.m2") for path in files["allowRead"] + files["allowWrite"])
+    assert str(plugin.resolve()) not in files["allowWrite"]
+    assert sandbox["network"] == {"allowedDomains": [], "strictAllowlist": True, "allowLocalBinding": True}
+    assert sandbox["allowUnsandboxedCommands"] is False
+    assert sandbox["autoAllowBashIfSandboxed"] is False
+
+
+def test_temp_entries_leave_out_the_cli_folder_and_refuse_pattern_names(tmp_path, monkeypatch):
+    monkeypatch.setattr("os.getuid", lambda: 7)
+    (tmp_path / "claude-7").mkdir()
+    (tmp_path / "claude-7" / "old-session").mkdir()
+    (tmp_path / "notes.md").write_text("x", encoding="utf-8")
+    assert eval_run._temp_entries(tmp_path) == sorted([tmp_path / "claude-7" / "old-session", tmp_path / "notes.md"])
+    (tmp_path / "odd[1].txt").write_text("x", encoding="utf-8")
+    with pytest.raises(eval_run.SandboxError, match="patterns"):
+        eval_run._temp_entries(tmp_path)
+
+
+def test_the_default_grade_keeps_its_result_shape(task, tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(mule_validate, "validate", lambda work, maven, offline: {"status": "clean", "complete": True})
+    counts = {"tests": 2, "errors": 0, "failures": 0, "skipped": 0}
+    monkeypatch.setattr(
+        munit_run, "run_tests", lambda work, maven, **options: {"status": "passed", "tests": counts, "findings": []}
+    )
+    result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
+    assert set(result) == {"task", "success", "protected_changes", "lint", "validate", "tests"}
+    assert result["success"] is True
+
+
+def _with(task: Path, keys: dict[str, Any]) -> Path:
+    manifest = json.loads((task / "task.json").read_text(encoding="utf-8"))
+    manifest.update(keys)
+    if "graded_files" in keys:
+        manifest["protected_paths"] = [p for p in manifest["protected_paths"] if p not in keys["graded_files"]]
+    (task / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return task
+
+
+def test_graded_files_come_from_the_candidate(task, tmp_path):
+    (task / "starter" / "mule-artifact.json").write_text("{}", encoding="utf-8")
+    manifest = json.loads((_with(task, {"graded_files": ["pom.xml", "mule-artifact.json"]}) / "task.json").read_text())
+    files = eval_grade.graded_files(manifest)
+    full = workspace(tmp_path, {"pom.xml": "<project>candidate</project>"})
+    target = tmp_path / "full"
+    eval_grade.build_grading_copy(task, full, target, overlay=False, project_files=files)
+    assert (target / "pom.xml").read_text(encoding="utf-8") == "<project>candidate</project>"
+    assert not (target / "mule-artifact.json").exists()  # deleted by the candidate
+    target = tmp_path / "overlay"
+    eval_grade.build_grading_copy(task, full, target, overlay=True, project_files=files)
+    assert (target / "mule-artifact.json").read_text(encoding="utf-8") == "{}"
+
+
+@pytest.mark.parametrize("names", [["pom.xml"], ["src/main/mule/app.xml"]], ids=["protected", "not a root file"])
+def test_graded_files_never_name_a_protected_or_other_file(names):
+    manifest = {"protected_paths": ["pom.xml"], "graded_files": names}
+    with pytest.raises(ValueError, match="graded_files"):
+        eval_grade.graded_files(manifest)
+
+
+@pytest.mark.parametrize(
+    ("failing", "success"),
+    [pytest.param(None, True, id="every environment passes"), pytest.param("prod", False, id="one fails")],
+)
+def test_the_hidden_tests_run_once_per_environment(task, tmp_path, monkeypatch, failing, success):
+    _with(task, {"environments": [{"mule.env": "dev"}, {"mule.env": "prod", "mule.key": "k"}]})
+    seen: list[dict[str, str]] = []
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(mule_validate, "validate", lambda work, maven, offline: {"status": "clean", "complete": True})
+
+    def fake_tests(work, maven, *, offline, check_all_flows, test, properties):
+        seen.append(properties)
+        failures = 1 if properties["mule.env"] == failing else 0
+        counts = {"tests": 2, "errors": 0, "failures": failures, "skipped": 0}
+        return {"status": "failed" if failures else "passed", "tests": counts, "findings": []}
+
+    monkeypatch.setattr(munit_run, "run_tests", fake_tests)
+    result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
+    assert seen == [{"mule.env": "dev"}, {"mule.env": "prod", "mule.key": "k"}]
+    assert result["success"] is success
+    assert [run["passed"] for run in result["runs"]] == [True, failing is None]
+    assert result["runs"][1]["properties"] == ["mule.env", "mule.key"]  # names only, never values
+    assert result["runs"][1]["mule.env"] == "prod"
+    assert result["tests"]["status"] == ("passed" if success else "failed")
+
+
+def test_a_maven_failure_in_a_later_environment_fails_the_grade(task, tmp_path, monkeypatch):
+    _with(task, {"environments": [{"mule.env": "dev"}, {"mule.env": "prod"}]})
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(mule_validate, "validate", lambda work, maven, offline: {"status": "clean", "complete": True})
+
+    def fake_tests(work, maven, *, offline, check_all_flows, test, properties):
+        if properties["mule.env"] == "prod":
+            raise mule_validate.MavenEnvironmentError("port in use")
+        return {"status": "passed", "tests": {"tests": 2, "errors": 0, "failures": 0, "skipped": 0}, "findings": []}
+
+    monkeypatch.setattr(munit_run, "run_tests", fake_tests)
+    result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
+    assert result["success"] is False
+    assert result["tests"]["status"] == "environment"
+    assert "port in use" in result["tests"]["findings"][0]
+
+
+def test_a_validation_that_maven_could_not_run_fails_without_a_run(task, tmp_path, monkeypatch):
+    _with(task, {"environments": [{"mule.env": "dev"}, {"mule.env": "prod"}]})
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+
+    def broken(work, maven, offline):
+        raise mule_validate.MavenEnvironmentError("packaging mule-plugin")
+
+    def never(work, maven, **options):  # noqa: ANN003
+        raise AssertionError("no MUnit run after an aborted validation")
+
+    monkeypatch.setattr(mule_validate, "validate", broken)
+    monkeypatch.setattr(munit_run, "run_tests", never)
+    result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
+    assert result["success"] is False
+    assert result["runs"] == []
+    assert result["tests"]["findings"] == ["packaging mule-plugin"]
+
+
+def test_a_validation_reported_as_environment_fails_the_grade(task, tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(
+        mule_validate, "validate", lambda work, maven, offline: {"status": "environment", "complete": False}
+    )
+    counts = {"tests": 2, "errors": 0, "failures": 0, "skipped": 0}
+    monkeypatch.setattr(
+        munit_run, "run_tests", lambda work, maven, **options: {"status": "passed", "tests": counts, "findings": []}
+    )
+    result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
+    assert result["success"] is False
+
+
+MUNIT_SUITE = '<mule xmlns:munit="http://www.mulesoft.org/schema/mule/munit"><munit:config name="s"/>{}</mule>'
+
+
+@pytest.fixture
+def tests_task(tmp_path):
+    root = tmp_path / "tests-task"
+    for name, text in {
+        "starter/pom.xml": "<project/>",
+        "starter/src/main/mule/app.xml": "<mule>correct</mule>",
+        "starter/src/test/munit/old-suite.xml": MUNIT_SUITE.format(""),
+        "starter/src/test/resources/testdata/old.json": "{}",
+        "mutants/wrong-total/src/main/mule/app.xml": "<mule>wrong total</mule>",
+        "mutants/no-error/src/main/mule/app.xml": "<mule>no error</mule>",
+    }.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    manifest = {
+        "id": "write-tests",
+        "grading": "tests",
+        "prompt": "prompt.md",
+        "protected_paths": ["pom.xml", "src/main/"],
+        "min_tests": 2,
+        "mutants": ["wrong-total", "no-error"],
+        "weak_solution": "weak",
+        "solutions": {"reference": "pass", "weak": "fail"},
+    }
+    (root / "task.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+def test_the_tests_copy_takes_only_test_files_from_the_candidate(tests_task, tmp_path):
+    candidate = workspace(
+        tmp_path,
+        {
+            "src/main/mule/app.xml": "<mule>changed by the agent</mule>",
+            "src/test/munit/new-suite.xml": MUNIT_SUITE.format(""),
+            "src/test/resources/testdata/order.json": "{}",
+        },
+    )
+    target = tmp_path / "copy"
+    eval_grade.build_tests_copy(tests_task, candidate, target, overlay=False, mutant=None)
+    assert (target / "src/main/mule/app.xml").read_text(encoding="utf-8") == "<mule>correct</mule>"
+    assert (target / "src/test/munit/new-suite.xml").is_file()
+    assert not (target / "src/test/munit/old-suite.xml").exists()  # deleted by the candidate
+    assert not (target / "src/test/resources/testdata/old.json").exists()
+    mutant = tmp_path / "mutant"
+    eval_grade.build_tests_copy(tests_task, candidate, mutant, overlay=True, mutant="wrong-total")
+    assert (mutant / "src/main/mule/app.xml").read_text(encoding="utf-8") == "<mule>wrong total</mule>"
+    assert (mutant / "src/test/munit/old-suite.xml").is_file()  # an overlay keeps the starter's tests
+
+
+def test_disabled_suites_and_tests_are_found(tmp_path):
+    project = workspace(
+        tmp_path,
+        {
+            "src/test/munit/a-suite.xml": MUNIT_SUITE.format('<munit:test name="t1" ignore="true"/>'),
+            "src/test/munit/b-suite.xml": MUNIT_SUITE.replace('name="s"', 'name="s" ignore="TRUE"').format(""),
+            "src/test/munit/c-suite.xml": MUNIT_SUITE.format('<munit:test name="t2" ignore="false"/>'),
+            "src/test/munit/broken-suite.xml": "<mule",
+        },
+    )
+    assert eval_grade.disabled_tests(project) == ["src/test/munit/a-suite.xml: t1", "src/test/munit/b-suite.xml: s"]
+
+
+def fake_test_runs(monkeypatch, reference: dict[str, Any], mutants: dict[str, dict[str, Any]]) -> list[bool]:
+    """Replace the checks; each mutant copy is recognised by the text of its application file."""
+    eager: list[bool] = []
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(mule_validate, "validate", lambda work, maven, offline: {"status": "clean", "complete": True})
+
+    def run_tests(work, maven, *, offline, check_all_flows, test):
+        eager.append(check_all_flows)
+        assert test is None
+        text = (work / "src/main/mule/app.xml").read_text(encoding="utf-8")
+        for name, result in mutants.items():
+            if text == f"<mule>{name.replace('-', ' ')}</mule>":
+                return {"findings": [], "coverage": None, **result}
+        return {"findings": [], "coverage": None, **reference}
+
+    monkeypatch.setattr(munit_run, "run_tests", run_tests)
+    return eager
+
+
+PASSED = {"status": "passed", "tests": {"tests": 3, "errors": 0, "failures": 0, "skipped": 0}}
+KILLED = {"status": "failed", "tests": {"tests": 3, "errors": 0, "failures": 1, "skipped": 0}}
+# Every test passed, only the coverage limit failed the build: not a kill.
+COVERAGE_ONLY = {"status": "failed", "tests": {"tests": 3, "errors": 0, "failures": 0, "skipped": 0}}
+ENVIRONMENT = {"status": "environment", "tests": None}
+
+
+def suite_candidate(tmp_path: Path) -> Path:
+    return workspace(tmp_path, {"src/test/munit/new-suite.xml": MUNIT_SUITE.format("")})
+
+
+def test_tests_succeed_when_they_pass_and_kill_every_mutant(tests_task, tmp_path, monkeypatch):
+    eager = fake_test_runs(monkeypatch, PASSED, {"wrong-total": KILLED, "no-error": KILLED})
+    result = eval_grade.grade(tests_task, suite_candidate(tmp_path), ["mvn"], overlay=True)
+    assert result["success"] is True
+    assert result["graded"] is True
+    assert result["mutants"] == {"wrong-total": "killed", "no-error": "killed"}
+    assert eager == [True, False, False]  # every flow starts on the correct application
+
+
+@pytest.mark.parametrize(
+    ("mutant", "state", "graded"),
+    [
+        pytest.param(PASSED, "survived", True, id="a mutant survives"),
+        pytest.param(COVERAGE_ONLY, "survived", True, id="a coverage limit is not a kill"),
+        pytest.param(ENVIRONMENT, "environment", False, id="a machine problem is not graded"),
+        pytest.param({"status": "failed", "tests": None}, "environment", False, id="a failed run without results"),
+        pytest.param(
+            {"status": "failed", "tests": {"tests": 0, "errors": 0, "failures": 0, "skipped": 0}},
+            "environment",
+            False,
+            id="a run where no test ran",
+        ),
+    ],
+)
+def test_a_mutant_that_no_test_fails_on_is_not_killed(tests_task, tmp_path, monkeypatch, mutant, state, graded):
+    fake_test_runs(monkeypatch, PASSED, {"wrong-total": KILLED, "no-error": mutant})
+    result = eval_grade.grade(tests_task, suite_candidate(tmp_path), ["mvn"], overlay=True)
+    assert result["success"] is False
+    assert result["mutants"]["no-error"] == state
+    assert result["graded"] is graded
+    assert result["mutants_killed"] == 1
+
+
+@pytest.mark.parametrize(
+    ("reference", "manifest", "files"),
+    [
+        pytest.param(KILLED, {}, {}, id="a test fails on the correct application"),
+        pytest.param(
+            {"status": "passed", "tests": {"tests": 3, "errors": 0, "failures": 0, "skipped": 1}}, {}, {}, id="skipped"
+        ),
+        pytest.param(
+            {"status": "passed", "tests": {"tests": 1, "errors": 0, "failures": 0, "skipped": 0}}, {}, {}, id="too few"
+        ),
+        pytest.param(
+            PASSED,
+            {},
+            {"src/test/munit/off-suite.xml": MUNIT_SUITE.format('<munit:test name="t" ignore="true"/>')},
+            id="disabled",
+        ),
+        pytest.param(
+            {**PASSED, "coverage": {"application_percent": 70.0, "below_limit": [], "selected_tests_only": False}},
+            {"min_coverage": 80},
+            {},
+            id="coverage below the task's minimum",
+        ),
+    ],
+)
+def test_mutants_run_only_after_the_tests_pass_on_the_application(
+    tests_task, tmp_path, monkeypatch, reference, manifest, files
+):
+    if manifest:
+        data = json.loads((tests_task / "task.json").read_text(encoding="utf-8"))
+        (tests_task / "task.json").write_text(json.dumps({**data, **manifest}), encoding="utf-8")
+    eager = fake_test_runs(monkeypatch, {**reference}, {"wrong-total": KILLED, "no-error": KILLED})
+    if "coverage" in reference:
+        monkeypatch.setattr(
+            munit_run,
+            "run_tests",
+            lambda work, maven, **options: {"findings": [], **reference},
+        )
+    candidate = workspace(tmp_path, {"src/test/munit/new-suite.xml": MUNIT_SUITE.format(""), **files})
+    result = eval_grade.grade(tests_task, candidate, ["mvn"], overlay=True)
+    assert result["success"] is False
+    assert result["reference_passed"] is False
+    assert set(result["mutants"].values()) == {"not run"}
+    assert len(eager) <= 1
+
+
+def test_coverage_that_meets_the_minimum_passes(tests_task, tmp_path, monkeypatch):
+    data = json.loads((tests_task / "task.json").read_text(encoding="utf-8"))
+    (tests_task / "task.json").write_text(json.dumps({**data, "min_coverage": 80}), encoding="utf-8")
+    covered = {"application_percent": 85.0, "below_limit": [], "selected_tests_only": False}
+    fake_test_runs(monkeypatch, PASSED, {"wrong-total": KILLED, "no-error": KILLED})
+    real = munit_run.run_tests
+
+    def with_coverage(work, maven, *, offline, check_all_flows, test):
+        return {**real(work, maven, offline=offline, check_all_flows=check_all_flows, test=test), "coverage": covered}
+
+    monkeypatch.setattr(munit_run, "run_tests", with_coverage)
+    assert eval_grade.grade(tests_task, suite_candidate(tmp_path), ["mvn"], overlay=True)["success"] is True
+
+
+def test_a_changed_application_file_fails_the_tests_grade(tests_task, tmp_path, monkeypatch):
+    fake_test_runs(monkeypatch, PASSED, {"wrong-total": KILLED, "no-error": KILLED})
+    candidate = workspace(
+        tmp_path,
+        {
+            "pom.xml": "<project/>",
+            "src/main/mule/app.xml": "<mule>changed by the agent</mule>",
+            "src/test/munit/new-suite.xml": MUNIT_SUITE.format(""),
+        },
+    )
+    result = eval_grade.grade(tests_task, candidate, ["mvn"], overlay=False)
+    assert result["protected_changes"] == ["src/main/mule/app.xml"]
+    assert result["success"] is False
+
+
+def test_the_self_test_checks_the_weak_suite_and_each_mutant(tests_task, tmp_path, monkeypatch):
+    for name in ("reference", "weak"):
+        path = tests_task / "solutions" / name / "src/test/munit" / f"{name}-suite.xml"
+        path.parent.mkdir(parents=True)
+        path.write_text(MUNIT_SUITE.format(""), encoding="utf-8")
+    fake_test_runs(monkeypatch, PASSED, {"wrong-total": KILLED, "no-error": KILLED})
+    starter_tests = {"status": "passed", "tests": {"tests": 1, "errors": 0, "failures": 0, "skipped": 0}}
+
+    def grade(task_dir: Path, candidate: Path, maven: list[str], *, overlay: bool) -> dict[str, Any]:
+        if candidate.name == "starter":
+            return {"success": False, "reference_passed": False, "mutants_killed": 0, **starter_tests}
+        killed = 2 if candidate.name == "reference" else 0
+        return {"success": killed == 2, "reference_passed": True, "mutants_killed": killed}
+
+    monkeypatch.setattr(eval_grade, "grade", grade)
+    result = eval_grade.self_test(tests_task, ["mvn"])
+    assert result["ok"] is True
+    assert result["results"]["mutant wrong-total"] == {"validate": "clean", "ok": True}
+
+    def weak_kills(task_dir, candidate, maven, *, overlay):
+        return {**grade(task_dir, candidate, maven, overlay=overlay), "mutants_killed": 1}
+
+    monkeypatch.setattr(eval_grade, "grade", weak_kills)
+    assert eval_grade.self_test(tests_task, ["mvn"])["results"]["weak"]["ok"] is False
+
+
+def test_an_ungraded_solution_never_passes_the_self_test(tests_task, tmp_path, monkeypatch):
+    fake_test_runs(monkeypatch, PASSED, {"wrong-total": KILLED, "no-error": KILLED})
+
+    def grade(task_dir: Path, candidate: Path, maven: list[str], *, overlay: bool) -> dict[str, Any]:
+        graded = candidate.name != "weak"
+        return {
+            "success": candidate.name == "reference",
+            "graded": graded,
+            "reference_passed": True,
+            "mutants_killed": 0,
+        }
+
+    monkeypatch.setattr(eval_grade, "grade", grade)
+    results = eval_grade.self_test(tests_task, ["mvn"])["results"]
+    assert results["weak"]["ok"] is False
+    assert results["starter"]["ok"] is True
+
+
+def test_a_tests_task_rejects_the_project_keys(tests_task, tmp_path):
+    _with(tests_task, {"environments": [{"mule.env": "prod"}]})
+    with pytest.raises(ValueError, match="grading: tests"):
+        eval_grade.grade(tests_task, workspace(tmp_path, {}), ["mvn"], overlay=True)
+
+
+def test_maven_and_java_come_from_the_environment_before_the_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("EVAL_MAVEN_HOME", str(tmp_path / "maven"))
+    assert eval_run._install_home("EVAL_MAVEN_HOME", "mvn") == tmp_path / "maven"
+    monkeypatch.delenv("EVAL_MAVEN_HOME")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert eval_run._install_home("EVAL_MAVEN_HOME", "mvn") == Path("/nonexistent/mvn")
+    bin_dir = tmp_path / "jdk" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "java").write_text("#!/bin/sh\n", encoding="utf-8")
+    (bin_dir / "java").chmod(0o755)
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    monkeypatch.setattr(eval_run, "MACOS_JAVA_HOME", tmp_path / "no-java-home")
+    monkeypatch.setenv("PATH", str(bin_dir))
+    assert eval_run._install_home("JAVA_HOME", "java") == (tmp_path / "jdk").resolve()
+
+
+def test_a_maven_that_is_not_3_9_or_a_folder_without_a_jdk_is_refused(tmp_path):
+    maven = tmp_path / "maven"
+    (maven / "bin").mkdir(parents=True)
+    (maven / "bin" / "mvn").write_text("", encoding="utf-8")
+    (maven / "lib").mkdir()
+    (maven / "lib" / "maven-core-3.10.2.jar").write_text("", encoding="utf-8")
+    jdk = tmp_path / "jdk"
+    (jdk / "bin").mkdir(parents=True)
+    (jdk / "bin" / "java").write_text("", encoding="utf-8")
+    (jdk / "lib").mkdir()
+    problems = eval_run.tool_problems(maven, jdk)
+    assert len(problems) == 1
+    assert "Maven 3.10.2" in problems[0]
+    (maven / "lib" / "maven-core-3.10.2.jar").rename(maven / "lib" / "maven-core-3.9.16.jar")
+    assert eval_run.tool_problems(maven, jdk) == []
+    assert "no JDK" in eval_run.tool_problems(maven, tmp_path / "usr")[0]

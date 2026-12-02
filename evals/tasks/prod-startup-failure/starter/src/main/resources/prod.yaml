@@ -1,0 +1,12 @@
+http:
+  port: "8081"
+carrier:
+  sys:
+    host: "carrier-sys.example.com"
+    port: 443
+    protocol: "HTTPS"
+    basePath: "/api/v1"
+# 1.4.0: the carrier moved production to version 2 of its API.
+carrier:
+  sys:
+    basePath: "/api/v2"

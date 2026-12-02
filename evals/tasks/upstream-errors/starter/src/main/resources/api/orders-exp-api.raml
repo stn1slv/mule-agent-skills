@@ -1,0 +1,37 @@
+#%RAML 1.0
+title: Orders Experience API
+version: v1
+mediaType: application/json
+
+types:
+  Order:
+    type: object
+    properties:
+      id: string
+      status: string
+      itemCount: integer
+      total: number
+      currency: string
+  Problem:
+    type: object
+    properties:
+      type: string
+      title: string
+      status: integer
+      detail: string
+      correlationId: string
+
+/orders/{orderId}:
+  uriParameters:
+    orderId: string
+  get:
+    description: Returns one order.
+    responses:
+      200:
+        body:
+          application/json:
+            type: Order
+      404:
+        body:
+          application/json:
+            type: Problem

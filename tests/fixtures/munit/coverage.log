@@ -1,0 +1,22 @@
+[INFO] Scanning for projects...
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ demo-app ---
+[INFO] --- surefire:3.1.2:test (default-test) @ demo-app ---
+[INFO] --- munit:3.4.0:test (test) @ demo-app ---
+[INFO] Running MULE_EE with version 4.9.9
+[INFO] MUnit Coverage Summary
+[INFO]  * Application Coverage: 66.67%
+[ERROR] ------------------------------ FAILURE ---------------------------------------
+[ERROR]  * Application coverage is below defined limit. Required: 80.0% - Current: 66.67%
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> orders-suite.xml test result: Tests: 2, Errors: 0, Failures: 0, Skipped: 1
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	2
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	1
+[INFO] ====================================================================================
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project demo-app: Build Failed: Coverage limits were not reached -> [Help 1]

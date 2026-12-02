@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <global-property doc:name="Default environment" name="mule.env" value="dev"/>
+  <configuration-properties doc:name="Environment properties" file="${mule.env}.yaml"/>
+
+  <http:request-config name="invoices-sys-api-config" basePath="/api/v1">
+    <http:request-connection host="${invoices.sys.host}" port="${invoices.sys.port}" protocol="${invoices.sys.protocol}"/>
+  </http:request-config>
+
+  <http:request-config name="tax-sys-api-config" basePath="/api/v1">
+    <http:request-connection host="${tax.sys.host}" port="${tax.sys.port}" protocol="${tax.sys.protocol}"/>
+  </http:request-config>
+
+  <http:request-config name="mail-sys-api-config" basePath="/api/v1">
+    <http:request-connection host="${mail.sys.host}" port="${mail.sys.port}" protocol="${mail.sys.protocol}"/>
+  </http:request-config>
+</mule>

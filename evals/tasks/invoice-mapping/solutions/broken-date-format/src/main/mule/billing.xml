@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <flow name="build-invoice-flow">
+    <ee:transform doc:name="Order to invoice">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+import capitalize from dw::core::Strings
+output application/json
+fun money(n: Number): String = n as String {format: "0.00"}
+var lines = payload.lines default []
+var net = sum(lines map ($.qty * $.unitPrice))
+---
+{
+  invoiceNumber: "INV-" ++ payload.orderId,
+  invoiceDate: payload.orderDate as Date {format: "dd/MM/yyyy"},
+  customerName: capitalize(payload.customer.firstName) ++ " " ++ capitalize(payload.customer.lastName),
+  contactEmail: if (isEmpty(payload.customer.email)) "unknown@example.com" else payload.customer.email,
+  lines: lines map {sku: $.sku, quantity: $.qty, amount: money($.qty * $.unitPrice)},
+  net: money(net),
+  vat: money(net * 0.21),
+  categories: (lines groupBy $.category) mapObject ((group, category) -> {(category): sizeOf(group)}),
+  (discountCode: payload.discountCode) if (payload.discountCode != null)
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+</mule>

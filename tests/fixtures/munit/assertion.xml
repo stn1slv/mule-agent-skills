@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="MULE_EE.4.9.9.orders-suite" time="0.06" failures="1" errors="0" skipped="0" tests="2">
+  <properties>
+    <property name="secret.token" value="do-not-print"/>
+  </properties>
+  <testcase time="0.01" name="orders-passes" classname="MULE_EE.4.9.9.orders-suite"/>
+  <testcase time="0.05" name="orders-maps-items" classname="MULE_EE.4.9.9.orders-suite">
+    <failure><![CDATA[java.lang.AssertionError:  at file: [orders-suite.xml], line: [14]&#10;Expected: "Bob"&#10;     but: "Ann"&#10;&#9;at org.hamcrest.MatcherAssert.assertThat(MatcherAssert.java:20)&#10;]]></failure>
+  </testcase>
+</testsuite>

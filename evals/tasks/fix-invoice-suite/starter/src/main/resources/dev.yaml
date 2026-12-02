@@ -1,0 +1,15 @@
+invoices:
+  sys:
+    host: "invoices-sys.dev.example.com"
+    port: "443"
+    protocol: "HTTPS"
+tax:
+  sys:
+    host: "tax-sys.dev.example.com"
+    port: "443"
+    protocol: "HTTPS"
+mail:
+  sys:
+    host: "mail-sys.dev.example.com"
+    port: "443"
+    protocol: "HTTPS"

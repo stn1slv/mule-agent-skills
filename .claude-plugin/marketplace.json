@@ -1,0 +1,15 @@
+{
+  "name": "mule-agent-skills",
+  "owner": {
+    "name": "stn1slv",
+    "url": "https://github.com/stn1slv"
+  },
+  "description": "Agent Skills for MuleSoft development on Mule 4",
+  "plugins": [
+    {
+      "name": "mule-agent-skills",
+      "source": "./plugins/mule-agent-skills",
+      "description": "Agent Skills for MuleSoft development on Mule 4"
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <!-- Hidden grading suite. It calls the API over HTTP and mocks the system API by its configuration name. -->
+  <munit:config name="hidden-fix-order-bugs-suite.xml"/>
+
+  <http:request-config name="hidden-client">
+    <http:request-connection host="localhost" port="${http.port}"/>
+  </http:request-config>
+
+  <munit:test name="hidden-found-order-is-mapped">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "SHIPPED", currency: "EUR", lines: [{sku: "S1", qty: 2, price: 10.5}, {sku: "S2", qty: 1, price: 10.5}]}]'/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/A1">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[payload.id]" is="#[MunitTools::equalTo('A1')]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('shipped')]"/>
+      <munit-tools:assert-that expression="#[payload.itemCount]" is="#[MunitTools::equalTo(3)]"/>
+      <munit-tools:assert-that expression="#[payload.total]" is="#[MunitTools::equalTo(31.5)]"/>
+      <munit-tools:assert-that expression="#[payload.currency]" is="#[MunitTools::equalTo('EUR')]"/>
+      <munit-tools:verify-call processor="http:request" times="1">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-order-without-lines-has-zero-totals">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "B2", state: "NEW", currency: "USD", lines: []}]'/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/B2">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('new')]"/>
+      <munit-tools:assert-that expression="#[payload.itemCount]" is="#[MunitTools::equalTo(0)]"/>
+      <munit-tools:assert-that expression="#[payload.total]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-unknown-order-returns-problem">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes>
+          <munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/>
+        </munit-tools:with-attributes>
+        <munit-tools:then-return>
+          <munit-tools:error typeId="HTTP:NOT_FOUND"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/C3">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(404)]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo(404)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Order not found')]"/>
+      <munit-tools:assert-that expression="#[payload.correlationId]" is="#[MunitTools::notNullValue()]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-unknown-resource-still-returns-problem">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/unknown">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(404)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Resource not found')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

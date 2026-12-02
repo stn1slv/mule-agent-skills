@@ -1,0 +1,187 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import conventions
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "shared" / "scripts" / "conventions.py"
+
+
+def write_team_file(project: Path, text: str) -> None:
+    (project / conventions.TEAM_FILE).write_text(text, encoding="utf-8")
+
+
+def rule_ids(result: dict[str, Any]) -> set[str]:
+    return {rule["id"] for section in result.values() if isinstance(section, dict) for rule in section.get("rules", [])}
+
+
+def test_default_profile_is_valid_and_typed():
+    default = conventions.load_file(conventions.DEFAULT_FILE, team=False)
+    assert default["runtime"] == {"mule": "4.9", "java": 17}
+    assert default["testing"]["coverage-application"] == 80
+    assert default["testing"]["coverage-fail-build"] is True
+    assert default["messaging"]["vm-queues"] is False
+    assert default["naming"]["layer-tokens"]["process"] == "prc"
+
+
+def test_project_without_team_file_gets_the_default(tmp_path):
+    result = conventions.effective(tmp_path)
+    assert result["team_file"] is None
+    assert result["team_keys"] == []
+    assert result["conventions"]["errors"]["custom-namespace"] == "APP"
+
+
+def test_team_file_overrides_settings_and_reports_them(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: ORDERS\ntesting:\n  coverage-application: 90\n")
+    result = conventions.effective(tmp_path)
+    effective = result["conventions"]
+    assert effective["errors"]["custom-namespace"] == "ORDERS"
+    assert effective["errors"]["global-handler-file"] == "error-handling.xml"
+    assert effective["testing"]["coverage-application"] == 90
+    assert result["team_keys"] == ["errors.custom-namespace", "testing.coverage-application"]
+
+
+def test_team_rules_add_replace_and_disable(tmp_path):
+    write_team_file(
+        tmp_path,
+        "version: 1\n"
+        "errors:\n"
+        "  rules:\n"
+        "    - id: ERR-01\n      severity: must\n      text: Replaced text.\n"
+        "    - id: TEAM-01\n      severity: should\n      text: A team rule.\n"
+        "messaging:\n"
+        "  rules:\n"
+        "    - id: MSG-02\n      severity: off\n      text: Not used here.\n",
+    )
+    result = conventions.effective(tmp_path)
+    errors = {rule["id"]: rule for rule in result["conventions"]["errors"]["rules"]}
+    assert errors["ERR-01"] == {"id": "ERR-01", "severity": "must", "text": "Replaced text."}
+    assert "TEAM-01" in errors
+    assert "MSG-02" not in rule_ids(result["conventions"])
+    assert result["disabled_rules"] == ["MSG-02"]
+    assert result["team_keys"] == ["ERR-01", "TEAM-01", "MSG-02"]
+
+
+def test_extends_none_ignores_the_default(tmp_path):
+    write_team_file(tmp_path, "version: 1\nextends: none\nruntime:\n  java: 17\n")
+    effective = conventions.effective(tmp_path)["conventions"]
+    assert effective == {"version": 1, "runtime": {"java": 17}}
+
+
+def test_map_settings_merge_key_by_key(tmp_path):
+    write_team_file(tmp_path, "version: 1\nnaming:\n  layer-tokens:\n    process: proc\n")
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["naming"]["layer-tokens"] == {"experience": "exp", "process": "proc", "system": "sys"}
+    assert result["team_keys"] == ["naming.layer-tokens.process"]
+
+
+def test_merge_does_not_change_the_default():
+    default = conventions.load_file(conventions.DEFAULT_FILE, team=False)
+    team = conventions.parse(
+        {"version": "1", "naming": {"layer-tokens": {"process": "proc"}}, "testing": {"suite-dir": "x"}},
+        "team",
+        team=True,
+    )
+    conventions.merge(default, team)
+    assert default["naming"]["layer-tokens"]["process"] == "prc"
+    assert default["testing"]["suite-dir"] == "src/test/munit"
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("version: 1\nlogs:\n  level: info\n", "unknown section"),
+        ("version: 1\nerrors:\n  namespace: APP\n", "unknown setting"),
+        ("errors:\n  custom-namespace: APP\n", "'version: 1' is required"),
+        ("version: 1\ntesting:\n  coverage-application: high\n", "whole number"),
+        ("version: 1\nruntime:\n  java: " + "9" * 5000 + "\n", "at most 9 digits"),
+        ("version: 1\nmessaging:\n  vm-queues: yes\n", "true or false"),
+        ("version: 1\nlogging:\n  correlation-id-outbound: sometimes\n", "expected one of"),
+        ("version: 1\nextends: base\n", "expected one of default, none"),
+        ("version: 1\nerrors:\n  rules:\n    - id: bad\n      severity: must\n      text: x\n", "must look like"),
+        ("version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: never\n      text: x\n", "expected one of"),
+        ("version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: must\n", "expected a non-empty text"),
+        (
+            "version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: must\n      text: x\n      owner: me\n",
+            "unknown",
+        ),
+        (
+            "version: 1\nmessaging:\n  rules:\n    - id: ERR-01\n      severity: must\n      text: x\n",
+            "belongs to section",
+        ),
+        ("version: 1\nerrors: {custom-namespace: APP}\n", "flow mappings are not supported"),
+    ],
+)
+def test_invalid_team_file_is_rejected(tmp_path, text, message):
+    write_team_file(tmp_path, text)
+    with pytest.raises(conventions.ConventionsError, match=message):
+        conventions.effective(tmp_path)
+
+
+def test_duplicate_rule_ids_in_one_file_are_rejected(tmp_path):
+    rule = "    - id: TEAM-01\n      severity: must\n      text: x\n"
+    write_team_file(tmp_path, f"version: 1\nerrors:\n  rules:\n{rule}testing:\n  rules:\n{rule}")
+    with pytest.raises(conventions.ConventionsError, match="used more than once"):
+        conventions.effective(tmp_path)
+
+
+def run_cli(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+
+
+def test_cli_runs_from_another_directory(tmp_path):
+    write_team_file(tmp_path, "version: 1\nruntime:\n  java: 17\n")
+    completed = run_cli("--project", str(tmp_path), cwd=tmp_path.parent)
+    assert completed.returncode == 0, completed.stderr
+    output = json.loads(completed.stdout)
+    assert output["team_keys"] == ["runtime.java"]
+    assert output["conventions"]["runtime"]["mule"] == "4.9"
+
+
+def test_cli_reports_invalid_file_with_exit_code_3(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: APP\n  custom-namespace: B\n")
+    completed = run_cli(cwd=tmp_path)
+    assert completed.returncode == 3
+    assert "duplicate key 'custom-namespace'" in completed.stderr
+    assert completed.stdout == ""
+
+
+def test_cli_rejects_a_missing_project_directory(tmp_path):
+    completed = run_cli("--project", str(tmp_path / "absent"), cwd=tmp_path)
+    assert completed.returncode == 2
+    assert "is not a directory" in completed.stderr
+
+
+def test_rule_id_with_a_final_newline_is_rejected(tmp_path):
+    rule = '    - id: "ERR-01\\n"\n      severity: off\n      text: x\n'
+    write_team_file(tmp_path, f"version: 1\nerrors:\n  rules:\n{rule}")
+    with pytest.raises(conventions.ConventionsError, match="must look like"):
+        conventions.effective(tmp_path)
+
+
+def test_invalid_utf8_is_reported_with_exit_code_3(tmp_path):
+    (tmp_path / conventions.TEAM_FILE).write_bytes(b"version: 1\n#\xff\n")
+    completed = run_cli("--project", str(tmp_path), cwd=tmp_path)
+    assert completed.returncode == 3
+    assert "not valid UTF-8" in completed.stderr
+
+
+def test_extends_none_works_without_the_default_profile(tmp_path):
+    write_team_file(tmp_path, "version: 1\nextends: none\nruntime:\n  java: 17\n")
+    result = conventions.effective(tmp_path, default_file=tmp_path / "absent.yaml")
+    assert result["conventions"] == {"version": 1, "runtime": {"java": 17}}
+
+
+def test_default_rules_with_severity_off_are_disabled_without_a_team_file(tmp_path):
+    default_file = tmp_path / "default.yaml"
+    default_file.write_text(
+        "version: 1\nerrors:\n  rules:\n    - id: ERR-09\n      severity: off\n      text: x\n", encoding="utf-8"
+    )
+    project = tmp_path / "project"
+    project.mkdir()
+    result = conventions.effective(project, default_file=default_file)
+    assert result["conventions"]["errors"]["rules"] == []
+    assert result["disabled_rules"] == ["ERR-09"]

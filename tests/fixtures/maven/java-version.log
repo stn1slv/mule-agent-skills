@@ -1,0 +1,4 @@
+[INFO] --- mule:4.10.3:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.10.3:process-classes (default-process-classes) on project orders-app: Mule Runtime 4.9.0 requires Java 17 or later, but the current JVM is Java 11.0.33.1.
+[ERROR] -> [Help 1]

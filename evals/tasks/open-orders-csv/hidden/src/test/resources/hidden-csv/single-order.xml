@@ -1,0 +1,6 @@
+<ord:orders xmlns:ord="http://example.com/orders">
+  <ord:order id="C3" status="OPEN">
+    <ord:customer>Grace Hopper</ord:customer>
+    <ord:line sku="S9" qty="1" price="7.25"/>
+  </ord:order>
+</ord:orders>

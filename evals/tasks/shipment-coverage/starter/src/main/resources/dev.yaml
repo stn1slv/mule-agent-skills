@@ -1,0 +1,6 @@
+shipments:
+  sys:
+    host: "shipments-sys.dev.example.com"
+    port: "443"
+    basePath: "/api/v1"
+    protocol: "HTTPS"

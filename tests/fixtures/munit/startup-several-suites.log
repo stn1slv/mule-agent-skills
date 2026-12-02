@@ -1,0 +1,27 @@
+[INFO] --- munit:3.4.0:test (test) @ orders-exp-api ---
+22:22:40.464 [Embedded] ERROR org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication - Error creating bean with name 'a-suite-happy-path': Unsatisfied dependency expressed through field 'munitModule': No qualifying bean of type 'org.mule.munit.runner.processors.MunitModule' available: expected single matching bean but found 2: a-suite.xml,b-suite.xml; nested exception is No qualifying bean of type 'org.mule.munit.runner.processors.MunitModule' available: expected single matching bean but found 2: a-suite.xml,b-suite.xml
+22:22:40.528 [Embedded] ERROR org.mule.runtime.module.deployment.internal.DefaultArchiveDeployer - Failed to deploy artifact [orders-exp-api]
+org.mule.runtime.deployment.model.api.DeploymentException: Failed to deploy artifact [orders-exp-api]
+Caused by: org.mule.runtime.api.exception.MuleRuntimeException: org.mule.runtime.deployment.model.api.DeploymentInitException: NoUniqueBeanDefinitionException: No qualifying bean of type 'org.mule.munit.runner.processors.MunitModule' available: expected single matching bean but found 2: a-suite.xml,b-suite.xml
+Caused by: org.mule.runtime.deployment.model.api.DeploymentInitException: NoUniqueBeanDefinitionException: No qualifying bean of type 'org.mule.munit.runner.processors.MunitModule' available: expected single matching bean but found 2: a-suite.xml,b-suite.xml
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[ERROR] Run failed to start: org.mule.munit.remote.exception.DeploymentException: org.mule.runtime.deployment.model.api.Deploymen...
+[INFO]  >> a-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO]  >> b-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	2
+[INFO]  > Errors:  	2
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  9.998 s
+[INFO] Finished at: 2026-11-29T22:22:42+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project orders-exp-api: Build Failed: There was an error running MUnit tests -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.

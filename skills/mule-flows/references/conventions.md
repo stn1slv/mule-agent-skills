@@ -1,0 +1,34 @@
+# Conventions: what the settings mean for flows
+
+`conventions.py` prints the effective settings. This page says what each setting that affects flows means for the XML you write. Settings for tests are used when you add MUnit tests.
+
+## Order of precedence
+
+1. The team file `mule-conventions.yaml` (listed in `team_keys`).
+2. The patterns of the existing application.
+3. The defaults of this skill.
+
+The user's request wins over all three when it asks for something specific. A team can change a setting only to a value the schema accepts, and add its own rules (for example `TEAM-01`) under the `rules` of a section. A rule with `severity: off` is listed in `disabled_rules`; ignore it.
+
+## Settings
+
+| Setting | Default | What it means for your code |
+|---|---|---|
+| `naming.layer-tokens` | `exp`, `prc`, `sys` | The application name contains its layer: experience, process or system API. An experience API calls process or system APIs; a system API talks to the backend. |
+| `structure.properties-format` | `yaml` | New property files are YAML. |
+| `structure.properties-file` | `${mule.env}.yaml` | One property file per environment, chosen by the `mule.env` property. A new property goes into every environment file the project has. |
+| `structure.global-config-file` | `global-config.xml` | Global elements (connector configurations, the APIkit configuration, property files) live in this file, not in the flow files. |
+| `configuration.secrets-provider` | `secure-configuration-properties` | Secrets come from encrypted properties, never from plain text in code, configuration or the API specification (rule CFG-01). |
+| `api.router` | `apikit` | HTTP APIs with a specification route through an APIkit router; implement operations in the flows APIkit expects. |
+| `errors.global-handler-file` | `error-handling.xml` | The shared error handler lives in this file. |
+| `errors.custom-namespace` | `APP` | Your own error types are `APP:SOMETHING` (or the team's namespace). |
+| `errors.strategy` | `propagate-in-sub-flows` | Sub-flows do not handle errors. Errors go up to the entry flow, which builds the response (rule ERR-01). |
+| `errors.response-body` | `problem-details` | Error responses carry `type`, `title`, `status`, `detail` and `correlationId` (rule ERR-02). |
+| `logging.component` | `core-logger` | Log with the core `<logger>` element. |
+| `logging.correlation-id-outbound` | `always` | Outbound calls pass the correlation ID on. |
+| `resilience.http-timeout` | `from-properties` | Every HTTP request has an explicit response timeout, read from a property (rule RES-01). |
+| `messaging.vm-queues` | `false` | Do not add VM queues. |
+
+Messaging rules: every scheduler disallows concurrent execution (MSG-01); Kafka producers enable idempotence and wait for all replicas (MSG-02); Kafka consumers read only committed messages (MSG-03).
+
+The lint does not enforce these settings. Check them yourself before you finish.

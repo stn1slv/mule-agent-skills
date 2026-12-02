@@ -1,0 +1,10 @@
+{
+  "invoiceNumber": "INV-D4",
+  "invoiceDate": "2023-12-01",
+  "customerName": "Ada Byron",
+  "contactEmail": "unknown@example.com",
+  "lines": [],
+  "net": "0.00",
+  "vat": "0.00",
+  "categories": {}
+}

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <flow name="orders-exp-api-main">
+    <http:listener config-ref="orders-exp-api-httpListenerConfig" path="/api/*">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body>#[payload]</http:body>
+        <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+      </http:error-response>
+    </http:listener>
+    <apikit:router config-ref="orders-exp-api-config"/>
+  </flow>
+
+  <flow name="get:\orders\(orderId):orders-exp-api-config">
+    <http:request config-ref="orders-sys-api-config" method="GET" path="/orders/{orderId}">
+      <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
+      <http:headers>#[{'x-correlation-id': correlationId}]</http:headers>
+      <http:uri-params>#[{orderId: attributes.uriParams.orderId}]</http:uri-params>
+    </http:request>
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var lines = payload.lines default []
+---
+{
+  id: payload.orderId,
+  status: lower(payload.state),
+  itemCount: sum(lines.qty default []),
+  total: sum(lines map ($.qty * $.price)),
+  currency: payload.currency
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+
+  <!-- Broken on purpose: no flow calls this one, but the application cannot start while its property is missing. -->
+  <flow name="unused-audit-flow">
+    <set-payload value="${orders.audit.label}"/>
+  </flow>
+</mule>
