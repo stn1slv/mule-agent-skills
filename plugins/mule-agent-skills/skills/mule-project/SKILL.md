@@ -82,6 +82,17 @@ The validation proves that the project builds with its `pom.xml`. The MUnit run 
 
 A refused script, pipe or combined command does not mean that these commands are refused: run each one anyway, as a single call in the form shown. Do not finish without the results of `project_check.py` and the checks, unless a command itself was refused, and then say which one.
 
+## Official MuleSoft documentation
+
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+
+- Mule Runtime (properties, secure properties, the Mule Maven plugin): https://docs.mulesoft.com/mule-runtime/llms.txt
+- CloudHub 2.0: https://docs.mulesoft.com/cloudhub-2/llms.txt
+- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
+- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
+- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
+- Without web access, skip this step and say which facts you could not check.
+
 ## When you finish
 
 Report the files you changed per environment, the result of `project_check.py` (and of each `--start`), the environments you could not start and why, and the result of the checks.

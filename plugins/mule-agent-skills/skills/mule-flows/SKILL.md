@@ -88,6 +88,20 @@ If the project has no MUnit tests, say that the runtime check did not run. Add a
 
 A check counts as passed only with exit 0 and, for the lint and the validation, `"complete": true`.
 
+## Official MuleSoft documentation
+
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+
+- Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt
+- HTTP Connector: https://docs.mulesoft.com/http-connector/llms.txt
+- APIkit: https://docs.mulesoft.com/apikit/llms.txt
+- Web Service Consumer Connector: https://docs.mulesoft.com/web-service-consumer-connector/llms.txt
+- Apache Kafka Connector: https://docs.mulesoft.com/kafka-connector/llms.txt
+- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
+- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
+- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
+- Without web access, skip this step and say which facts you could not check.
+
 ## When you are done
 
 Say what you changed, which checks you ran and their final status, and anything you could not check.
