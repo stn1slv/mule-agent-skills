@@ -879,3 +879,12 @@ def test_a_clean_run_has_no_foreign_context():
 
 def test_a_run_without_a_start_event_cannot_be_checked():
     assert eval_run.foreign_context([{"type": "result"}], "mule-agent-skills") == ["no start event"]
+
+
+def test_a_second_result_event_adds_its_turns_and_usage():
+    first = {"type": "result", "num_turns": 203, "usage": {"input_tokens": 59, "output_tokens": 150}}
+    second = {"type": "result", "num_turns": 5, "usage": {"input_tokens": 10, "output_tokens": 20}, "modelUsage": {}}
+    summary = eval_run.summarize([first, second])
+    assert summary["num_turns"] == 208
+    assert summary["usage"]["input_tokens"] == 69
+    assert summary["usage"]["output_tokens"] == 170

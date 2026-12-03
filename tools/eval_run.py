@@ -411,14 +411,24 @@ def foreign_context(events: list[dict[str, Any]], plugin: str | None) -> list[st
 def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
     """What the start and result events say: tools, skills, plugins and MCP servers loaded; usage and turns."""
     start = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
-    result = next((e for e in reversed(events) if e.get("type") == "result"), {})
+    # A command that finished in the background wakes the agent again, and that turn ends with its own result
+    # event: its usage and turns cover only that turn, while modelUsage is the total so far.
+    results = [e for e in events if e.get("type") == "result"]
+    result = results[-1] if results else {}
+    usages = [e["usage"] for e in results if isinstance(e.get("usage"), dict)]
+    usage: dict[str, Any] | None = dict(usages[0]) if len(usages) == 1 else {} if usages else None
+    for part in usages if len(usages) > 1 else []:
+        for key, value in part.items():
+            if isinstance(value, int) and not isinstance(value, bool) and usage is not None:
+                usage[key] = usage.get(key, 0) + value
+    turns = [e["num_turns"] for e in results if isinstance(e.get("num_turns"), int)]
     return {
         "skill_calls": skill_calls(events),
         "cli_model": start.get("model"),
         "loaded": {key: start.get(key) for key in ("tools", "skills", "plugins", "mcp_servers", "slash_commands")},
-        "usage": result.get("usage"),
+        "usage": usage,
         "model_usage": result.get("modelUsage"),
-        "num_turns": result.get("num_turns"),
+        "num_turns": sum(turns) if turns else None,
         "result_subtype": result.get("subtype"),
         "is_error": result.get("is_error"),
     }
