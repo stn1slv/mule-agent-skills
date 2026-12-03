@@ -157,7 +157,7 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
     <http:response statusCode="#[vars.stubStatus]"/>
   </http:listener>
   <set-variable variableName="stubStatus"
-                value="#[if ((attributes.headers.'x-api-key' == 'test-key') and (attributes.uriParams.orderId == 'A1')) 200 else 401]"/>
+                value="#[output application/java --- if ((attributes.headers.'x-api-key' == 'test-key') and (attributes.uriParams.orderId == 'A1')) 200 else 401]"/>
   <set-payload value="#[output application/json --- {id: attributes.uriParams.orderId, total: 10}]"/>
 </flow>
 ```
@@ -165,6 +165,6 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
 - The stub answers an error unless the request is right, so a passing test proves the path, the headers and the body that the stub checks.
 - Point the application's request configuration at the stub in the test environment's property file: host `localhost`, the stub's port, and protocol `HTTP` (the stub listener has no TLS, so a request configuration that uses `HTTPS` must read its protocol from a property). Add the stub's port to the dynamic ports in `pom.xml` (`<dynamicPort>orders.sys.port</dynamicPort>`).
 - Enable the stub flow in the test with `munit:enable-flow-source`, next to the flows under test.
-- When the status check reads the request body as well as `attributes`, start the expression with `output application/java ---`. Without it, an expression that mixes the Java attributes and a JSON body fails with "Unable to infer a output media type", so the stub does not answer as planned.
+- The status expression starts with `output application/java ---`, as above. Without it, an expression that reads `attributes` and a JSON body fails with "Unable to infer a output media type", so the stub does not answer as planned.
 - Compute the stub's status in its own step, as above. Inside one `ee:transform`, a variable script reads the incoming payload, not the payload the transform builds.
 - As for any test you are not sure about, you can check that it fails for a wrong request: change one value the stub expects, run the test alone, see it fail, and change the value back.

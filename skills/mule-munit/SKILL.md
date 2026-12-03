@@ -60,6 +60,8 @@ Load only the reference you need:
 
 Put the elements of a test in schema order: `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Never add `ignore="true"` to a test.
 
+Start every inline expression in a test or a stub that reads `attributes` with `output application/java ---`, for example `#[output application/java --- if (attributes.statusCode == 200) 'ok' else 'failed']`. Without it, an expression that also reads a JSON `payload` fails with "Unable to infer a output media type" (measured on Mule 4.9.9).
+
 ## Step 5: Run, fix, run again
 
 1. **Run the suite you are working on** (from about ten seconds):

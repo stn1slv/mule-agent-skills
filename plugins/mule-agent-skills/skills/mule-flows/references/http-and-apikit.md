@@ -82,6 +82,8 @@ A backend that needs an OAuth 2.0 token (client credentials) gets it from the OA
 
 Scopes go in the `scopes` attribute of `oauth:client-credentials-grant-type`. The OAuth module schema (1.1.30) has no `oauth:scopes` child element.
 
+Measured on Mule 4.9.9 with OAuth module 1.1.24, in MUnit tests with lazy and with eager start: a token endpoint that answered 503, one that answered 401 and one that refused the connection all gave `HTTP:SECURITY` on the first request ("Error response when calling token URL ..." for the two answers). The application started in all three cases; the token was fetched with the first request. A retry rule that treats `HTTP:SECURITY` as temporary therefore also retries wrong credentials. In the probe each request configuration had its own token manager; whether a token from an earlier test is reused in a shared one was not measured.
+
 `refreshTokenWhen` decides when the token counts as expired: the module then fetches a new token and sends the request again. Measured (OAuth module 1.1.24) with a backend that answers 403: without `refreshTokenWhen`, the backend received the request 2 times and the token endpoint was called 2 times; with `refreshTokenWhen="#[attributes.statusCode == 401]"`, the backend received it once. When a backend uses 403 for a business answer, such as "already done", or a request must not be sent twice, set the rule to 401 only. Compare numbers: `attributes.statusCode == '401'` compares a number with a string and is always false (measured: `401 == "401"` is false), so the token is never refreshed.
 
 ## APIkit
@@ -119,7 +121,7 @@ An explicit flow mapping in the APIkit configuration also works, and gives the f
 </apikit:config>
 ```
 
-With the mapping, the router called `orders-cancel-route` and `attributes.uriParams.orderId` held the ID. The mapping worked without `content-type`, for a resource without a body and for one with a JSON body. In MUnit tests, enable the route flow by its own name.
+With the mapping, the router called `orders-cancel-route` and `attributes.uriParams.orderId` held the ID. The mapping worked without `content-type`, for a resource without a body and for one with a JSON body. In MUnit tests, you can enable the route flow by its own name; with a mapping the router flow alone is enough too (see MUnit tests through the router below).
 
 ### A 204 response
 
@@ -140,7 +142,7 @@ The router does not tell the flow which type matched. Check the shape in the flo
 
 ### MUnit tests through the router
 
-MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it).
+MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it). With an explicit `apikit:flow-mapping`, the router flow alone was enough: measured on Mule 4.9.9, the mapped flow ran and answered 202, with lazy start and with `-Dmunit.disable.lazy.initialization=true`.
 
 ```xml
 <munit:enable-flow-sources>

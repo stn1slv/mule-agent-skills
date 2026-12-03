@@ -20,6 +20,10 @@ Read from the connector classes (`KafkaRecordAttributes`):
 - A manual commit is `kafka:commit` with the key in its `commitKey` attribute (Kafka connector 4.12.2 schema); `consumerCommitKey` is the name of the listener attribute, not of the operation. The `commitKey` description in the schema says the operation is valid only in a flow that a message listener starts. Not measured: see the list below before you plan a manual commit after `kafka:consume`.
 - The record value is binary too. Guard against a record with no value (a tombstone) before you read it: check `isEmpty(payload)`, which is true for both a null and an empty payload.
 
+## Batch message listener
+
+`kafka:batch-message-listener` starts a flow with several records at once. Its attributes are `config-ref`, `ackMode`, `pollTimeout` and `pollTimeoutTimeUnit`, `parallelConsumersAmount` and `primaryNodeOnly` (Kafka connector 4.12.2 schema). The size of a batch is `recordLimit` on the consumer connection (default 500). The connector reference (4.12) gives its output as an array of records, each with a binary `payload` and the record `attributes`, and the event's attributes as the consumer context. Not measured: check the shape on a broker before you rely on it, and build the test data of a mocked batch in the same shape.
+
 ## Measured without a broker (Mule 4.9.9)
 
 - `kafka:publish` with no reachable broker raised `KAFKA:CONNECTIVITY` only after 60 seconds, with a null `error.description`. Mock every publish in MUnit.
