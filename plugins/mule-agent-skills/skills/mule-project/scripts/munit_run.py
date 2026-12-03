@@ -4,7 +4,7 @@ Usage:
     python3 munit_run.py [--project DIR] [--maven PATH] [--offline] [--check-all-flows]
                          [--test SUITE_OR_TEST] [--property KEY=VALUE ...]
 
-Runs ``mvn test`` in the project, without changing any file of it. MUnit needs
+Runs ``mvn test`` in the project, without changing any of its source files. MUnit needs
 the MuleSoft Enterprise repository credentials in Maven's settings.xml.
 
 - ``--check-all-flows`` passes ``-Dmunit.disable.lazy.initialization=true``.
@@ -32,8 +32,11 @@ runs. A project can still skip MUnit with a literal setting in pom.xml; the
 result is then not "passed", because "passed" needs positive evidence: Maven
 exit code 0 and an MUnit summary from this run with at least one test.
 
-Output: {"check", "status", "check_all_flows", "tests", "coverage", "maven", "findings"},
-and "startup_check" after a start check with one suite.
+Output: {"check", "status", "check_all_flows", "tests", "coverage", "maven", "log", "findings"},
+and "startup_check" after a start check with one suite. "log" names the file with
+Maven's full output of the run whose results are shown, target/munit-run.log, with
+the --property values masked; it is null when Maven made no target folder. Search
+it for the application's own log lines.
 status: "passed", "failed" (a test failed, the application could not start or
 Maven failed for a reason in the project), or "environment" (Maven, the
 credentials, a port in use or missing TLS material: not a defect of the
@@ -622,6 +625,20 @@ def _with_warnings(result: dict[str, Any], project: Path) -> dict[str, Any]:
     return result
 
 
+LOG_FILE = "target/munit-run.log"
+
+
+def _write_log(project: Path, masked: str) -> str | None:
+    """Keep Maven's masked output in the build folder, so the application's log lines can be searched."""
+    if not (project / "target").is_dir():
+        return None
+    try:
+        (project / LOG_FILE).write_text(masked, encoding="utf-8")
+    except OSError:
+        return None
+    return LOG_FILE
+
+
 def _run_once(
     project: Path,
     maven: list[str],
@@ -647,6 +664,7 @@ def _run_once(
     # Every message is masked before it is cut, so that a cut never keeps part of a value.
     output = completed.stdout + completed.stderr
     masked = _masked(output, properties)
+    log = _write_log(project, masked)
     counts = summary(output) if GOAL_RAN.search(output) else None
     findings: list[Finding] = []
     status = "failed"
@@ -766,6 +784,7 @@ def _run_once(
         "tests": None if counts is None else {k: v for k, v in counts.items() if k != "suites_not_run"},
         "coverage": None if counts is None else coverage(output, project, before_coverage, test),
         "maven": {"command": " ".join(shown), "version": version, "exit_code": completed.returncode},
+        "log": log,
         "findings": [asdict(finding) for finding in findings],
     }
     # Started means proven: at least one test ran in an application that did not report a failed start.
@@ -817,6 +836,7 @@ def main(argv: list[str] | None = None) -> int:
             "tests": None,
             "coverage": None,
             "maven": None,
+            "log": None,
             "findings": [asdict(Finding(CHECK, "error", _cap(str(err))))],
         }
     sys.stdout.write(json.dumps(result, indent=2) + "\n")

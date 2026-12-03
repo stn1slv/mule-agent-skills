@@ -925,3 +925,31 @@ def test_an_absolute_location_is_kept_inside_the_project_only(project, tmp_path)
     outside = tmp_path / "elsewhere.xml"
     outside.write_text("<mule/>", encoding="utf-8")
     assert munit_run._source_file(project, str(outside)) is None
+
+
+def test_the_maven_output_is_kept_masked_in_the_build_folder(project, monkeypatch):
+    (project / "target").mkdir(exist_ok=True)
+    fake_maven(monkeypatch, fixture("pass.log") + "\nINFO token=do-not-print-this\n", 0)
+    result = run(project, properties={"secret.token": "do-not-print-this"})
+    assert result["log"] == "target/munit-run.log"
+    text = (project / "target" / "munit-run.log").read_text(encoding="utf-8")
+    assert "MUnit Run Summary" in text
+    assert "do-not-print-this" not in text
+
+
+def test_no_build_folder_means_no_log(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    assert run(project)["log"] is None
+    assert not (project / "target").exists()
+
+
+def test_after_a_start_check_the_log_is_the_full_run(project, monkeypatch):
+    (project / "target").mkdir(exist_ok=True)
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    fake_maven_sequence(
+        monkeypatch, [(fixture("pass.log") + "\nSTART CHECK RUN\n", 0), (fixture("pass.log") + "\nFULL RUN\n", 0)]
+    )
+    result = run(project, check_all_flows=True)
+    text = (project / result["log"]).read_text(encoding="utf-8")
+    assert "FULL RUN" in text
+    assert "START CHECK RUN" not in text
