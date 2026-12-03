@@ -953,3 +953,24 @@ def test_after_a_start_check_the_log_is_the_full_run(project, monkeypatch):
     text = (project / result["log"]).read_text(encoding="utf-8")
     assert "FULL RUN" in text
     assert "START CHECK RUN" not in text
+
+
+def test_a_test_that_cannot_be_built_names_the_cause(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, "bean-error.xml")
+    [finding] = run(project)["findings"]
+    assert finding["message"].startswith(
+        "Test 'orders-suite.xml' in orders-suite.xml ended with an error: "
+        "org.mule.runtime.core.api.config.ConfigurationException: Element 'plain text' is not defined in the Mule "
+        "Registry (the test could not be built: "
+    )
+
+
+def test_an_assertion_that_quotes_a_bean_error_is_left_as_it_is(project, monkeypatch, tmp_path):
+    report = tmp_path / "bean-failure.xml"
+    report.write_text(
+        fixture("bean-error.xml").replace("<error>", "<failure>").replace("</error>", "</failure>"), encoding="utf-8"
+    )
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, str(report))
+    [finding] = run(project)["findings"]
+    assert finding["message"].startswith("Test 'orders-suite.xml' in orders-suite.xml failed: ")
+    assert "the test could not be built" not in finding["message"]

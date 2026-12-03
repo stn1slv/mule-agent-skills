@@ -309,6 +309,12 @@ def read_reports(project: Path, before: dict[Path, float], properties: dict[str,
             file, line = _test_location(project, suite, text)
             kind = "ended with an error" if error else "failed"
             first = "\n".join(part for part in _masked(text, properties).strip().splitlines()[:4])
+            built = not (error and BEAN_ERROR in text)
+            causes = [] if built else [entry for entry in text.splitlines() if entry.startswith("Caused by: ")]
+            if causes:
+                # Mule could not build the test; the outer Spring message names only the bean, the cause is last.
+                cause = _masked(causes[-1].removeprefix("Caused by: "), properties)
+                first = f"{cause} (the test could not be built: {_cap(first.splitlines()[0], 300)})"
             message = f"Test '{case.get('name')}' in {suite} {kind}: {first}"
             environment = error and bool(TEST_ENVIRONMENT.match(text.strip()))
             findings.append((Finding(CHECK, "error", _cap(message), file, line), environment))
@@ -626,6 +632,7 @@ def _with_warnings(result: dict[str, Any], project: Path) -> dict[str, Any]:
 
 
 LOG_FILE = "target/munit-run.log"
+BEAN_ERROR = "org.springframework.beans.factory.BeanCreationException"
 
 
 def _write_log(project: Path, masked: str) -> str | None:
