@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import dw_run
 import mule_validate
@@ -320,3 +321,70 @@ def test_property_values_are_masked_in_script_errors(project, monkeypatch):
     )
     assert "s3cret-value" not in json.dumps(result)
     assert "-Dmunit.test=dw-run-suite.xml" in commands[0]
+
+
+def test_relative_paths_are_also_found_from_the_project_root(project, monkeypatch, capsys):
+    (project / "in/s.dwl").write_text(SCRIPT, encoding="utf-8")
+    monkeypatch.chdir(project.parent)
+    seen: dict[str, Any] = {}
+
+    def fake_run(_project, _maven, script, inputs, **kwargs: object) -> dict[str, object]:
+        seen.update(script=script, inputs=inputs, **kwargs)
+        return {"check": "dw-run", "status": "ok", "cases": [], "error": None, "maven": None, "findings": []}
+
+    monkeypatch.setattr(dw_run, "run", fake_run)
+    code = dw_run.main(
+        [
+            "--project",
+            "project",
+            "--maven",
+            "mvn",
+            "--script",
+            "in/s.dwl",
+            "--input",
+            "in/order.json",
+            "--var",
+            "channel=in/channel.json",
+            "--attributes",
+            "in/attributes.json",
+        ]
+    )
+    assert code == 0
+    assert seen["script"] == SCRIPT
+    assert seen["inputs"][0][0] == project / "in/order.json"
+    assert seen["variables"] == [("channel", project / "in/channel.json")]
+    assert seen["attributes"] == project / "in/attributes.json"
+
+
+def test_a_relative_config_is_also_found_from_the_project_root(project, monkeypatch, capsys):
+    (project / "src/main/mule/flows.xml").write_text(
+        '<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"'
+        ' xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">'
+        '<flow name="f"><ee:transform doc:name="Inline"><ee:message><ee:set-payload><![CDATA[\n%dw 2.0\n---\n1\n'
+        "]]></ee:set-payload></ee:message></ee:transform></flow></mule>",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(project.parent)
+    seen: dict[str, Any] = {}
+
+    def fake_run(_project, _maven, script, inputs, **kwargs: object) -> dict[str, object]:
+        seen.update(script=script)
+        return {"check": "dw-run", "status": "ok", "cases": [], "error": None, "maven": None, "findings": []}
+
+    monkeypatch.setattr(dw_run, "run", fake_run)
+    code = dw_run.main(
+        [
+            "--project",
+            "project",
+            "--maven",
+            "mvn",
+            "--config",
+            "src/main/mule/flows.xml",
+            "--doc-name",
+            "Inline",
+            "--input",
+            "in/order.json",
+        ]
+    )
+    assert code == 0
+    assert seen["script"] == "%dw 2.0\n---\n1"

@@ -430,6 +430,14 @@ def _variable(text: str) -> tuple[str, Path]:
     return name, Path(value)
 
 
+def _located(path: Path, project: Path) -> Path:
+    """A relative path that is not found from the current folder is read from the project root instead."""
+    if path.is_absolute() or path.is_file():
+        return path
+    inside = project / path
+    return inside if inside.is_file() else path
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a DataWeave script on sample inputs through MUnit.")
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
@@ -450,6 +458,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--project: no pom.xml in {project}")
     if bool(args.script) == bool(args.config) or bool(args.config) != bool(args.doc_name):
         parser.error("give --script, or --config with --doc-name")
+    args.input = [_located(path, project) for path in args.input]
+    args.var = [(name, _located(path, project)) for name, path in args.var]
+    args.script, args.config, args.attributes = (
+        _located(path, project) if path else path for path in (args.script, args.config, args.attributes)
+    )
     files = [*args.input, *(path for _, path in args.var), *([args.attributes] if args.attributes else [])]
     missing = [str(path) for path in files if not path.is_file()]
     if missing:
