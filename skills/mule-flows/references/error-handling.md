@@ -60,6 +60,33 @@ When a backend's statuses carry meaning for the flow, accept every status and br
 
 With the default validator, select such a status in a handler with `when="#[(error.errorMessage.attributes.statusCode default 0) == 410]"`. Do not select it by a Java exception class: in MUnit, a mocked `HTTP:CONFLICT` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause, so a handler for that class matches a test artefact and, in production, unrelated errors.
 
+## Retries with until-successful
+
+`until-successful` retries on every error, also on one that a retry cannot fix. Measured on Mule 4.9.9 with `maxRetries="2"` around an `http:request` whose mock raised `HTTP:BAD_REQUEST`: the request ran 3 times, and the scope then raised `MULE:RETRY_EXHAUSTED`. That error type no longer says that the cause was a 400.
+
+To retry only the errors that can pass on a later try, catch the others inside the scope and raise them after it:
+
+```xml
+<set-variable variableName="rejected" value="#[false]"/>
+<until-successful maxRetries="2" millisBetweenRetries="1000">
+  <try>
+    <http:request config-ref="orders-sys-config" method="GET" path="/orders"/>
+    <error-handler>
+      <on-error-continue type="HTTP:BAD_REQUEST">
+        <set-variable variableName="rejected" value="#[true]"/>
+      </on-error-continue>
+    </error-handler>
+  </try>
+</until-successful>
+<choice>
+  <when expression="#[vars.rejected]">
+    <raise-error type="APP:REJECTED" description="The backend rejected the request."/>
+  </when>
+</choice>
+```
+
+Measured with the same mock: the request ran once, and the flow raised `APP:REJECTED`. Name in `type` every error that a retry cannot fix, for example `HTTP:BAD_REQUEST, HTTP:UNAUTHORIZED, HTTP:FORBIDDEN`.
+
 ## A reply that cannot be read
 
 A reply whose body does not match its `Content-Type`, for example an HTML error page sent as `application/json`, does not fail the `http:request`. It fails the first processor that parses the payload, with `MULE:EXPRESSION`. Measured on such a body: `payload.field` and `write(payload, "application/json")` failed; a core `<logger message="#[payload]"/>` did not. A shared logging step that serializes the payload parses it too. When a system may answer with an unreadable body, parse the reply once, right after the request and before anything else reads it, and turn a failure into your own error:

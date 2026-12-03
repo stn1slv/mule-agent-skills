@@ -53,6 +53,7 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
 - `"2" + 1` is `3`: arithmetic converts a numeric string. `"1,5" as Number` fails ("Cannot coerce String (1,5) to Number"); `"12.5" as Number` is `12.5`.
 - `"true" as Boolean` is `true`. `p('key')` always returns a String, also for `true` or `8081` in the property file. Measured: `{ flag: p('flag') }` wrote `{"flag": "true"}`. Cast before you write it as JSON: `p('flag') as Boolean`, `p('limit') as Number`.
 - String interpolation: `"Total: $(sum(payload.lines.qty))"` is `"Total: 3"`.
+- `$` inside a string always starts interpolation, also in single quotes. Measured: `"cost 5$"` does not compile ("Unable to resolve reference of: `$`"), and `"id $abc"` and `'id $abc'` read a variable named `abc`. Write a literal dollar sign as `\$`: `"cost 5\$"` is `cost 5$`.
 - Put parentheses around each comparison and each `map` that another operator follows. These group differently than they read:
 
   | Expression | Result |

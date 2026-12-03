@@ -17,6 +17,7 @@ Read from the connector classes (`KafkaRecordAttributes`):
 
 - `attributes.key` is binary (an `InputStream`), and `attributes.headers` is a map of byte arrays. Read them with `as String {encoding: "UTF-8"}` (for example `attributes.headers.'x-retry-count' as String {encoding: "UTF-8"}`), and use the same header name when you write and read: header names are case-sensitive.
 - The attributes also hold `topic`, `partition`, `offset` and `creationTimestamp` (a date-time). `consumerCommitKey` comes from `ConsumerContext`, which these attributes extend.
+- A manual commit is `kafka:commit` with the key in its `commitKey` attribute (Kafka connector 4.12.2 schema); `consumerCommitKey` is the name of the listener attribute, not of the operation. The `commitKey` description in the schema says the operation is valid only in a flow that a message listener starts. Not measured: see the list below before you plan a manual commit after `kafka:consume`.
 - The record value is binary too. Guard against a record with no value (a tombstone) before you read it: check `isEmpty(payload)`, which is true for both a null and an empty payload.
 
 ## Measured without a broker (Mule 4.9.9)

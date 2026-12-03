@@ -49,7 +49,7 @@ Use the first form for a JSON reply and the second for a binary source. Do not m
 
 When a test fails only with the mock, fix the mock, not the application. A mock that returns something the real processor never returns, such as an attribute or an error type you assumed, makes a wrong flow pass: check error types and attributes in the connector documentation or schema.
 
-### A flow-ref with target
+### A flow-ref or operation with target
 
 When the processor you mock writes its result to a variable (`target="order"`), the mock must return that variable. A mocked payload never reaches it. Measured on `<flow-ref name="fetch-order" target="order"/>`:
 
@@ -66,7 +66,26 @@ When the processor you mock writes its result to a variable (`target="order"`), 
 </munit-tools:mock-when>
 ```
 
-With `munit-tools:payload` instead, `vars.order` stayed `null`. Mock a `flow-ref` only to isolate the calling flow: the sub-flow then counts as not run in the coverage. To test the sub-flow too, mock the connector call inside it instead.
+With `munit-tools:payload` instead, `vars.order` stayed `null`. The same holds for a connector operation: measured on Mule 4.9.9 with an `http:request` with `target="answer"`, the mocked payload replaced the flow's payload, and `vars.answer` stayed `null`. Mock a `flow-ref` only to isolate the calling flow: the sub-flow then counts as not run in the coverage. To test the sub-flow too, mock the connector call inside it instead.
+
+### A different answer for each call
+
+A `then-return` expression does not see the variables of the flow under test. Measured on Mule 4.9.9 with MUnit 3.4.0: in a `foreach` that set `vars.pageCounter` to 1, 2 and 3 before each mocked `http:request`, `then-return` with `#[vars.pageCounter default 'none']` gave `none` three times. `then-call` runs a flow of the test suite instead, and that flow sees the variables: the same three calls returned 1, 2 and 3 as their payload (the attributes were not measured).
+
+```xml
+<munit-tools:mock-when processor="http:request">
+  <munit-tools:with-attributes>
+    <munit-tools:with-attribute attributeName="doc:name" whereValue="Get orders page"/>
+  </munit-tools:with-attributes>
+  <munit-tools:then-call flow="orders-page-answer"/>
+</munit-tools:mock-when>
+
+<flow name="orders-page-answer">
+  <set-payload value="#[output application/json --- {page: vars.pageCounter}]"/>
+</flow>
+```
+
+The `mock-when` goes in `munit:behavior` as usual; the answer flow is a normal flow at the top level of the suite file, outside `munit:test`. Use it to return the next page of a paged API, so a test can follow the paging loop to its end.
 
 ### Errors
 
@@ -146,5 +165,6 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
 - The stub answers an error unless the request is right, so a passing test proves the path, the headers and the body that the stub checks.
 - Point the application's request configuration at the stub in the test environment's property file: host `localhost`, the stub's port, and protocol `HTTP` (the stub listener has no TLS, so a request configuration that uses `HTTPS` must read its protocol from a property). Add the stub's port to the dynamic ports in `pom.xml` (`<dynamicPort>orders.sys.port</dynamicPort>`).
 - Enable the stub flow in the test with `munit:enable-flow-source`, next to the flows under test.
+- When the status check reads the request body as well as `attributes`, start the expression with `output application/java ---`. Without it, an expression that mixes the Java attributes and a JSON body fails with "Unable to infer a output media type", so the stub does not answer as planned.
 - Compute the stub's status in its own step, as above. Inside one `ee:transform`, a variable script reads the incoming payload, not the payload the transform builds.
 - As for any test you are not sure about, you can check that it fails for a wrong request: change one value the stub expects, run the test alone, see it fail, and change the value back.

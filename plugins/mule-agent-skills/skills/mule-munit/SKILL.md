@@ -54,7 +54,7 @@ Load only the reference you need:
 | You are working on | Read |
 |---|---|
 | Suite file, test structure, global names in suites, parameterized suites, `set-event`, test data files, HTTP entry tests (JSON body, correlation ID) | [suites-and-events.md](references/suites-and-events.md) |
-| `mock-when`, `then-return`, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
+| `mock-when`, `then-return`, `then-call` for a different answer on each call, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
 | `assert-that`, `assert`, expected errors, error responses | [assertions-and-errors.md](references/assertions-and-errors.md) |
 | Coverage results, limits, uncovered lines, flows of a library that the project imports | [coverage.md](references/coverage.md) |
 

@@ -35,7 +35,7 @@ Load only the reference you need:
 
 | You are working on | Read |
 |---|---|
-| Selectors, `null` and `default`, operators and their precedence, `p()` values, objects, functions, imports and modules | [language.md](references/language.md) |
+| Selectors, `null` and `default`, operators and their precedence, string interpolation and `$`, `p()` values, objects, functions, imports and modules | [language.md](references/language.md) |
 | JSON, XML or CSV input or output, reader and writer properties, Java output | [formats.md](references/formats.md) |
 | Dates, times, time zones, numbers, rounding and formats | [dates-and-numbers.md](references/dates-and-numbers.md) |
 

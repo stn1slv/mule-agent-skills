@@ -80,6 +80,8 @@ A backend that needs an OAuth 2.0 token (client credentials) gets it from the OA
 </http:request-config>
 ```
 
+Scopes go in the `scopes` attribute of `oauth:client-credentials-grant-type`. The OAuth module schema (1.1.30) has no `oauth:scopes` child element.
+
 `refreshTokenWhen` decides when the token counts as expired: the module then fetches a new token and sends the request again. Measured (OAuth module 1.1.24) with a backend that answers 403: without `refreshTokenWhen`, the backend received the request 2 times and the token endpoint was called 2 times; with `refreshTokenWhen="#[attributes.statusCode == 401]"`, the backend received it once. When a backend uses 403 for a business answer, such as "already done", or a request must not be sent twice, set the rule to 401 only. Compare numbers: `attributes.statusCode == '401'` compares a number with a string and is always false (measured: `401 == "401"` is false), so the token is never refreshed.
 
 ## APIkit
