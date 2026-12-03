@@ -239,6 +239,17 @@ def test_a_startup_failure_without_a_summary_falls_back_to_the_plain_exception(p
     expect_real_problem_first(run(project, check_all_flows=True)["findings"])
 
 
+def test_a_startup_error_in_a_suite_points_at_the_suite_line(project, monkeypatch):
+    output = fixture("startup-config.log").replace(
+        "[orders.xml:9]: Referenced component 'missing-config' must be one of stereotypes [HTTP:REQUEST_CONFIG].",
+        "[orders-suite.xml:12]: Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists.",
+    )
+    fake_maven(monkeypatch, output, 1)
+    [finding] = run(project, check_all_flows=True)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/test/munit/orders-suite.xml", 12)
+    assert finding["message"].endswith("namespace already exists.")
+
+
 def test_a_missing_property_at_startup_has_no_location(project, monkeypatch):
     fake_maven(monkeypatch, fixture("startup-property.log"), 1)
     [finding] = run(project)["findings"]
@@ -906,3 +917,11 @@ def test_a_suite_that_is_switched_off_gives_no_warning(project):
     )
     (project / "src" / "test" / "munit" / "errors-suite.xml").write_text(suite, encoding="utf-8")
     assert munit_run.dead_validations(project) == []
+
+
+def test_an_absolute_location_is_kept_inside_the_project_only(project, tmp_path):
+    inside = project / "src" / "main" / "mule" / "orders.xml"
+    assert munit_run._source_file(project, str(inside)) == "src/main/mule/orders.xml"
+    outside = tmp_path / "elsewhere.xml"
+    outside.write_text("<mule/>", encoding="utf-8")
+    assert munit_run._source_file(project, str(outside)) is None

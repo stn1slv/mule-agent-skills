@@ -77,7 +77,6 @@ from mule_validate import (
     Finding,
     MavenEnvironmentError,
     _cap,
-    _resolve,
     _run,
     classify_failure,
     maven_version,
@@ -187,9 +186,9 @@ def _test_location(project: Path, suite: str | None, message: str) -> tuple[str 
     """
     located = TEST_LOCATION.search(message)
     config = None if located else CONFIG_LOCATION.search(message)
-    resolved = _resolve(project, config.group("file")) if config else ""
-    if config and resolved.startswith("src/main/mule/"):  # also finds a file in a subfolder
-        return resolved, int(config.group("line"))
+    source = _source_file(project, config.group("file")) if config else None
+    if config and source:  # a configuration file or a suite, also in a subfolder
+        return source, int(config.group("line"))
     name = located.group("file") if located else suite
     if not name:
         return None, None
@@ -420,13 +419,13 @@ def _startup_findings(
     findings = []
     for index, problem in enumerate(problems):
         location = CONFIG_LOCATION.search(problem)
-        file = _resolve(project, location.group("file")) if location else None
+        file = (_source_file(project, location.group("file")) or location.group("file")) if location else None
         line = int(location.group("line")) if location else None
         if problem in warnings:
             text = f"Mule listed this warning with the startup error; it does not stop the start: {problem}"
             findings.append(Finding(CHECK, "warning", _cap(_masked(text, properties)), file, line))
         else:
-            text = f"The application did not start: {_masked(prefix + problem, properties)}."
+            text = f"The application did not start: {_masked(prefix + problem, properties).rstrip('.')}."
             findings.append(Finding(CHECK, "error", _cap(text + (advice if index == 0 else "")), file, line))
     return findings, environment
 
@@ -487,6 +486,11 @@ def _not_well_formed(output: str, project: Path) -> Finding | None:
 
 def _source_file(project: Path, name: str) -> str | None:
     """The configuration or suite file of that name, when exactly one exists."""
+    if Path(name).is_absolute():
+        try:
+            return Path(name).resolve().relative_to(project.resolve()).as_posix() if Path(name).is_file() else None
+        except ValueError:
+            return None  # a file outside the project
     roots = (project / "src" / "main" / "mule", project / "src" / "test" / "munit")
     folders = [folder for folder in roots if folder.is_dir()]
     exact = [folder / name for folder in folders if (folder / name).is_file()]
