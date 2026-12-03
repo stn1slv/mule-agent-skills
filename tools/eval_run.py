@@ -19,7 +19,9 @@ web access. Maven 3.9 and JDK 17 come first on the PATH.
 Each run is stored under HOME/runs/RUN_ID: the agent's event stream, the final
 workspace, meta.json (versions, limits, usage as the CLI reports it, timing)
 and grade.json. The audit marks a run invalid when the agent's tool calls name
-a path outside its workspace, other than the CLI's own files for this run.
+a path outside its workspace, other than the CLI's own files for this run, or
+when the run loaded an MCP server, a plugin or a plugin skill from outside the
+plugin under test ("foreign_context").
 
 The skill condition builds the plugin from the repository into the run folder
 and loads it with --plugin-dir, so the agent never sees a path into the
@@ -374,6 +376,38 @@ def skill_calls(events: list[dict[str, Any]]) -> list[str]:
     return calls
 
 
+def plugin_name(plugin: Path | None) -> str | None:
+    """The name in the plugin's manifest, or None without a plugin."""
+    if plugin is None:
+        return None
+    manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    return str(manifest["name"])
+
+
+def foreign_context(events: list[dict[str, Any]], plugin: str | None) -> list[str]:
+    """What the run loaded from outside the plugin under test, read from its start event.
+
+    Any MCP server, any plugin other than the one under test and the CLI's built-in plugins (path "builtin"),
+    and any plugin skill (name:skill) of another plugin. The CLI's own skills have no prefix and are the same
+    for every user. The start event does not list CLAUDE.md files or unprefixed personal skills: the run's
+    settings keep those out (ISOLATION). A run without a start event cannot be checked, so it counts too.
+    """
+    start = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
+    if start is None:
+        return ["no start event"]
+    found = [f"MCP server {server.get('name')}" for server in start.get("mcp_servers") or []]
+    allowed = {plugin}
+    for loaded in start.get("plugins") or []:
+        name = str(loaded.get("name"))
+        if loaded.get("path") == "builtin" or str(loaded.get("source", "")).endswith("@builtin"):
+            allowed.add(name)
+        elif name != plugin:
+            found.append(f"plugin {name}")
+    skills = [str(skill) for skill in start.get("skills") or []]
+    found += [f"skill {skill}" for skill in skills if ":" in skill and skill.split(":", 1)[0] not in allowed]
+    return found
+
+
 def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
     """What the start and result events say: tools, skills, plugins and MCP servers loaded; usage and turns."""
     start = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), {})
@@ -557,6 +591,7 @@ def main(argv: list[str] | None = None) -> int:
     events = read_events(run_dir / "events.jsonl")
     outside = outside_paths(events, workspace, plugin, cli_tmp=cli_tmp, config_dir=config_dir)
     missing = outside_paths(events, workspace, plugin, existing=False, cli_tmp=cli_tmp, config_dir=config_dir)
+    foreign = foreign_context(events, plugin_name(plugin))
     version = subprocess.run([command[0], "--version"], capture_output=True, text=True, check=False).stdout.strip()  # noqa: S603
     meta = {
         "run_id": run_id,
@@ -571,7 +606,8 @@ def main(argv: list[str] | None = None) -> int:
         **summarize(events),
         "outside_paths": outside,
         "outside_names_not_found": missing,
-        "valid": not outside,
+        "foreign_context": foreign,
+        "valid": not outside and not foreign,
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     maven = mule_validate.select_maven(task_dir, str(MAVEN_HOME / "bin" / "mvn"))

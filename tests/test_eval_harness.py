@@ -844,3 +844,38 @@ def test_a_maven_that_is_not_3_9_or_a_folder_without_a_jdk_is_refused(tmp_path):
     (maven / "lib" / "maven-core-3.10.2.jar").rename(maven / "lib" / "maven-core-3.9.16.jar")
     assert eval_run.tool_problems(maven, jdk) == []
     assert "no JDK" in eval_run.tool_problems(maven, tmp_path / "usr")[0]
+
+
+def test_a_run_that_loaded_the_machine_setup_is_flagged():
+    start = {
+        "type": "system",
+        "subtype": "init",
+        "mcp_servers": [{"name": "claude.ai Claude Docs", "status": "connected"}],
+        "plugins": [
+            {"name": "mule-agent-skills"},
+            {"name": "cc-plugin-telemetry", "path": "builtin"},
+            {"name": "sas-trainer", "path": "/config/plugins/synced/sas-trainer"},
+        ],
+        "skills": ["mule-agent-skills:mule-flows", "anthropic-skills:humanizer", "dataviz"],
+    }
+    assert eval_run.foreign_context([start], "mule-agent-skills") == [
+        "MCP server claude.ai Claude Docs",
+        "plugin sas-trainer",
+        "skill anthropic-skills:humanizer",
+    ]
+
+
+def test_a_clean_run_has_no_foreign_context():
+    start = {
+        "type": "system",
+        "subtype": "init",
+        "mcp_servers": [],
+        "plugins": [{"name": "mule-agent-skills"}, {"name": "new-builtin", "path": "builtin"}],
+        "skills": ["mule-agent-skills:mule-munit", "new-builtin:helper", "update-config"],
+    }
+    assert eval_run.foreign_context([start], "mule-agent-skills") == []
+    assert eval_run.foreign_context([{**start, "plugins": [], "skills": ["update-config"]}], None) == []
+
+
+def test_a_run_without_a_start_event_cannot_be_checked():
+    assert eval_run.foreign_context([{"type": "result"}], "mule-agent-skills") == ["no start event"]
