@@ -65,6 +65,12 @@ def frontmatter(text: str) -> dict[str, Any]:
         raise BuildError(f"SKILL.md frontmatter is not valid YAML: {err}") from None
     if not isinstance(keys, dict):
         raise BuildError("SKILL.md frontmatter must be a mapping of keys to values")
+    for line in lines[1:end]:
+        key, _, value = line.partition(":")
+        value = value.strip()
+        # In a plain (unquoted) YAML value, " #" starts a comment: the rest of the line is lost without an error.
+        if value and value[0] not in "\"'|>" and " #" in value:
+            raise BuildError(f"SKILL.md frontmatter '{key.strip()}' has ' #' in an unquoted value: quote the value")
     return keys
 
 

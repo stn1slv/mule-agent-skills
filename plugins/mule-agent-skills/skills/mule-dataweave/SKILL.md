@@ -1,6 +1,6 @@
 ---
 name: mule-dataweave
-description: Write, change and fix DataWeave 2 scripts in a Mule 4 application (ee:transform scripts, .dwl files and modules in src/main/resources, #[...] expressions) - mappings between JSON, XML, CSV and Java, dates, numbers, null handling - then run each script on sample inputs with dw_run.py and compare the real output with what the task asks for. Use for any transformation or mapping work and for DataWeave errors. Targets Mule 4.9 (DataWeave 2.9).
+description: "Write, change and fix DataWeave 2 scripts in a Mule 4 application (ee:transform scripts, .dwl files and modules in src/main/resources, #[...] expressions) - mappings between JSON, XML, CSV and Java, dates, numbers, null handling - then run each script on sample inputs with dw_run.py and compare the real output with what the task asks for. Use for any transformation or mapping work and for DataWeave errors. Targets Mule 4.9 (DataWeave 2.9)."
 license: Apache-2.0
 compatibility: Python 3.9 or later (standard library only), JDK 17, Maven 3.9.x
 ---

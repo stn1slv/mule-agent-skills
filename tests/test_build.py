@@ -126,6 +126,7 @@ def test_a_rebuild_replaces_old_output(skills, tmp_path):
         (lambda s: s.replace("references/guide.md", "../../outside.md"), "does not reach"),
         (lambda s: s.replace("Demo skill for the build tests.", '"unterminated'), "valid YAML"),
         (lambda s: s.replace("Demo skill for the build tests.", "[a, b]"), "must be text"),
+        (lambda s: s.replace("Demo skill for the build tests.", "Demo skill, #[...] expressions."), "unquoted"),
     ],
 )
 def test_an_invalid_skill_fails_the_build(skills, tmp_path, change, message):
