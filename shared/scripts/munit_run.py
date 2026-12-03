@@ -148,6 +148,22 @@ STARTUP_ERROR = re.compile(
     r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication(?: -|:) (?P<message>.+)$",
     re.MULTILINE,
 )
+DEPLOYER_LOGGER = re.compile(r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication$")
+# Mule lists every configuration problem of a failed start in one exception, one "[file.xml:N]: text" per line.
+CONFIG_PROBLEM = re.compile(r"^\[[^\]\s:]+\.xml:\d+\]: \S")
+# Problems Mule lists with the real error although they do not stop the start (measured on Mule 4.9.9).
+KNOWN_WARNINGS = ("Connection is not secure. Should use `HTTPS`",)
+# The test error MUnit reports for a suite whose application could not be deployed.
+DEPLOYMENT_TEST_ERROR = re.compile(r"ended with an error: (?:[\w$]+\.)*DeploymentException: ")
+NOT_STARTED_UNKNOWN = (
+    "The application did not start, and this script could not read the cause from the log; search the Maven "
+    "output for ConfigurationException or Caused by."
+)
+# The exception text that log4j prints after the log line, in any layout: the cause when no log line is readable.
+PLAIN_CONFIG_ERROR = re.compile(
+    r"^(?:Caused by: )?(?:[\w.$]+: )*?(?P<message>(?:[\w.$]+\.)?ConfigurationException: \[[^\]\s:]+\.xml:\d+\]: .+)$",
+    re.MULTILINE,
+)
 CONFIG_LOCATION = re.compile(r"\[(?P<file>[^\]\s:]+\.xml):(?P<line>\d+)\]")
 TEST_LOCATION = re.compile(r"at file: \[(?P<file>[^\]]+)\], line: \[(?P<line>\d+)\]")
 SKIPPED = re.compile(
@@ -311,16 +327,80 @@ def summary(output: str) -> dict[str, int] | None:
     return totals
 
 
-def _startup_findings(output: str, project: Path, properties: dict[str, str]) -> tuple[list[Finding], bool]:
-    """Return the startup failure as findings, and whether it comes from the test environment."""
+def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list[str]] | None:
+    """Return the exception prefix and the problems of a failed start, from a text or a JSON log line.
+
+    Mule lists every configuration problem in one exception, the first after the exception name and the others
+    on the next lines as "[file.xml:N]: text". fallback: also read the plain exception text that log4j prints
+    after the log line whatever its layout; only for a run that is known not to have started.
+    """
     match = STARTUP_ERROR.search(output)
-    if not match:
+    lines = [match.group("message").strip(), *output[match.end() :].lstrip("\r\n").splitlines()] if match else None
+    if lines is None:
+        lines = _json_startup_lines(output)
+    if lines is None and fallback:
+        plain = PLAIN_CONFIG_ERROR.search(output)
+        if plain:
+            lines = [plain.group("message").strip(), *output[plain.end() :].lstrip("\r\n").splitlines()]
+    if not lines:
+        return None
+    first = lines[0]
+    location = CONFIG_LOCATION.search(first)
+    if not location:
+        return "", [first]
+    problems = [first[location.start() :].rstrip(" :")]
+    for line in lines[1:]:
+        if not CONFIG_PROBLEM.match(line):
+            break
+        if line.strip().rstrip(" :") not in problems:
+            problems.append(line.strip().rstrip(" :"))
+    return first[: location.start()], problems
+
+
+def _json_startup_lines(output: str) -> list[str] | None:
+    """Return the message lines of the deployer's ERROR record when the project logs one JSON object per line.
+
+    The field names are those of the log4j JSON templates (JsonLayout, EcsLayout, GcpLayout, Logstash) and of
+    a JSON PatternLayout with "level", "logger" and "message".
+    """
+    for line in output.splitlines():
+        line = line.strip()
+        if not (line.startswith("{") and "DefaultMuleApplication" in line):
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        level = next((record[key] for key in ("level", "log.level", "severity") if key in record), "")
+        logger = next(
+            (record[key] for key in ("logger", "loggerName", "logger_name", "log.logger") if key in record), ""
+        )
+        message = record.get("message")
+        text = message.strip() if isinstance(message, str) else ""
+        if str(level).upper() == "ERROR" and DEPLOYER_LOGGER.search(str(logger)) and text:
+            return text.splitlines()
+    return None
+
+
+def _startup_findings(
+    output: str, project: Path, properties: dict[str, str], *, fallback: bool = False
+) -> tuple[list[Finding], bool]:
+    """Return the startup failure as findings, one per problem Mule lists, and whether it comes from the test
+    environment. A problem Mule lists although it does not stop the start is a warning."""
+    found = _startup_problems(output, fallback=fallback)
+    if found is None:
         return [], False
-    message = match.group("message").strip()
-    location = CONFIG_LOCATION.search(message)
-    file = _resolve(project, location.group("file")) if location else None
-    line = int(location.group("line")) if location else None
-    environment = bool(TEST_ENVIRONMENT.match(message)) and not location
+    prefix, problems = found
+    if len(problems) > 1:
+        real = [problem for problem in problems if problem.split("]: ", 1)[-1] not in KNOWN_WARNINGS]
+        warnings = [problem for problem in problems if problem not in real] if real else []
+        problems = real + warnings if real else problems
+    else:
+        warnings = []
+    message = prefix + problems[0]
+    environment = bool(TEST_ENVIRONMENT.match(message)) and not CONFIG_LOCATION.search(message)
     advice = (
         " This comes from the test environment, not from the application: free the port or give the test a "
         "different one through a property, or provide test TLS material."
@@ -333,12 +413,22 @@ def _startup_findings(output: str, project: Path, properties: dict[str, str]) ->
             " MUnit cannot start every flow with more than one suite in one run: select a single suite with --test,"
             " or run without --test so that this script checks the start with one suite."
         )
-    text = f"The application did not start: {_masked(message, properties)}.{advice}"
     if PARSE_FAILED.search(message):
         schema = _schema_findings(output, project, properties)
         if schema:
             return schema, False
-    return [Finding(CHECK, "error", _cap(text), file, line)], environment
+    findings = []
+    for index, problem in enumerate(problems):
+        location = CONFIG_LOCATION.search(problem)
+        file = _resolve(project, location.group("file")) if location else None
+        line = int(location.group("line")) if location else None
+        if problem in warnings:
+            text = f"Mule listed this warning with the startup error; it does not stop the start: {problem}"
+            findings.append(Finding(CHECK, "warning", _cap(_masked(text, properties)), file, line))
+        else:
+            text = f"The application did not start: {_masked(prefix + problem, properties)}."
+            findings.append(Finding(CHECK, "error", _cap(text + (advice if index == 0 else "")), file, line))
+    return findings, environment
 
 
 def _schema_findings(
@@ -557,6 +647,8 @@ def _run_once(
     findings: list[Finding] = []
     status = "failed"
     startup, startup_environment = _startup_findings(output, project, properties)
+    # The plain exception text, read only for a run that is known not to have started.
+    fallback = ([], False) if startup else _startup_findings(output, project, properties, fallback=True)
     not_started = bool(startup) or bool(RUN_NOT_STARTED.search(output))
     if counts is None:
         located = parse_output(output, project)
@@ -578,6 +670,10 @@ def _run_once(
             findings = _schema_findings(output, project, properties)
         elif [finding for finding in located if finding.severity == "error"]:
             findings = [Finding(CHECK, f.severity, f.message, f.file, f.line, f.column) for f in located]
+        elif completed.returncode != 0 and GOAL_RAN.search(output) and fallback[0]:
+            findings, startup_environment = fallback
+            status = "environment" if startup_environment else "failed"
+            not_started = True
         elif completed.returncode != 0:
             kind, _ = classify_failure(output, version)
             status = "environment" if kind == "environment" else "failed"
@@ -595,6 +691,13 @@ def _run_once(
         reported = read_reports(project, before, properties)
         findings = [finding for finding, _ in reported]
         if counts["suites_not_run"] or RUN_NOT_STARTED.search(output):
+            if not startup:
+                startup, startup_environment = fallback
+            if startup:
+                # A test error for the failed deployment repeats the cause, often at a wrong location.
+                findings = [finding for finding in findings if not DEPLOYMENT_TEST_ERROR.search(finding.message)]
+            else:
+                startup = [Finding(CHECK, "error", NOT_STARTED_UNKNOWN)]
             findings = startup + findings
             status = "environment" if startup_environment else "failed"
         elif (

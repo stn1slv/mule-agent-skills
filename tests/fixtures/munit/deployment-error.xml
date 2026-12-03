@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="MULE_EE.4.9.9.orders-suite" time="0.06" failures="1" errors="1" skipped="0" tests="2">
+  <testcase time="0.03" name="orders-suite.xml" classname="MULE_EE.4.9.9.orders-suite">
+    <error>org.mule.munit.remote.exception.DeploymentException: org.mule.runtime.deployment.model.api.DeploymentException: Failed to deploy artifact [demo-app]
+Caused by: org.mule.runtime.core.api.config.ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`</error>
+  </testcase>
+  <testcase time="0.01" name="orders-reports-deployment-text" classname="MULE_EE.4.9.9.orders-suite">
+    <failure>java.lang.AssertionError: The payload was "DeploymentException: none" but expected "ok"</failure>
+  </testcase>
+</testsuite>
