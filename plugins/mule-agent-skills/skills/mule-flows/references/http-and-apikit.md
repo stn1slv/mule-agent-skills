@@ -121,7 +121,7 @@ An explicit flow mapping in the APIkit configuration also works, and gives the f
 </apikit:config>
 ```
 
-With the mapping, the router called `orders-cancel-route` and `attributes.uriParams.orderId` held the ID. The mapping worked without `content-type`, for a resource without a body and for one with a JSON body. In MUnit tests, you can enable the route flow by its own name; with a mapping the router flow alone is enough too (see MUnit tests through the router below).
+With the mapping, the router called `orders-cancel-route` and `attributes.uriParams.orderId` held the ID. The mapping worked without `content-type`, for a resource without a body and for one with a JSON body. In MUnit tests, enable the route flow by its own name.
 
 ### A 204 response
 
@@ -142,7 +142,7 @@ The router does not tell the flow which type matched. Check the shape in the flo
 
 ### MUnit tests through the router
 
-MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it). With an explicit `apikit:flow-mapping`, the router flow alone was enough: measured on Mule 4.9.9, the mapped flow ran and answered 202, with lazy start and with `-Dmunit.disable.lazy.initialization=true`.
+MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it). The same holds with an explicit `apikit:flow-mapping`: measured on Mule 4.9.9 in a suite with one test and the default lazy start, the router answered 501 when only the router flow was enabled. A test can pass without the route flow only because another test of the same suite enables it, so enable the route flow in every test.
 
 ```xml
 <munit:enable-flow-sources>

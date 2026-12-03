@@ -54,3 +54,5 @@ B,3
 ## Java output
 
 `output application/java` produces Java objects (maps, lists, strings, numbers), for example to set a variable that later processors read with selectors. It has no text form: `dw_run.py` shows it as DataWeave, with `media_type` `application/dw`.
+
+`skipNullOn` is a JSON and XML writer option. Measured with `dw_run.py` on Mule 4.9.9: `output application/java skipNullOn="everywhere"` failed at run time with "Option `skipNullOn` is not valid". To leave out a null field in Java output, write the key conditionally: `(middleName: payload.middleName) if (payload.middleName != null)`.
