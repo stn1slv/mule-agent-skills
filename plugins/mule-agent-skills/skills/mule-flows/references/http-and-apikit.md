@@ -26,6 +26,8 @@ A wrong order, such as `http:headers` after `http:uri-params`, fails validation 
 </http:request>
 ```
 
+`http:query-params` encodes each value once, so give it the decoded value. Measured on Mule 4.9.9 against a local listener, reading the decoded `queryParams` on the server: the value `a+b&c=d e` arrived as `a+b&c=d e`, but the already encoded value `a%2Bb%26c%3D` (a skip token copied from a next-page link) arrived as `a%2Bb%26c%3D` instead of `a+b&c=`, because its `%` was encoded again. To follow a next-page link, decode the token first, or pass the full absolute link unchanged as `url` (a `url` ignores the host, port and base path of the configuration): the `url` kept its encoding, and the server read `a+b&c=`. This was measured for `http:query-params` and for a `url` without `config-ref`, not for `http:uri-params` or the `path`.
+
 ## Element order inside `http:listener`
 
 1. a redelivery policy

@@ -40,6 +40,8 @@ Write every value in double quotes: `port: "8081"`. The error appears only when 
 
 A tab in the indentation also stops the start: "Couldn't read from file dev.yaml: while scanning for the next token".
 
+A YAML list is read as one text value with the items joined by commas. Measured on Mule 4.9.9: a block list (`- alpha`, `- beta`) gave the String `"alpha,beta"` through `p()` and through `${...}`, and an inline list (`[gamma, delta]`) gave `"gamma,delta"` through `p()`. Split it in DataWeave (`p('orders.regions') splitBy ","`), and do not use a list for items that contain a comma. Each item follows the text rule above, so quote items that look like numbers or booleans: `["400", "404"]` (read in the Mule 4.9.9 code, not measured).
+
 ## Keys written twice
 
 - The same key twice under the same parent: the later value wins, without an error.
