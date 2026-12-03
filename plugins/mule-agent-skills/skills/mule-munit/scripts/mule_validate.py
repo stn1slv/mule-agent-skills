@@ -51,9 +51,11 @@ Exit codes: 0 clean, 1 application errors, 2 usage error, 3 partial or environme
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -112,6 +114,8 @@ ENVIRONMENT_PATTERNS = (
         ),
     ),
 )
+# Offline Maven names the artifact it could not find as group:artifact:type[:classifier]:version.
+NOT_DOWNLOADED = re.compile(r"the artifact ([\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+)?:[\w.-]+) has not been downloaded")
 ENVIRONMENT_ADVICE = {
     "java": "Set JAVA_HOME to a JDK 17 installation, the version Mule 4.9 requires.",
     "maven-incompatible": (
@@ -226,9 +230,61 @@ def classify_failure(output: str, version: str | None) -> tuple[str, list[Findin
             continue
         artifacts = ", ".join(dict.fromkeys(UNRESOLVED_ARTIFACT.findall(output))) or "see the Maven output"
         advice = ENVIRONMENT_ADVICE[kind].format(version=version or "(unknown version)", artifacts=artifacts)
+        if kind == "offline":
+            advice += _local_versions_hint(output)
         message = f"Maven could not run the check ({kind}). {advice} Maven said: {_excerpt(output)}"
         return "environment", [Finding(CHECK, "error", _cap(message))]
     return "errors", [Finding(CHECK, "error", _cap(f"Maven failed without a recognised error: {_excerpt(output)}"))]
+
+
+def _local_repository() -> Path:
+    """Maven's local repository: -Dmaven.repo.local in MAVEN_OPTS, else ~/.m2/repository."""
+    with contextlib.suppress(ValueError):  # unbalanced quotes
+        for option in shlex.split(os.environ.get("MAVEN_OPTS", "")):
+            if option.startswith("-Dmaven.repo.local="):
+                return Path(option.split("=", 1)[1]).expanduser()
+    return Path.home() / ".m2" / "repository"
+
+
+def _local_versions(group: str, artifact: str, extension: str, classifier: str | None) -> list[str]:
+    """The versions of an artifact whose exact file (same type and classifier) is in the local repository.
+
+    A failed download leaves a version folder with only .lastUpdated files, and a folder may hold only the
+    .pom or the jar without the classifier; neither counts.
+    """
+    if ".." in group.split(".") or artifact in (".", ".."):
+        return []
+    folder = _local_repository().joinpath(*group.split("."), artifact)
+    suffix = f"-{classifier}.{extension}" if classifier else f".{extension}"
+    found: list[str] = []
+    with contextlib.suppress(OSError):
+        found = [entry.name for entry in folder.iterdir() if (entry / f"{artifact}-{entry.name}{suffix}").is_file()]
+    return sorted(found, key=_version_key, reverse=True)
+
+
+def _version_key(version: str) -> tuple[tuple[int, ...], int, str]:
+    """Sort key: the numbers, then a release before its qualified versions (2.5.4 after 2.5.4-SNAPSHOT)."""
+    base, _, qualifier = version.partition("-")
+    numbers = tuple(int(part) if part.isascii() and part.isdigit() else -1 for part in base.split("."))
+    return numbers, 0 if qualifier else 1, qualifier
+
+
+def _local_versions_hint(output: str) -> str:
+    """Name the versions the local repository has of each artifact that offline Maven could not find."""
+    hints = []
+    for coordinates in dict.fromkeys(NOT_DOWNLOADED.findall(output)):
+        parts = coordinates.split(":")
+        group, artifact, extension, wanted = parts[0], parts[1], parts[2], parts[-1]
+        classifier = parts[3] if len(parts) == 5 else None
+        versions = [found for found in _local_versions(group, artifact, extension, classifier) if found != wanted]
+        if versions:
+            hints.append(
+                f" The local repository has {group}:{artifact} in versions {', '.join(versions[:10])}, "
+                f"not {wanted}: use one of them."
+            )
+        else:
+            hints.append(f" The local repository has no version of {group}:{artifact}; check its group and name.")
+    return "".join(hints)
 
 
 def _excerpt(output: str, limit: int = 5) -> str:
