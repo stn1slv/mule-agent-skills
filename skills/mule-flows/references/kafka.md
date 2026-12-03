@@ -2,6 +2,17 @@
 
 This page lists what was read from the Kafka connector 4.12.2 (its schema and classes) and what was measured without a broker. How acknowledgment and seek behave against a real broker was not measured: verify those in your environment before you rely on them.
 
+## Publish
+
+`key` is an attribute, not a child element. The child elements come in this order: `kafka:message`, then `kafka:headers`. Writing `<kafka:key>` as a child element, or putting `kafka:headers` before `kafka:message`, fails schema validation (`cvc-complex-type.2.4.a`).
+
+```xml
+<kafka:publish config-ref="kafka-producer-config" topic="${kafka.topic.orders}" key="#[vars.orderId]">
+  <kafka:message><![CDATA[#[payload]]]></kafka:message>
+  <kafka:headers><![CDATA[#[output application/java --- {"x-correlation-id": correlationId}]]]></kafka:headers>
+</kafka:publish>
+```
+
 ## Connection defaults that can lose records
 
 Read from the connector schema:
