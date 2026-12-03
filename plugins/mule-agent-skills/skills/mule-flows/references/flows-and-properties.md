@@ -43,6 +43,26 @@ Use `default` for a value that can be missing: `payload.items default []`.
 - MUnit starts only the flows a test uses, unless it runs with `--check-all-flows`. Even then it does not run them: an unknown DataWeave function shows only when a test runs that expression.
 - A logger expression is evaluated only when the logger's level is enabled.
 
+## Loops over pages
+
+Do not page through an API with a flow or sub-flow that calls itself. Measured on Mule 4.9.9 in MUnit tests, with one `choice` and one `flow-ref` per level: a sub-flow that called itself worked at 30 levels and logged "Found a possible infinite recursion"; at 50 levels it failed with `MULE:CRITICAL` "Too many nested child contexts", which an `on-error-continue` without a type around it did not catch. A private flow that called itself worked at 30 levels and hung at 50 (the test hit its 15-second timeout). Deeper nesting per level may fail earlier.
+
+Loop with `foreach` over a fixed range and a flag that turns the remaining rounds into no-ops:
+
+```xml
+<set-variable variableName="done" value="#[output application/java --- false]"/>
+<foreach collection="#[1 to (p('orders.maxPages') as Number)]">
+  <choice>
+    <when expression="#[not vars.done]">
+      <flow-ref name="orders-fetch-page"/>
+      <set-variable variableName="done" value="#[output application/java --- isEmpty(vars.nextPage)]"/>
+    </when>
+  </choice>
+</foreach>
+```
+
+Measured on Mule 4.9.9 with a page sub-flow that set an XML payload and `vars.nextPage`: the loop stopped calling after 3 pages and `vars.done` was `true`. A `foreach` over 1 to 10000 that did 3 pages and about 9,997 empty rounds took 0.22 seconds of test time. After the loop the payload was the one from before the loop again, so keep the cursor and the collected results in variables. Check `vars.done` after the loop: when it is still `false`, the range was too small, so fail the run instead of treating the result as complete or saving a new cursor.
+
 ## Schedulers
 
 A scheduler starts a flow on a timer. Set `disallowConcurrentExecution="true"` so a run does not start while the previous one is still running:
