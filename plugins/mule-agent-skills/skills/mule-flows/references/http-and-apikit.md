@@ -130,6 +130,12 @@ The router validates the request body against the specification.
 - An optional property (`currency?: string`) does not accept `null`. Measured with APIkit 1.11.5 and a RAML type: a body with `"currency": null` got 400. A client that calls an API behind APIkit must leave null fields out, for example with `output application/json skipNullOn="everywhere"`.
 - A field the type does not declare is accepted without an error when the type is open, which is the RAML 1.0 default (`additionalProperties` is `true` unless the type sets it to `false`). Not measured with APIkit. A misspelled or renamed field therefore passes the router, and an implementation that reads the declared name never sees it. When you call another API, send the field names of its published specification, not the names your own model uses.
 
+### A union type in the request body
+
+A specification can allow more than one body shape, for example `type: OrderRequest | OrderBatch` with an object type and an array type. Measured with APIkit 1.11.5 on Mule 4.9.9, with an object type and an array type with `minItems: 1`: the router passed both an object and an array to the same flow, and answered 400 for a body that matched neither (an object without the required fields, a JSON string, an empty array).
+
+The router does not tell the flow which type matched. Check the shape in the flow, `#[payload is Array]`, before you read fields, and do not choose the path from a property or a flag alone. A selector on the wrong shape does not fail where you expect. Measured with `dw_run.py` on Mule 4.9.9: on an array, `payload.status == 'NEW'` is `false`, because `payload.status` is the list of every item's `status`; on an object whose first field is a string, `payload[0]` is that string, and `.orderId` on it raises an error. When a flag selects which contract is active, check the body shape too and reject a mismatch with 400.
+
 ### MUnit tests through the router
 
 MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it).

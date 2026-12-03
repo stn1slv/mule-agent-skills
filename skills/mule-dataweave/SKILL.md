@@ -15,6 +15,14 @@ Models often write DataWeave that looks right and gives a different result: a fu
 
 Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. This holds for `python3` too: when your own `python3` command, such as an inline script, was refused, the `python3 <skill-dir>/scripts/...` commands are still separate commands, so try them. The JSON output is short: read it as it is.
 
+## Related skills
+
+A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
+
+- `mule-flows`: flows, sub-flows, global elements, HTTP, APIkit, SOAP, Kafka, and error handlers in `src/main/mule`.
+- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
+- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+
 ## Step 1: Read before you write
 
 - The flow around the script: what reaches it (`payload`, `vars`, `attributes`) and with which media type. A payload from an HTTP request or a listener is read with its `Content-Type`; a variable set with `target` holds what that processor returned.

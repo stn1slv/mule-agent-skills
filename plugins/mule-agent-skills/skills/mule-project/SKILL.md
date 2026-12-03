@@ -15,6 +15,14 @@ The tests of a Mule project run in one environment, usually `test` (the `mule.en
 
 Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. This holds for `python3` too: when your own `python3` command, such as an inline script, was refused, the `python3 <skill-dir>/scripts/...` commands are still separate commands, so try them. The JSON output is short: read it as it is.
 
+## Related skills
+
+A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
+
+- `mule-flows`: flows, sub-flows, global elements, HTTP, APIkit, SOAP, Kafka, and error handlers in `src/main/mule`.
+- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
+- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
+
 ## Step 1: Read before you change
 
 - The `<configuration-properties>` and `<secure-properties:config>` elements (often in `src/main/mule/global-config.xml`): which files they load, and the default `mule.env` in a `<global-property>`.

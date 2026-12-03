@@ -15,6 +15,14 @@ Models often get the Mule DSL wrong in ways that look right: an element in the w
 
 Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. The JSON output is short: read it as it is.
 
+## Related skills
+
+A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
+
+- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
+- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
+- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+
 ## Step 1: Load the conventions
 
 ```
@@ -43,14 +51,16 @@ Load only the reference you need:
 
 | You are working on | Read |
 |---|---|
-| HTTP listener or request, OAuth client credentials on a request, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
+| HTTP listener or request, OAuth client credentials on a request, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, a request body that allows more than one type, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
 | Error handlers, error mappings, raised errors, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read | [error-handling.md](references/error-handling.md) |
-| Flows, sub-flows, variables, properties, expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
+| Flows, sub-flows, variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
 | SOAP services: Web Service Consumer or HTTP, RPC WSDLs, the envelope and WS-Security, reading replies and faults | [soap.md](references/soap.md) |
 | Kafka listener, publish, consume: defaults that can lose records, binary headers, what to verify against a broker | [kafka.md](references/kafka.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 
 Keep the change small. Put every element in the order its schema requires: the references list the orders that are easy to get wrong.
+
+When the task needs DataWeave scripts and `.dwl` modules, MUnit tests, new projects, `pom.xml` or property files, load the matching related skill above before you write them.
 
 ## Step 4: Check, fix, check again
 

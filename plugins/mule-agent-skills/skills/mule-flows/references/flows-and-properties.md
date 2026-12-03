@@ -12,6 +12,7 @@ A Mule 4 event holds `payload` (the message body), `attributes` (metadata from t
 
 - `${key}` is a property. Mule replaces it once, when the application starts, from the property files, `global-property` elements or system properties. It works in any attribute.
 - `#[...]` is a DataWeave expression, evaluated for each event. Inside it, read a property with `p('key')`.
+- `p('key')` does not fail for a key that no file defines. Measured on Mule 4.9.9: it returned `null` without an error, and `p('key') default "x"` gave `x`. Give an optional property its default with `default`; it needs no `try`. A missing `${key}` stops the start (below); a missing `p('key')` does not.
 - Any other attribute value is plain text, taken as written. Measured: `value='"The order is locked"'` stored the text with both quote characters. Write plain text without quotes, `value="The order is locked"`, or as an expression, `value="#['The order is locked']"`.
 
 A property file is loaded with `<configuration-properties file="${mule.env}.yaml"/>`, usually in the global configuration file. Every `${key}` must be defined for every environment, or the application does not start. Keys in YAML files are nested: `customers: { sys: { host: ... } }` is read as `${customers.sys.host}`.
