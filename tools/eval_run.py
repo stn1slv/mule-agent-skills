@@ -6,8 +6,12 @@ Usage:
 
 The run is isolated from this machine's own Claude Code setup: CLAUDE_CONFIG_DIR
 points to a separate, clean configuration folder (log in there once, with the
-subscription that pays for the runs), so no plugins, skills, memory or global
-CLAUDE.md are loaded. The agent works in a fresh copy of the task's starter
+subscription that pays for the runs). That folder alone does not isolate the
+run: the claude.ai login syncs its skills, plugins and MCP connectors, and the
+CLAUDE.md search from the workspace up reaches ~/.claude/CLAUDE.md (seen in
+the runs before this was fixed). So the run's settings switch off those syncs,
+the connectors, auto-memory and every CLAUDE.md, and --strict-mcp-config
+drops other MCP servers; only the plugin under test adds skills. The agent works in a fresh copy of the task's starter
 outside the repository. It may use the file tools in that copy and run ``mvn``
 through Bash; everything else is denied (--permission-mode dontAsk), including
 web access. Maven 3.9 and JDK 17 come first on the PATH.
@@ -157,6 +161,16 @@ def plugin_hash(plugin: Path) -> str:
     return digest.hexdigest()
 
 
+# Settings that keep this machine's own setup out of the run (measured with a one-turn run's init event).
+ISOLATION: dict[str, Any] = {
+    "syncClaudeAiSkills": False,
+    "syncClaudeAiPlugins": False,
+    "disableClaudeAiConnectors": True,
+    "autoMemoryEnabled": False,
+    "claudeMdExcludes": ["**/CLAUDE.md", "**/.claude/rules/**"],
+}
+
+
 def sandbox_settings(workspace: Path, java_tmp: Path, cli_tmp: Path, plugin: Path | None = None) -> dict[str, Any]:
     """Claude Code's Bash sandbox for the run: every command and its children (mvn, java, Mule, scripts).
 
@@ -171,6 +185,7 @@ def sandbox_settings(workspace: Path, java_tmp: Path, cli_tmp: Path, plugin: Pat
     write = [workspace, java_tmp, cli_tmp]
     read = [*write, MAVEN_HOME, JAVA_HOME, home / ".m2" / "repository", *([plugin] if plugin is not None else [])]
     return {
+        **ISOLATION,
         "sandbox": {
             "enabled": True,
             "failIfUnavailable": True,
@@ -182,7 +197,7 @@ def sandbox_settings(workspace: Path, java_tmp: Path, cli_tmp: Path, plugin: Pat
                 "allowWrite": [str(path.resolve()) for path in write],
             },
             "network": {"allowedDomains": [], "strictAllowlist": True, "allowLocalBinding": True},
-        }
+        },
     }
 
 
@@ -227,6 +242,7 @@ def agent_command(
         *allowed_tools(workspace, plugin),
         "--disallowedTools",
         *DENIED_TOOLS,
+        "--strict-mcp-config",
         "--no-session-persistence",
     ]
 

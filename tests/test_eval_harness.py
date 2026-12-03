@@ -157,6 +157,7 @@ def test_the_agent_command_denies_everything_not_allowed(tmp_path):
         assert tool not in allowed
         assert f"{tool}(/{tmp_path.resolve()}/**)" in allowed
     assert "WebFetch" in command[command.index("--disallowedTools") :]
+    assert "--strict-mcp-config" in command
     assert command[command.index("--model") + 1] == "claude-sonnet-5-5"
 
 
@@ -421,6 +422,15 @@ def test_the_sandbox_denies_home_and_existing_temp_entries_but_opens_the_run(tmp
     assert sandbox["network"] == {"allowedDomains": [], "strictAllowlist": True, "allowLocalBinding": True}
     assert sandbox["allowUnsandboxedCommands"] is False
     assert sandbox["autoAllowBashIfSandboxed"] is False
+
+
+def test_the_run_settings_keep_the_machine_setup_out(tmp_path):
+    settings = eval_run.sandbox_settings(tmp_path / "ws", tmp_path / "tmp", tmp_path / "cli")
+    assert settings["syncClaudeAiSkills"] is False
+    assert settings["syncClaudeAiPlugins"] is False
+    assert settings["disableClaudeAiConnectors"] is True
+    assert settings["autoMemoryEnabled"] is False
+    assert "**/CLAUDE.md" in settings["claudeMdExcludes"]
 
 
 def test_temp_entries_leave_out_the_cli_folder_and_refuse_pattern_names(tmp_path, monkeypatch):
