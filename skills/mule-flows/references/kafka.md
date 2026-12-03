@@ -2,6 +2,17 @@
 
 This page lists what was read from the Kafka connector 4.12.2 (its schema and classes) and what was measured without a broker. How acknowledgment and seek behave against a real broker was not measured: verify those in your environment before you rely on them.
 
+## Publish
+
+`key` is an attribute, not a child element. The child elements come in this order: `kafka:message`, then `kafka:headers`. Writing `<kafka:key>` as a child element, or putting `kafka:headers` before `kafka:message`, fails schema validation (`cvc-complex-type.2.4.a`).
+
+```xml
+<kafka:publish config-ref="kafka-producer-config" topic="${kafka.topic.orders}" key="#[vars.orderId]">
+  <kafka:message><![CDATA[#[payload]]]></kafka:message>
+  <kafka:headers><![CDATA[#[output application/java --- {"x-correlation-id": correlationId}]]]></kafka:headers>
+</kafka:publish>
+```
+
 ## Connection defaults that can lose records
 
 Read from the connector schema:
@@ -17,7 +28,12 @@ Read from the connector classes (`KafkaRecordAttributes`):
 
 - `attributes.key` is binary (an `InputStream`), and `attributes.headers` is a map of byte arrays. Read them with `as String {encoding: "UTF-8"}` (for example `attributes.headers.'x-retry-count' as String {encoding: "UTF-8"}`), and use the same header name when you write and read: header names are case-sensitive.
 - The attributes also hold `topic`, `partition`, `offset` and `creationTimestamp` (a date-time). `consumerCommitKey` comes from `ConsumerContext`, which these attributes extend.
+- A manual commit is `kafka:commit` with the key in its `commitKey` attribute (Kafka connector 4.12.2 schema); `consumerCommitKey` is the name of the listener attribute, not of the operation. The `commitKey` description in the schema says the operation is valid only in a flow that a message listener starts. Not measured: see the list below before you plan a manual commit after `kafka:consume`.
 - The record value is binary too. Guard against a record with no value (a tombstone) before you read it: check `isEmpty(payload)`, which is true for both a null and an empty payload.
+
+## Batch message listener
+
+`kafka:batch-message-listener` starts a flow with several records at once. Its attributes are `config-ref`, `ackMode`, `pollTimeout` and `pollTimeoutTimeUnit`, `parallelConsumersAmount` and `primaryNodeOnly` (Kafka connector 4.12.2 schema). The size of a batch is `recordLimit` on the consumer connection (default 500). The connector reference (4.12) gives its output as an array of records, each with a binary `payload` and the record `attributes`, and the event's attributes as the consumer context. Not measured: check the shape on a broker before you rely on it, and build the test data of a mocked batch in the same shape.
 
 ## Measured without a broker (Mule 4.9.9)
 

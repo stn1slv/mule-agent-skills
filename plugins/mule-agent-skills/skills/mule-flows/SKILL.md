@@ -15,6 +15,14 @@ Models often get the Mule DSL wrong in ways that look right: an element in the w
 
 Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. The JSON output is short: read it as it is.
 
+## Related skills
+
+A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
+
+- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
+- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
+- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+
 ## Step 1: Load the conventions
 
 ```
@@ -43,14 +51,16 @@ Load only the reference you need:
 
 | You are working on | Read |
 |---|---|
-| HTTP listener or request, OAuth client credentials on a request, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
-| Error handlers, error mappings, raised errors, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read | [error-handling.md](references/error-handling.md) |
-| Flows, sub-flows, variables, properties, expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
+| HTTP listener or request, OAuth client credentials on a request and token errors, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, a request body that allows more than one type, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
+| Error handlers, error mappings, raised errors, retries with `until-successful`, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read | [error-handling.md](references/error-handling.md) |
+| Flows, sub-flows, loops over pages (use `foreach`, not a flow that calls itself), variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
 | SOAP services: Web Service Consumer or HTTP, RPC WSDLs, the envelope and WS-Security, reading replies and faults | [soap.md](references/soap.md) |
-| Kafka listener, publish, consume: defaults that can lose records, binary headers, what to verify against a broker | [kafka.md](references/kafka.md) |
+| Kafka listener, batch listener, publish, consume: defaults that can lose records, binary headers, what to verify against a broker | [kafka.md](references/kafka.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 
 Keep the change small. Put every element in the order its schema requires: the references list the orders that are easy to get wrong.
+
+When the task needs DataWeave scripts and `.dwl` modules, MUnit tests, new projects, `pom.xml` or property files, load the matching related skill above before you write them.
 
 ## Step 4: Check, fix, check again
 
@@ -87,6 +97,20 @@ Exit 3 from either Maven check means the check could not finish; it says nothing
 If the project has no MUnit tests, say that the runtime check did not run. Add a test for new behaviour when the task asks for tests or the project already tests similar flows. A test that calls an APIkit API over HTTP must enable both the router flow and the implementation flow of the operation as flow sources, besides any stub flow it uses (see [http-and-apikit.md](references/http-and-apikit.md)). When only a test you added fails while the application starts, check the test setup as well as the new flow.
 
 A check counts as passed only with exit 0 and, for the lint and the validation, `"complete": true`.
+
+## Official MuleSoft documentation
+
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+
+- Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt
+- HTTP Connector: https://docs.mulesoft.com/http-connector/llms.txt
+- APIkit: https://docs.mulesoft.com/apikit/llms.txt
+- Web Service Consumer Connector: https://docs.mulesoft.com/web-service-consumer-connector/llms.txt
+- Apache Kafka Connector: https://docs.mulesoft.com/kafka-connector/llms.txt
+- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
+- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
+- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
+- Without web access, skip this step and say which facts you could not check.
 
 ## When you are done
 

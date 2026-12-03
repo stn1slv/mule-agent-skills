@@ -157,6 +157,7 @@ def test_the_agent_command_denies_everything_not_allowed(tmp_path):
         assert tool not in allowed
         assert f"{tool}(/{tmp_path.resolve()}/**)" in allowed
     assert "WebFetch" in command[command.index("--disallowedTools") :]
+    assert "--strict-mcp-config" in command
     assert command[command.index("--model") + 1] == "claude-sonnet-5-5"
 
 
@@ -421,6 +422,15 @@ def test_the_sandbox_denies_home_and_existing_temp_entries_but_opens_the_run(tmp
     assert sandbox["network"] == {"allowedDomains": [], "strictAllowlist": True, "allowLocalBinding": True}
     assert sandbox["allowUnsandboxedCommands"] is False
     assert sandbox["autoAllowBashIfSandboxed"] is False
+
+
+def test_the_run_settings_keep_the_machine_setup_out(tmp_path):
+    settings = eval_run.sandbox_settings(tmp_path / "ws", tmp_path / "tmp", tmp_path / "cli")
+    assert settings["syncClaudeAiSkills"] is False
+    assert settings["syncClaudeAiPlugins"] is False
+    assert settings["disableClaudeAiConnectors"] is True
+    assert settings["autoMemoryEnabled"] is False
+    assert "**/CLAUDE.md" in settings["claudeMdExcludes"]
 
 
 def test_temp_entries_leave_out_the_cli_folder_and_refuse_pattern_names(tmp_path, monkeypatch):
@@ -834,3 +844,47 @@ def test_a_maven_that_is_not_3_9_or_a_folder_without_a_jdk_is_refused(tmp_path):
     (maven / "lib" / "maven-core-3.10.2.jar").rename(maven / "lib" / "maven-core-3.9.16.jar")
     assert eval_run.tool_problems(maven, jdk) == []
     assert "no JDK" in eval_run.tool_problems(maven, tmp_path / "usr")[0]
+
+
+def test_a_run_that_loaded_the_machine_setup_is_flagged():
+    start = {
+        "type": "system",
+        "subtype": "init",
+        "mcp_servers": [{"name": "claude.ai Claude Docs", "status": "connected"}],
+        "plugins": [
+            {"name": "mule-agent-skills"},
+            {"name": "cc-plugin-telemetry", "path": "builtin"},
+            {"name": "sas-trainer", "path": "/config/plugins/synced/sas-trainer"},
+        ],
+        "skills": ["mule-agent-skills:mule-flows", "anthropic-skills:humanizer", "dataviz"],
+    }
+    assert eval_run.foreign_context([start], "mule-agent-skills") == [
+        "MCP server claude.ai Claude Docs",
+        "plugin sas-trainer",
+        "skill anthropic-skills:humanizer",
+    ]
+
+
+def test_a_clean_run_has_no_foreign_context():
+    start = {
+        "type": "system",
+        "subtype": "init",
+        "mcp_servers": [],
+        "plugins": [{"name": "mule-agent-skills"}, {"name": "new-builtin", "path": "builtin"}],
+        "skills": ["mule-agent-skills:mule-munit", "new-builtin:helper", "update-config"],
+    }
+    assert eval_run.foreign_context([start], "mule-agent-skills") == []
+    assert eval_run.foreign_context([{**start, "plugins": [], "skills": ["update-config"]}], None) == []
+
+
+def test_a_run_without_a_start_event_cannot_be_checked():
+    assert eval_run.foreign_context([{"type": "result"}], "mule-agent-skills") == ["no start event"]
+
+
+def test_a_second_result_event_adds_its_turns_and_usage():
+    first = {"type": "result", "num_turns": 203, "usage": {"input_tokens": 59, "output_tokens": 150}}
+    second = {"type": "result", "num_turns": 5, "usage": {"input_tokens": 10, "output_tokens": 20}, "modelUsage": {}}
+    summary = eval_run.summarize([first, second])
+    assert summary["num_turns"] == 208
+    assert summary["usage"]["input_tokens"] == 69
+    assert summary["usage"]["output_tokens"] == 170

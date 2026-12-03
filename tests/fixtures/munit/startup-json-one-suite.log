@@ -1,0 +1,72 @@
+[INFO] Scanning for projects...
+[INFO] --- munit:3.4.0:test (test) @ demo-app ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] Copying files to /work/path
+[INFO] Running MULE_EE with version 4.9.9
+
+
+org.mule.runtime.api.lifecycle.LifecycleException: Already in lifecycle phase 'dispose' for object 'org.mule.runtime.config.internal.registry.BaseSpringRegistry@2108f3d6', cannot fire the same phase twice
+Caused by: java.lang.IllegalStateException: Already in lifecycle phase 'dispose' for object 'org.mule.runtime.config.internal.registry.BaseSpringRegistry@2108f3d6', cannot fire the same phase twice
+{"timestamp":"2026-12-03T14:48:40,173","level":"ERROR","logger":"org.mule.runtime.module.deployment.impl.internal.application.DefaultMuleApplication","message":"org.mule.runtime.core.api.config.ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`\n[global-config.xml:27]: Connection is not secure. Should use `HTTPS`\n[orders.xml:6]: Invalid input \"-h\", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):\n"}
+org.mule.runtime.core.api.config.ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`
+[global-config.xml:27]: Connection is not secure. Should use `HTTPS`
+[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):
+
+{"timestamp":"2026-12-03T14:48:40,217","level":"ERROR","logger":"org.mule.runtime.module.deployment.internal.DefaultArchiveDeployer","message":"Failed to deploy artifact [demo-app]"}
+org.mule.runtime.deployment.model.api.DeploymentException: Failed to deploy artifact [demo-app]
+Caused by: org.mule.runtime.api.exception.MuleRuntimeException: org.mule.runtime.deployment.model.api.DeploymentInitException: ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`
+[global-config.xml:27]: Connection is not secure. Should use `HTTPS`
+[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):
+
+Caused by: org.mule.runtime.deployment.model.api.DeploymentInitException: ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`
+[global-config.xml:27]: Connection is not secure. Should use `HTTPS`
+[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):
+
+Caused by: org.mule.runtime.core.api.config.ConfigurationException: org.mule.runtime.core.api.config.ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`
+[global-config.xml:27]: Connection is not secure. Should use `HTTPS`
+[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):
+
+Caused by: org.mule.runtime.api.exception.MuleRuntimeException: org.mule.runtime.core.api.config.ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`
+[global-config.xml:27]: Connection is not secure. Should use `HTTPS`
+[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):
+
+Caused by: org.mule.runtime.core.api.config.ConfigurationException: [global-config.xml:21]: Connection is not secure. Should use `HTTPS`
+[global-config.xml:27]: Connection is not secure. Should use `HTTPS`
+[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- (line 2, column 21):
+
+
+
+
+
+
+
+[INFO] ===============================================================================
+[INFO] MUnit Coverage Summary
+[INFO] ===============================================================================
+[INFO]  * Resources: 0 - Flows: 0 - Processors: 0
+[INFO]  * Application Coverage: N/A
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> orders-suite.xml (No tests run) <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	0
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  11.715 s
+[INFO] Finished at: 2026-12-03T14:48:41+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project demo-app: Build Failed: MUnit Tests Failed -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

@@ -1,4 +1,4 @@
-.PHONY: setup test lint format build clean
+.PHONY: setup test lint format build clean upgrade-deps
 
 setup:
 	uv sync
@@ -18,6 +18,10 @@ format:
 
 build:
 	uv run python tools/build.py
+
+upgrade-deps:
+	uv lock --upgrade
+	uv sync
 
 clean:
 	rm -rf .venv .pytest_cache .mypy_cache .ruff_cache dist

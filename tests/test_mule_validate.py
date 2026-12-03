@@ -600,3 +600,46 @@ def test_real_maven_run(tmp_path, change, status):
     if change and "missing-" in change[1]:
         name = change[1].split('"')[1]
         assert any(name in finding["message"] for finding in result["findings"]), result
+
+
+OFFLINE_MISSING = (
+    "[ERROR] Failed to execute goal on project demo-app: Could not resolve dependencies for project "
+    "com.example:demo-app:mule-application:1.0.0-SNAPSHOT\n"
+    "[ERROR] dependency: org.mule.modules:mule-json-module:jar:mule-plugin:2.5.3 (compile)\n"
+    "[ERROR] \tCannot access mulesoft-releases (https://repository.mulesoft.org/releases/) in offline mode and "
+    "the artifact org.mule.modules:mule-json-module:jar:mule-plugin:2.5.3 has not been downloaded from it before.\n"
+)
+
+
+def test_offline_names_the_versions_in_the_local_repository(tmp_path, monkeypatch):
+    module = tmp_path / "org" / "mule" / "modules" / "mule-json-module"
+    for version in ("2.4.2", "2.5.11", "2.5.4"):
+        (module / version).mkdir(parents=True)
+        (module / version / f"mule-json-module-{version}-mule-plugin.jar").write_bytes(b"")
+    (module / "2.5.3").mkdir()
+    (module / "2.5.3" / "mule-json-module-2.5.3-mule-plugin.jar.lastUpdated").write_text("failed")
+    (module / "2.6.0").mkdir()  # the pom and a jar without the classifier: not the artifact Maven needs
+    (module / "2.6.0" / "mule-json-module-2.6.0.pom").write_text("<project/>")
+    (module / "2.6.0" / "mule-json-module-2.6.0.jar").write_bytes(b"")
+    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    kind, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
+    assert kind == "environment"
+    hint = "The local repository has org.mule.modules:mule-json-module in versions 2.5.11, 2.5.4, 2.4.2, not 2.5.3"
+    assert hint in finding.message
+    assert finding.message.index(hint) < finding.message.index("Maven said:")
+
+
+def test_offline_with_no_local_version_says_to_check_the_coordinates(tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
+    assert "has no version of org.mule.modules:mule-json-module; check its group and name" in finding.message
+
+
+def test_a_release_sorts_after_its_snapshot():
+    versions = ["2.5.4-SNAPSHOT", "2.5.11", "2.5.4", "2.10.0-rc1"]
+    assert sorted(versions, key=mule_validate._version_key, reverse=True) == [
+        "2.10.0-rc1",
+        "2.5.11",
+        "2.5.4",
+        "2.5.4-SNAPSHOT",
+    ]

@@ -15,6 +15,14 @@ Models often write MUnit XML that looks right and does not work: a mock that nev
 
 Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. The JSON output is short: read it as it is.
 
+## Related skills
+
+A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
+
+- `mule-flows`: flows, sub-flows, global elements, HTTP, APIkit, SOAP, Kafka, and error handlers in `src/main/mule`.
+- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
+- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+
 ## Step 1: Load the conventions
 
 ```
@@ -46,11 +54,13 @@ Load only the reference you need:
 | You are working on | Read |
 |---|---|
 | Suite file, test structure, global names in suites, parameterized suites, `set-event`, test data files, HTTP entry tests (JSON body, correlation ID) | [suites-and-events.md](references/suites-and-events.md) |
-| `mock-when`, `then-return`, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
+| `mock-when`, `then-return`, `then-call` for a different answer on each call, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
 | `assert-that`, `assert`, expected errors, error responses | [assertions-and-errors.md](references/assertions-and-errors.md) |
 | Coverage results, limits, uncovered lines, flows of a library that the project imports | [coverage.md](references/coverage.md) |
 
 Put the elements of a test in schema order: `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Never add `ignore="true"` to a test.
+
+Start every inline expression in a test or a stub that reads `attributes` with `output application/java ---`, for example `#[output application/java --- if (attributes.statusCode == 200) 'ok' else 'failed']`. Without it, an expression that also reads a JSON `payload` fails with "Unable to infer a output media type" (measured on Mule 4.9.9).
 
 ## Step 5: Run, fix, run again
 
@@ -89,6 +99,17 @@ A refused script, pipe or combined command does not mean that these commands are
 ## Step 6: Coverage
 
 When the task asks for coverage, or the project's limit fails the build, read `coverage` in the output of the full run. It is `null` when the project does not switch MUnit coverage on; say so instead of guessing a number. `uncovered` lists the flows with processors no test ran, with their lines: write tests that reach those lines (see [coverage.md](references/coverage.md)). Change the coverage limits or ignore lists in `pom.xml` only when the task asks for it, except for a configuration file that comes from a dependency (see [coverage.md](references/coverage.md)).
+
+## Official MuleSoft documentation
+
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+
+- MUnit: https://docs.mulesoft.com/munit/llms.txt
+- Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt
+- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
+- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
+- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
+- Without web access, skip this step and say which facts you could not check.
 
 ## When you finish
 

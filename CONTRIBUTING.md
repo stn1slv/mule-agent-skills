@@ -11,6 +11,7 @@ make setup   # install the development tools
 make lint    # ruff check and format, mypy, and the private identifier guard
 make test    # unit tests
 make build   # build the skills and the plugin
+make upgrade-deps   # update the development tools in uv.lock
 ```
 
 Run `make lint` and `make test` before you open a pull request. CI runs the lint on Python 3.9 and the tests on Python 3.9, 3.14 and 3.15.

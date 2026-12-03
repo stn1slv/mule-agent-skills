@@ -1,6 +1,6 @@
 ---
 name: mule-dataweave
-description: Write, change and fix DataWeave 2 scripts in a Mule 4 application (ee:transform scripts, .dwl files and modules in src/main/resources, #[...] expressions) - mappings between JSON, XML, CSV and Java, dates, numbers, null handling - then run each script on sample inputs with dw_run.py and compare the real output with what the task asks for. Use for any transformation or mapping work and for DataWeave errors. Targets Mule 4.9 (DataWeave 2.9).
+description: "Write, change and fix DataWeave 2 scripts in a Mule 4 application (ee:transform scripts, .dwl files and modules in src/main/resources, #[...] expressions) - mappings between JSON, XML, CSV and Java, dates, numbers, null handling - then run each script on sample inputs with dw_run.py and compare the real output with what the task asks for. Use for any transformation or mapping work and for DataWeave errors. Targets Mule 4.9 (DataWeave 2.9)."
 license: Apache-2.0
 compatibility: Python 3.9 or later (standard library only), JDK 17, Maven 3.9.x
 ---
@@ -15,6 +15,14 @@ Models often write DataWeave that looks right and gives a different result: a fu
 
 Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. This holds for `python3` too: when your own `python3` command, such as an inline script, was refused, the `python3 <skill-dir>/scripts/...` commands are still separate commands, so try them. The JSON output is short: read it as it is.
 
+## Related skills
+
+A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
+
+- `mule-flows`: flows, sub-flows, global elements, HTTP, APIkit, SOAP, Kafka, and error handlers in `src/main/mule`.
+- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
+- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+
 ## Step 1: Read before you write
 
 - The flow around the script: what reaches it (`payload`, `vars`, `attributes`) and with which media type. A payload from an HTTP request or a listener is read with its `Content-Type`; a variable set with `target` holds what that processor returned.
@@ -27,9 +35,11 @@ Load only the reference you need:
 
 | You are working on | Read |
 |---|---|
-| Selectors, `null` and `default`, operators and their precedence, `p()` values, objects, functions, imports and modules | [language.md](references/language.md) |
+| Selectors, `null` and `default`, operators and their precedence, string interpolation and `$`, `p()` values, objects, functions, imports and modules | [language.md](references/language.md) |
 | JSON, XML or CSV input or output, reader and writer properties, Java output | [formats.md](references/formats.md) |
 | Dates, times, time zones, numbers, rounding and formats | [dates-and-numbers.md](references/dates-and-numbers.md) |
+
+Functions such as `some`, `every`, `countBy` and `divideBy` come from `dw::core::Arrays` and need `import * from dw::core::Arrays` in the script header. Measured with `dw_run.py` on Mule 4.9.9: without the import, `[1, 2] some ($ > 1)` did not compile ("Unable to resolve reference of: `some`"); with it, the result was `true`.
 
 Scripts of `ee:transform` go in `ee:message/ee:set-payload` or `ee:variables/ee:set-variable`, inline in `<![CDATA[...]]>` or in a file named by `resource` (relative to `src/main/resources`).
 
@@ -50,6 +60,7 @@ python3 <skill-dir>/scripts/dw_run.py --project . --config src/main/mule/orders.
 ```
 
 - The media type of each input comes from its extension (`.json`, `.xml`, `.csv`, `.yaml`, `.txt`), or from `--input-type`, for example `--input-type 'application/csv; separator=";"'`.
+- `--variable NAME` with `--config` runs the script of that transform's `ee:set-variable` instead of its payload script, for example for a transform that sets only variables.
 - `--var NAME=FILE` sets a variable (read as a value, with the media type of the file extension), `--attributes FILE` sets the attributes from a JSON object. Repeat `--var` for each variable.
 - The script runs in a throwaway copy of the project under `target/`, which is deleted afterwards. It can import the project's modules. `p()` has no values unless you pass `--property KEY=VALUE`; Java classes of the project are not available.
 
@@ -80,6 +91,17 @@ python3 <skill-dir>/scripts/munit_run.py --project . --check-all-flows
 The lint warns about a DataWeave module that does not exist (`dw-module`). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
 
 A refused script, pipe or combined command does not mean that these commands are refused: run each one anyway, as a single call in the form shown. Do not finish without the results of `dw_run.py` and the checks, unless a command itself was refused, and then say which one.
+
+## Official MuleSoft documentation
+
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+
+- DataWeave: https://docs.mulesoft.com/dataweave/llms.txt
+- Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt
+- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
+- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
+- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
+- Without web access, skip this step and say which facts you could not check.
 
 ## When you finish
 

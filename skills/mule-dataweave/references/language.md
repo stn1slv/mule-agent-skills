@@ -53,6 +53,7 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
 - `"2" + 1` is `3`: arithmetic converts a numeric string. `"1,5" as Number` fails ("Cannot coerce String (1,5) to Number"); `"12.5" as Number` is `12.5`.
 - `"true" as Boolean` is `true`. `p('key')` always returns a String, also for `true` or `8081` in the property file. Measured: `{ flag: p('flag') }` wrote `{"flag": "true"}`. Cast before you write it as JSON: `p('flag') as Boolean`, `p('limit') as Number`.
 - String interpolation: `"Total: $(sum(payload.lines.qty))"` is `"Total: 3"`.
+- `$` inside a string always starts interpolation, also in single quotes. Measured: `"cost 5$"` does not compile ("Unable to resolve reference of: `$`"), and `"id $abc"` and `'id $abc'` read a variable named `abc`. Write a literal dollar sign as `\$`: `"cost 5\$"` is `cost 5$`.
 - Put parentheses around each comparison and each `map` that another operator follows. These group differently than they read:
 
   | Expression | Result |
@@ -106,7 +107,7 @@ Output: `{"name": "Ada Lovelace", "code": "007", "bigLines": 1}`.
 
 ## Modules of the project
 
-A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type` and `import` declarations: no `output` directive and no body.
+A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type` and `import` declarations: no `output` directive and no body. Use only letters, digits and underscores in the folder and file names of a module: a hyphen breaks the import (measured on Mule 4.9.9: `import * from dw::my-helpers` fails with `Invalid input "-h"`, and a folder `my-dw` the same way). A hyphen is fine in a script that is only loaded with `resource=`.
 
 ```dataweave
 %dw 2.0
@@ -130,4 +131,4 @@ Output: `{"total": "6.00"}`.
 fun providerFor(code: String, prop: (String) -> Any): String = prop('routing.' ++ code)
 ```
 
-and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project.
+and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project, and reports an error when a module name has a hyphen.

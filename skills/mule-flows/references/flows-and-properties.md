@@ -12,6 +12,7 @@ A Mule 4 event holds `payload` (the message body), `attributes` (metadata from t
 
 - `${key}` is a property. Mule replaces it once, when the application starts, from the property files, `global-property` elements or system properties. It works in any attribute.
 - `#[...]` is a DataWeave expression, evaluated for each event. Inside it, read a property with `p('key')`.
+- `p('key')` does not fail for a key that no file defines. Measured on Mule 4.9.9: it returned `null` without an error, and `p('key') default "x"` gave `x`. Give an optional property its default with `default`; it needs no `try`. A missing `${key}` stops the start (below); a missing `p('key')` does not.
 - Any other attribute value is plain text, taken as written. Measured: `value='"The order is locked"'` stored the text with both quote characters. Write plain text without quotes, `value="The order is locked"`, or as an expression, `value="#['The order is locked']"`.
 
 A property file is loaded with `<configuration-properties file="${mule.env}.yaml"/>`, usually in the global configuration file. Every `${key}` must be defined for every environment, or the application does not start. Keys in YAML files are nested: `customers: { sys: { host: ... } }` is read as `${customers.sys.host}`.
@@ -30,6 +31,8 @@ Inside one `ee:transform`, every script reads the event as it was before the tra
 
 An inline expression without an `output` directive writes its result in the media type of the current payload. When the payload is XML, a `set-variable` or `set-payload` expression that returns a string or a number fails. Measured on Mule 4.9.9: with an XML payload, `set-variable` and `set-payload` with `#[payload.order.id]` failed with "Trying to output non-whitespace characters outside main element tree", and so did a `set-variable` with `#[write(payload, 'application/xml')]`. A logger with the same expression did not fail. Start such an expression with its output: `value="#[output application/java --- payload.Envelope.Body.Response.code]"`. An `ee:transform` script states its output, so it does not have this problem.
 
+An inline expression that builds a value from `attributes` (Java) and a JSON `payload` needs an `output` directive too. Measured on Mule 4.9.9 after an `http:request` with a JSON answer: a `set-variable` with `#[attributes.statusCode ++ ' ' ++ payload.status]` failed with "Unable to infer a output media type as more than one is being used: application/java,application/json", and so did the same kind of expression in an MUnit `assert-that`. A `choice` condition that read both, `#[attributes.statusCode == 200 and payload.status == 'ok']`, worked. Start such a value expression with `output application/java ---`, as a stub's status check often needs.
+
 Use `default` for a value that can be missing: `payload.items default []`.
 
 `++` on two objects does not replace a key that both have. With JSON output the result keeps both entries and writes the key twice, and a DataWeave selector such as `.status` reads the first one; other JSON readers may keep the last one. With `application/java` output the last value wins. Do not rely on any of these: to change a field, remove it first, `(vars.base - "status") ++ {status: "active"}`.
@@ -39,6 +42,26 @@ Use `default` for a value that can be missing: `payload.items default []`.
 - `mvn process-classes` does not report a missing property, a broken DataWeave expression or a missing configuration name used through `${...}`.
 - MUnit starts only the flows a test uses, unless it runs with `--check-all-flows`. Even then it does not run them: an unknown DataWeave function shows only when a test runs that expression.
 - A logger expression is evaluated only when the logger's level is enabled.
+
+## Loops over pages
+
+Do not page through an API with a flow or sub-flow that calls itself. Measured on Mule 4.9.9 in MUnit tests, with one `choice` and one `flow-ref` per level: a sub-flow that called itself worked at 30 levels and logged "Found a possible infinite recursion"; at 50 levels it failed with `MULE:CRITICAL` "Too many nested child contexts", which an `on-error-continue` without a type around it did not catch. A private flow that called itself worked at 30 levels and hung at 50 (the test hit its 15-second timeout). Deeper nesting per level may fail earlier.
+
+Loop with `foreach` over a fixed range and a flag that turns the remaining rounds into no-ops:
+
+```xml
+<set-variable variableName="done" value="#[output application/java --- false]"/>
+<foreach collection="#[1 to (p('orders.maxPages') as Number)]">
+  <choice>
+    <when expression="#[not vars.done]">
+      <flow-ref name="orders-fetch-page"/>
+      <set-variable variableName="done" value="#[output application/java --- isEmpty(vars.nextPage)]"/>
+    </when>
+  </choice>
+</foreach>
+```
+
+Measured on Mule 4.9.9 with a page sub-flow that set an XML payload and `vars.nextPage`: the loop stopped calling after 3 pages and `vars.done` was `true`. A `foreach` over 1 to 10000 that did 3 pages and about 9,997 empty rounds took 0.22 seconds of test time. After the loop the payload was the one from before the loop again, so keep the cursor and the collected results in variables. Check `vars.done` after the loop: when it is still `false`, the range was too small, so fail the run instead of treating the result as complete or saving a new cursor.
 
 ## Schedulers
 

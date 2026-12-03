@@ -26,6 +26,8 @@ A wrong order, such as `http:headers` after `http:uri-params`, fails validation 
 </http:request>
 ```
 
+`http:query-params` encodes each value once, so give it the decoded value. Measured on Mule 4.9.9 against a local listener, reading the decoded `queryParams` on the server: the value `a+b&c=d e` arrived as `a+b&c=d e`, but the already encoded value `a%2Bb%26c%3D` (a skip token copied from a next-page link) arrived as `a%2Bb%26c%3D` instead of `a+b&c=`, because its `%` was encoded again. To follow a next-page link, decode the token first, or pass the full absolute link unchanged as `url` (a `url` ignores the host, port and base path of the configuration): the `url` kept its encoding, and the server read `a+b&c=`. This was measured for `http:query-params` and for a `url` without `config-ref`, not for `http:uri-params` or the `path`.
+
 ## Element order inside `http:listener`
 
 1. a redelivery policy
@@ -80,6 +82,10 @@ A backend that needs an OAuth 2.0 token (client credentials) gets it from the OA
 </http:request-config>
 ```
 
+Scopes go in the `scopes` attribute of `oauth:client-credentials-grant-type`. The OAuth module schema (1.1.30) has no `oauth:scopes` child element.
+
+Measured on Mule 4.9.9 with OAuth module 1.1.24, in MUnit tests with lazy and with eager start: a token endpoint that answered 503, one that answered 401 and one that refused the connection all gave `HTTP:SECURITY` on the first request ("Error response when calling token URL ..." for the two answers). The application started in all three cases; the token was fetched with the first request. A retry rule that treats `HTTP:SECURITY` as temporary therefore also retries wrong credentials. In the probe each request configuration had its own token manager; whether a token from an earlier test is reused in a shared one was not measured.
+
 `refreshTokenWhen` decides when the token counts as expired: the module then fetches a new token and sends the request again. Measured (OAuth module 1.1.24) with a backend that answers 403: without `refreshTokenWhen`, the backend received the request 2 times and the token endpoint was called 2 times; with `refreshTokenWhen="#[attributes.statusCode == 401]"`, the backend received it once. When a backend uses 403 for a business answer, such as "already done", or a request must not be sent twice, set the rule to 401 only. Compare numbers: `attributes.statusCode == '401'` compares a number with a string and is always false (measured: `401 == "401"` is false), so the token is never refreshed.
 
 ## APIkit
@@ -130,9 +136,15 @@ The router validates the request body against the specification.
 - An optional property (`currency?: string`) does not accept `null`. Measured with APIkit 1.11.5 and a RAML type: a body with `"currency": null` got 400. A client that calls an API behind APIkit must leave null fields out, for example with `output application/json skipNullOn="everywhere"`.
 - A field the type does not declare is accepted without an error when the type is open, which is the RAML 1.0 default (`additionalProperties` is `true` unless the type sets it to `false`). Not measured with APIkit. A misspelled or renamed field therefore passes the router, and an implementation that reads the declared name never sees it. When you call another API, send the field names of its published specification, not the names your own model uses.
 
+### A union type in the request body
+
+A specification can allow more than one body shape, for example `type: OrderRequest | OrderBatch` with an object type and an array type. Measured with APIkit 1.11.5 on Mule 4.9.9, with an object type and an array type with `minItems: 1`: the router passed both an object and an array to the same flow, and answered 400 for a body that matched neither (an object without the required fields, a JSON string, an empty array).
+
+The router does not tell the flow which type matched. Check the shape in the flow, `#[payload is Array]`, before you read fields, and do not choose the path from a property or a flag alone. A selector on the wrong shape does not fail where you expect. Measured with `dw_run.py` on Mule 4.9.9: on an array, `payload.status == 'NEW'` is `false`, because `payload.status` is the list of every item's `status`; on an object whose first field is a string, `payload[0]` is that string, and `.orderId` on it raises an error. When a flag selects which contract is active, check the body shape too and reject a mismatch with 400.
+
 ### MUnit tests through the router
 
-MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it).
+MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it). The same holds with an explicit `apikit:flow-mapping`: measured on Mule 4.9.9 in a suite with one test and the default lazy start, the router answered 501 when only the router flow was enabled. A test can pass without the route flow only because another test of the same suite enables it, so enable the route flow in every test.
 
 ```xml
 <munit:enable-flow-sources>

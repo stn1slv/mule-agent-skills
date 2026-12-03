@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -138,6 +139,115 @@ def test_a_startup_failure_in_the_application_fails(project, monkeypatch):
     [finding] = result["findings"]
     assert (finding["file"], finding["line"]) == ("src/main/mule/orders.xml", 9)
     assert finding["message"].startswith("The application did not start: ")
+
+
+def expect_real_problem_first(findings: list[dict[str, Any]]) -> None:
+    error, *warnings = findings
+    assert (error["severity"], error["file"], error["line"]) == ("error", "src/main/mule/orders.xml", 6)
+    assert error["message"].startswith(
+        "The application did not start: org.mule.runtime.core.api.config.ConfigurationException: "
+        '[orders.xml:6]: Invalid input "-h"'
+    )
+    assert [(w["severity"], w["file"], w["line"]) for w in warnings] == [
+        ("warning", "global-config.xml", 21),
+        ("warning", "global-config.xml", 27),
+    ]
+    assert all("Connection is not secure" in w["message"] for w in warnings)
+
+
+@pytest.mark.parametrize("log", ["startup-several-problems.log", "startup-json-one-suite.log"])
+def test_a_startup_failure_names_the_real_problem_before_known_warnings(project, monkeypatch, log):
+    fake_maven(monkeypatch, fixture(log), 1)
+    expect_real_problem_first(run(project, check_all_flows=True)["findings"])
+
+
+def test_an_unknown_log_layout_still_names_the_startup_cause(project, monkeypatch):
+    output = "\n".join(
+        line for line in fixture("startup-json-one-suite.log").splitlines() if "DefaultMuleApp" not in line
+    )
+    fake_maven(monkeypatch, output, 1)
+    expect_real_problem_first(run(project, check_all_flows=True)["findings"])
+
+
+def test_a_run_that_did_not_start_never_says_that_no_test_ran(project, monkeypatch):
+    output = "\n".join(
+        line
+        for line in fixture("startup-json-one-suite.log").splitlines()
+        if "DefaultMuleApp" not in line and "ConfigurationException" not in line
+    )
+    fake_maven(monkeypatch, output, 1)
+    [finding] = run(project, check_all_flows=True)["findings"]
+    assert finding["message"] == munit_run.NOT_STARTED_UNKNOWN
+
+
+def started_with_errors(log: str) -> str:
+    """The summary of a run whose application failed to deploy after MUnit counted the suite (measured)."""
+    return fixture(log).replace(
+        "[INFO]  >> orders-suite.xml (No tests run) <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)",
+        "[ERROR] Run failed to start: org.mule.munit.remote.exception.DeploymentException: Failed to deploy\n"
+        "[INFO]  >> orders-suite.xml test result: Tests: 2, Errors: 1, Failures: 1, Skipped: 0 <<< ERROR (org...)",
+    )
+
+
+def test_a_test_error_for_the_failed_deployment_is_not_repeated(project, monkeypatch):
+    fake_maven(monkeypatch, started_with_errors("startup-several-problems.log"), 1, "deployment-error.xml")
+    findings = run(project, check_all_flows=True)["findings"]
+    expect_real_problem_first(findings[:3])
+    [kept] = findings[3:]
+    assert "orders-reports-deployment-text" in kept["message"]
+
+
+def test_a_test_error_for_the_failed_deployment_stays_when_the_cause_is_unknown(project, monkeypatch):
+    output = "\n".join(
+        line
+        for line in started_with_errors("startup-several-problems.log").splitlines()
+        if "ConfigurationException" not in line and not re.match(r"\[[\w-]+\.xml:\d+\]", line)
+    )
+    fake_maven(monkeypatch, output, 1, "deployment-error.xml")
+    findings = run(project, check_all_flows=True)["findings"]
+    assert findings[0]["message"] == munit_run.NOT_STARTED_UNKNOWN
+    assert any("DeploymentException" in f["message"] for f in findings[1:])
+
+
+def test_only_known_warnings_are_still_errors(project, monkeypatch):
+    output = fixture("startup-several-problems.log").replace(
+        '[orders.xml:6]: Invalid input "-h", expected ~, Alpha Numeric Character, directive or --- '
+        "(line 2, column 21):",
+        "[global-config.xml:30]: Connection is not secure. Should use `HTTPS`",
+    )
+    fake_maven(monkeypatch, output, 1)
+    findings = run(project, check_all_flows=True)["findings"]
+    assert [f["severity"] for f in findings] == ["error", "error", "error"]
+
+
+def test_an_empty_json_message_falls_back_to_the_plain_exception(project, monkeypatch):
+    output = "\n".join(
+        re.sub(r'"message":".*"}$', '"message":""}', line) if "DefaultMuleApplication" in line else line
+        for line in fixture("startup-json-one-suite.log").splitlines()
+    )
+    fake_maven(monkeypatch, output, 1)
+    expect_real_problem_first(run(project, check_all_flows=True)["findings"])
+
+
+def test_a_startup_failure_without_a_summary_falls_back_to_the_plain_exception(project, monkeypatch):
+    output = "\n".join(
+        line
+        for line in fixture("startup-json-one-suite.log").splitlines()
+        if "DefaultMuleApp" not in line and ">> orders-suite.xml" not in line and "> Tests:" not in line
+    )
+    fake_maven(monkeypatch, output, 1)
+    expect_real_problem_first(run(project, check_all_flows=True)["findings"])
+
+
+def test_a_startup_error_in_a_suite_points_at_the_suite_line(project, monkeypatch):
+    output = fixture("startup-config.log").replace(
+        "[orders.xml:9]: Referenced component 'missing-config' must be one of stereotypes [HTTP:REQUEST_CONFIG].",
+        "[orders-suite.xml:12]: Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists.",
+    )
+    fake_maven(monkeypatch, output, 1)
+    [finding] = run(project, check_all_flows=True)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/test/munit/orders-suite.xml", 12)
+    assert finding["message"].endswith("namespace already exists.")
 
 
 def test_a_missing_property_at_startup_has_no_location(project, monkeypatch):
@@ -807,3 +917,60 @@ def test_a_suite_that_is_switched_off_gives_no_warning(project):
     )
     (project / "src" / "test" / "munit" / "errors-suite.xml").write_text(suite, encoding="utf-8")
     assert munit_run.dead_validations(project) == []
+
+
+def test_an_absolute_location_is_kept_inside_the_project_only(project, tmp_path):
+    inside = project / "src" / "main" / "mule" / "orders.xml"
+    assert munit_run._source_file(project, str(inside)) == "src/main/mule/orders.xml"
+    outside = tmp_path / "elsewhere.xml"
+    outside.write_text("<mule/>", encoding="utf-8")
+    assert munit_run._source_file(project, str(outside)) is None
+
+
+def test_the_maven_output_is_kept_masked_in_the_build_folder(project, monkeypatch):
+    (project / "target").mkdir(exist_ok=True)
+    fake_maven(monkeypatch, fixture("pass.log") + "\nINFO token=do-not-print-this\n", 0)
+    result = run(project, properties={"secret.token": "do-not-print-this"})
+    assert result["log"] == "target/munit-run.log"
+    text = (project / "target" / "munit-run.log").read_text(encoding="utf-8")
+    assert "MUnit Run Summary" in text
+    assert "do-not-print-this" not in text
+
+
+def test_no_build_folder_means_no_log(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    assert run(project)["log"] is None
+    assert not (project / "target").exists()
+
+
+def test_after_a_start_check_the_log_is_the_full_run(project, monkeypatch):
+    (project / "target").mkdir(exist_ok=True)
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    fake_maven_sequence(
+        monkeypatch, [(fixture("pass.log") + "\nSTART CHECK RUN\n", 0), (fixture("pass.log") + "\nFULL RUN\n", 0)]
+    )
+    result = run(project, check_all_flows=True)
+    text = (project / result["log"]).read_text(encoding="utf-8")
+    assert "FULL RUN" in text
+    assert "START CHECK RUN" not in text
+
+
+def test_a_test_that_cannot_be_built_names_the_cause(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, "bean-error.xml")
+    [finding] = run(project)["findings"]
+    assert finding["message"].startswith(
+        "Test 'orders-suite.xml' in orders-suite.xml ended with an error: "
+        "org.mule.runtime.core.api.config.ConfigurationException: Element 'plain text' is not defined in the Mule "
+        "Registry (the test could not be built: "
+    )
+
+
+def test_an_assertion_that_quotes_a_bean_error_is_left_as_it_is(project, monkeypatch, tmp_path):
+    report = tmp_path / "bean-failure.xml"
+    report.write_text(
+        fixture("bean-error.xml").replace("<error>", "<failure>").replace("</error>", "</failure>"), encoding="utf-8"
+    )
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, str(report))
+    [finding] = run(project)["findings"]
+    assert finding["message"].startswith("Test 'orders-suite.xml' in orders-suite.xml failed: ")
+    assert "the test could not be built" not in finding["message"]
