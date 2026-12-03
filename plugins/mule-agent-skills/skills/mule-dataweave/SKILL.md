@@ -39,6 +39,8 @@ Load only the reference you need:
 | JSON, XML or CSV input or output, reader and writer properties, Java output | [formats.md](references/formats.md) |
 | Dates, times, time zones, numbers, rounding and formats | [dates-and-numbers.md](references/dates-and-numbers.md) |
 
+Functions such as `some`, `every`, `countBy` and `divideBy` come from `dw::core::Arrays` and need `import * from dw::core::Arrays` in the script header. Measured with `dw_run.py` on Mule 4.9.9: without the import, `[1, 2] some ($ > 1)` did not compile ("Unable to resolve reference of: `some`"); with it, the result was `true`.
+
 Scripts of `ee:transform` go in `ee:message/ee:set-payload` or `ee:variables/ee:set-variable`, inline in `<![CDATA[...]]>` or in a file named by `resource` (relative to `src/main/resources`).
 
 ## Step 3: Run it on sample inputs
