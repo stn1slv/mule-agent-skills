@@ -6,6 +6,42 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+## Whole plugin, re-evaluation before 0.4.4, 2026-12-03
+
+The first round on the clean run setup (see the note at the top): no skill, plugin, MCP server or `CLAUDE.md` from outside the repository reached the runs, and a run that loaded one would have been invalid. The same 9 held-out tasks were run again, to check the cost and look for regressions after the 0.4.4 changes. 0.4.4 also fixes the cut `mule-dataweave` description, so skill calls and cost can change for two reasons. The 0.4.4 reference changes were written from other work, not from the logs of these tasks.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.335, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `385f49d` (version 0.4.4), from a worktree that did not change during the runs. All 9 plugin runs used the same plugin build (SHA-256 starts with `72cf41e1`).
+- **Tasks, prompt and order:** the same 9 tasks, prompt and alternating order as before.
+- **Rules set before the runs:** 1 round, 18 runs, a total budget of 14M tokens. An invalid run is run again and does not count; a run that is not graded is graded again on its saved workspace. No second round unless the project owner asks.
+
+### Results
+
+All 18 runs are valid and graded, none loaded anything from outside the plugin, and none changed a protected file or hit a limit.
+
+| | Baseline | Plugin | Baseline, 0.4.3 | Plugin, 0.4.3 |
+|---|---|---|---|---|
+| Task success | 8 of 9 | 9 of 9 | 8 of 9 | 9 of 9 |
+| Pairs that only this condition passed | 0 of 9 | 1 of 9 | 0 of 9 | 1 of 9 |
+| Tokens per run, mean (median) | 321k (279k) | 471k (453k) | 404k (299k) | 596k (578k) |
+| Time per run, mean (median) | 134 s (132 s) | 169 s (171 s) | 135 s (115 s) | 202 s (215 s) |
+| Runs stopped by the token limit | 0 of 9 | 0 of 9 | 1 of 9 | 0 of 9 |
+
+Skill calls in the 9 plugin runs: `mule-dataweave` 7, `mule-flows` 6, `mule-project` 6, `mule-munit` 5. The 18 runs used 7.1M tokens.
+
+### What the results show
+
+- **No sign of a regression:** the plugin passed all 9 tasks. The baseline failed X9, a task that grades the agent's tests: they passed on its own application, but on the correct application they failed and caught none of the 5 mutants; the plugin's tests caught 5 of 5. With 1 pair that differs, the difference in task success is not significant.
+- **Cost:** the plugin used 47% more tokens and 26% more time per run than the baseline on average, and more tokens in 6 of 9 pairs. Both conditions used fewer tokens than before 0.4.3 (the plugin 596k to 471k, the baseline 404k to 321k); the setup also changed, so this round cannot say which change caused it.
+- **`mule-dataweave` was called in 7 of 9 plugin runs,** against 3 of 9 before 0.4.3, which fits the fixed description; with 1 round this is not proof.
+
+### Limits
+
+- 1 round: the results cannot detect a small change in task success, and the cost differences between rounds may be variation between runs.
+- The clean setup is a change in itself: comparisons with the earlier rounds mix it with the plugin changes.
+
 ## Whole plugin, re-evaluation before 0.4.3, 2026-12-02
 
 The whole plugin was run again on the same 9 held-out tasks, to check the cost and look for regressions after the 0.4.3 changes. The XML guidance in 0.4.3 was written after reading the X5 run logs, so X5 is not independent evidence for it. The other tasks do not test the new guidance.
