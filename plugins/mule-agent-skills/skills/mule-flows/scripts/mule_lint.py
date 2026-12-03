@@ -22,7 +22,8 @@ cheap to find before Maven runs:
 - ``dw-module``: a DataWeave script imports a module that is neither in the
   DataWeave 2.9 standard library nor a .dwl file in src/main/resources.
   Warning: a dependency can supply the module. One warning per module, at its
-  first import. Inline DataWeave is the text of
+  first import. An imported module name with a hyphen is an error: DataWeave
+  cannot parse it. Inline DataWeave is the text of
   the ee: elements and ``#[...]`` expressions. The module list is the one of
   DataWeave 2.9, the version in Mule 4.9: on an older Mule 4 runtime a module
   added after its DataWeave version is not reported.
@@ -98,7 +99,7 @@ NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 # The look-behind skips selectors of a field named import, such as payload.import or payload.@import.
 IMPORT = re.compile(
     rf"(?<![\w:!$.@*?^#&])import\s+(?:(?:\*|{NAME}(?:\s+as\s+{NAME})?(?:\s*,\s*{NAME}(?:\s+as\s+{NAME})?)*)\s+from\s+)?"
-    rf"(?P<module>(?:java!)?{NAME}(?:::{NAME})*)"
+    rf"(?P<module>(?:java!)?{NAME}(?:::{NAME})*(?:-[A-Za-z0-9_:-]*)?)"
 )
 # A "/" after one of these characters, keywords or regex-taking functions starts a regex literal;
 # after any other operand it divides.
@@ -575,9 +576,13 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             sources.append((_relative(project, path), text, 1, True))
     read_all = not findings
     unknown: dict[str, tuple[str, int]] = {}
+    hyphens: dict[str, tuple[str, int]] = {}
     uses: dict[str, int] = {}
     for file, text, first, module_file in sources:
         for module, offset in _imports(text, module_file=module_file):
+            if "-" in module and not module.startswith("java!"):
+                hyphens.setdefault(module, (file, first + offset))
+                continue
             if module.startswith("java!") or module in DATAWEAVE_MODULES or module in local:
                 continue
             unknown.setdefault(module, (file, first + offset))
@@ -589,6 +594,14 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             "src/main/resources; unless a dependency supplies it, the scripts that import it fail when they run."
         )
         findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+    for module, (file, line) in sorted(hyphens.items(), key=lambda item: item[1]):
+        message = (
+            f"DataWeave module name '{module}' contains a hyphen, so the script that imports it does not compile "
+            '(Mule reports "Invalid input" at the hyphen). Rename the folders and the .dwl file of the module, and '
+            "the import, with letters, digits and underscores only. A hyphen is allowed in a script loaded with "
+            "resource=, not in an imported module."
+        )
+        findings.append(Finding(CHECK, "error", message, file, line, rule="dw-module"))
     return findings, read_all
 
 

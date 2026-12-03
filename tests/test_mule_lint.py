@@ -291,6 +291,17 @@ def test_a_comment_after_an_empty_continuation_is_still_a_comment(project):
     assert findings(project, "property") == []
 
 
+def test_a_hyphen_in_an_imported_module_name_is_an_error(project):
+    write(project, "src/main/resources/dw/my-helpers.dwl", "%dw 2.0\nfun twice(n) = n * 2\n")
+    write(project, "src/main/resources/dw/mapping.dwl", "%dw 2.0\nimport * from dw::my-helpers\noutput json\n---\n1")
+    config(project, '<flow name="a">\n<logger message="#[import dw::my-helpers --- 1]"/>\n</flow>')
+    result = mule_lint.lint(project)
+    assert result["status"] == "errors"
+    [finding] = findings(project, "dw-module")
+    assert (finding["severity"], finding["file"], finding["line"]) == ("error", "src/main/mule/extra.xml", 3)
+    assert finding["message"].startswith("DataWeave module name 'dw::my-helpers' contains a hyphen")
+
+
 def test_an_unknown_module_is_one_warning_at_its_first_import(project):
     expression = "#[import modules::LoggerModule output json --- {}]"
     config(project, f'<flow name="a">\n<logger message="{expression}"/>\n<logger message="{expression}"/>\n</flow>')

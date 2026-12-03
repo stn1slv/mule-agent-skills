@@ -107,7 +107,7 @@ Output: `{"name": "Ada Lovelace", "code": "007", "bigLines": 1}`.
 
 ## Modules of the project
 
-A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type` and `import` declarations: no `output` directive and no body.
+A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type` and `import` declarations: no `output` directive and no body. Use only letters, digits and underscores in the folder and file names of a module: a hyphen breaks the import (measured on Mule 4.9.9: `import * from dw::my-helpers` fails with `Invalid input "-h"`, and a folder `my-dw` the same way). A hyphen is fine in a script that is only loaded with `resource=`.
 
 ```dataweave
 %dw 2.0
@@ -131,4 +131,4 @@ Output: `{"total": "6.00"}`.
 fun providerFor(code: String, prop: (String) -> Any): String = prop('routing.' ++ code)
 ```
 
-and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project.
+and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project, and reports an error when a module name has a hyphen.
