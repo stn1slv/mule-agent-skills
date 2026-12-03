@@ -58,6 +58,7 @@ python3 <skill-dir>/scripts/dw_run.py --project . --config src/main/mule/orders.
 ```
 
 - The media type of each input comes from its extension (`.json`, `.xml`, `.csv`, `.yaml`, `.txt`), or from `--input-type`, for example `--input-type 'application/csv; separator=";"'`.
+- `--variable NAME` with `--config` runs the script of that transform's `ee:set-variable` instead of its payload script, for example for a transform that sets only variables.
 - `--var NAME=FILE` sets a variable (read as a value, with the media type of the file extension), `--attributes FILE` sets the attributes from a JSON object. Repeat `--var` for each variable.
 - The script runs in a throwaway copy of the project under `target/`, which is deleted afterwards. It can import the project's modules. `p()` has no values unless you pass `--property KEY=VALUE`; Java classes of the project are not available.
 

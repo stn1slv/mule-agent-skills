@@ -1,7 +1,7 @@
 """Run a DataWeave script on sample inputs through MUnit and print each output as JSON.
 
 Usage:
-    python3 dw_run.py --project DIR (--script FILE | --config FILE --doc-name NAME)
+    python3 dw_run.py --project DIR (--script FILE | --config FILE --doc-name NAME [--variable NAME])
                       --input FILE [--input FILE ...] [--input-type MIME]
                       [--var NAME=FILE ...] [--attributes FILE]
                       [--maven PATH] [--offline] [--property KEY=VALUE ...]
@@ -16,7 +16,7 @@ covers all inputs; it takes about 15 seconds.
 
 - --script: a .dwl file. --config with --doc-name: the payload script of the
   ee:transform with that doc:name in a Mule configuration file, inline or as a
-  resource.
+  resource. --variable NAME: the script of that transform's ee:set-variable.
 - --input: a sample payload, given to the script as text with a media type:
   --input-type, or one guessed from the file extension (.json, .xml, .csv,
   .yaml, .txt). Reader properties go into the media type, quoted when they
@@ -160,8 +160,8 @@ def media_type(path: Path, given: str | None) -> str:
     return MEDIA_TYPES.get(path.suffix.lower(), "text/plain")
 
 
-def transform_script(config: Path, doc_name: str, project: Path) -> str:
-    """The payload script of the ee:transform with that doc:name, inline or from its resource."""
+def transform_script(config: Path, doc_name: str, project: Path, variable: str | None = None) -> str:
+    """The payload script (or the script of one variable) of the ee:transform with that doc:name."""
     try:
         root = ET.parse(config).getroot()  # noqa: S314  # the project's own configuration file
     except (OSError, ET.ParseError) as err:
@@ -169,9 +169,19 @@ def transform_script(config: Path, doc_name: str, project: Path) -> str:
     found = [t for t in root.iter(EE + "transform") if t.get(DOC_NAME) == doc_name]
     if len(found) != 1:
         raise UsageError(f"--doc-name: {len(found)} ee:transform elements named {doc_name!r} in {config.name}")
-    payload = found[0].find(f"{EE}message/{EE}set-payload")
+    names = [v.get("variableName") for v in found[0].iter(EE + "set-variable")]
+    payload: ET.Element | None
+    if variable:
+        matches = [v for v in found[0].iter(EE + "set-variable") if v.get("variableName") == variable]
+        if not matches:
+            sets = f"; it sets {names}" if names else ""
+            raise UsageError(f"--variable: the transform {doc_name!r} sets no variable {variable!r}{sets}")
+        payload = matches[0]
+    else:
+        payload = found[0].find(f"{EE}message/{EE}set-payload")
     if payload is None:
-        raise UsageError(f"--doc-name: the transform {doc_name!r} sets no payload")
+        hint = f"; it sets the variables {names}: run one with --variable NAME" if names else ""
+        raise UsageError(f"--doc-name: the transform {doc_name!r} sets no payload{hint}")
     resource = payload.get("resource")
     if resource:
         path = project / "src" / "main" / "resources" / resource
@@ -444,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--script", type=Path, help="a .dwl file to run")
     parser.add_argument("--config", type=Path, help="a Mule configuration file with the ee:transform to run")
     parser.add_argument("--doc-name", help="the doc:name of that ee:transform")
+    parser.add_argument("--variable", help="with --config: run the script of this ee:set-variable, not the payload")
     parser.add_argument("--input", type=Path, action="append", required=True, help="a sample payload (repeatable)")
     parser.add_argument("--input-type", help="the media type of every input (default: from the file extension)")
     parser.add_argument("--var", type=_variable, action="append", default=[], metavar="NAME=FILE")
@@ -458,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--project: no pom.xml in {project}")
     if bool(args.script) == bool(args.config) or bool(args.config) != bool(args.doc_name):
         parser.error("give --script, or --config with --doc-name")
+    if args.variable and not args.config:
+        parser.error("--variable needs --config and --doc-name")
     args.input = [_located(path, project) for path in args.input]
     args.var = [(name, _located(path, project)) for name, path in args.var]
     args.script, args.config, args.attributes = (
@@ -477,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(f"--script: not a file: {args.script}")
             script = args.script.read_text(encoding="utf-8")
         else:
-            script = transform_script(args.config, args.doc_name, project)
+            script = transform_script(args.config, args.doc_name, project, args.variable)
     except UsageError as err:
         parser.error(str(err))
     inputs = [(path, media_type(path, args.input_type)) for path in args.input]

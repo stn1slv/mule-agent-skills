@@ -388,3 +388,22 @@ def test_a_relative_config_is_also_found_from_the_project_root(project, monkeypa
     )
     assert code == 0
     assert seen["script"] == "%dw 2.0\n---\n1"
+
+
+def test_the_script_of_a_variable_is_found_and_a_payloadless_transform_names_its_variables(project):
+    config = project / "src/main/mule/flows.xml"
+    config.write_text(
+        '<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"'
+        ' xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">'
+        '<flow name="f"><ee:transform doc:name="Read response"><ee:message/><ee:variables>'
+        '<ee:set-variable variableName="status"><![CDATA[\n%dw 2.0\n---\n2\n]]></ee:set-variable>'
+        '<ee:set-variable variableName="items" resource="dw/Formats.dwl"/>'
+        "</ee:variables></ee:transform></flow></mule>",
+        encoding="utf-8",
+    )
+    assert dw_run.transform_script(config, "Read response", project, "status") == "%dw 2.0\n---\n2"
+    assert dw_run.transform_script(config, "Read response", project, "items").startswith("%dw 2.0\nfun f()")
+    with pytest.raises(dw_run.UsageError, match=r"--variable NAME"):
+        dw_run.transform_script(config, "Read response", project)
+    with pytest.raises(dw_run.UsageError, match="no variable 'other'"):
+        dw_run.transform_script(config, "Read response", project, "other")
