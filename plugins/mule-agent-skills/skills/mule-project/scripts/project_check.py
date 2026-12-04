@@ -331,7 +331,7 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
             result.values[full] = value[1:-1] if len(value) > 1 and value[-1] == value[0] else value[1:]
             continue
         if any(pattern.fullmatch(value) for pattern in NOT_STRING):
-            findings.append(_type_finding(full, value, relative, number))
+            findings.append(_type_finding(full, "a value without quotes", relative, number))
         result.keys[full] = number
         result.values[full] = value
     return result, findings
@@ -368,12 +368,12 @@ def _pair(text: str) -> tuple[str, str, str]:
     return (match.group(1), "=", match.group(2)) if match else (text, "", "")
 
 
-def _type_finding(key: str, value: str, file: str, line: int) -> Finding:
-    shown = value if value.startswith("an empty") else f"'{value}'"
+def _type_finding(key: str, kind: str, file: str, line: int) -> Finding:
+    # The message names the kind of value, never the value: a secure properties file can hold a secret.
     return Finding(
         "error",
         "yaml-type",
-        f"'{key}' has {shown}, which YAML reads as a number, boolean, null or date, not as text. Mule does not start "
+        f"'{key}' has {kind}, which YAML reads as a number, boolean, null or date, not as text. Mule does not start "
         'with this file ("YAML configuration properties only supports string values"). Write it in double quotes.',
         file,
         line,
