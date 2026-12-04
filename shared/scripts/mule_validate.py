@@ -14,6 +14,11 @@ mule-maven-plugin 4.3.0 and 4.10.3:
   the model and reports each literal config-ref that names no global element
   (including the ones imported from plugin jars). References with ``${...}`` or
   ``#[...]`` are not checked. The MUnit run checks the rest;
+- for an unknown connector error type ("Could not find error 'HTTP:CONFLICT'") the
+  script adds the types that the connector's jar in the local Maven repository
+  defines (the enums that implement ErrorTypeDefinition) and the nearest one; a
+  connector whose name differs from its namespace or whose types live in another
+  jar (File, WSC, APIkit) gets no list;
 - it stops at the first file with schema errors or with a schemaLocation URL that no
   dependency provides (reported with the file and line), so other files are unchecked;
 - ``skipAST``, ``skipASTValidation`` and ``skipValidation`` (for example from
@@ -53,15 +58,18 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import difflib
 import json
 import os
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -87,6 +95,8 @@ LOCATED = re.compile(r"^\[(ERROR|WARNING)\] \[([^\]:]+):(\d+)\]: (.+)$")
 # A schemaLocation URL that no dependency provides stops the plugin while it loads the file.
 UNRESOLVED_SCHEMA = re.compile(r"Error loading: ([^,]+), Can't resolve (\S+?), A dependency or plugin might be missing")
 DOC_NAMESPACE = "http://www.mulesoft.org/schema/mule/documentation"
+# A <sharedLibrary> of the Mule Maven plugin without the matching <dependency>; Maven names them artifact:group.
+MISSING_SHARED = re.compile(r"The mule application does not contain the following shared libraries: \[([^\]]*)\]")
 NO_MODEL = re.compile(r"^\[WARNING\] .*artifact AST for it cannot be generated", re.MULTILINE)
 UNRESOLVED_ARTIFACT = re.compile(
     r"(?:Could not find artifact|could not be resolved:) ([\w.-]+:[\w.-]+:[\w.:-]+?)(?: |,|$)"
@@ -118,6 +128,9 @@ ENVIRONMENT_PATTERNS = (
         ),
     ),
 )
+UNKNOWN_ERROR = re.compile(r"^Could not find error '([A-Z][A-Z0-9_-]*):([A-Z0-9_]+)'")
+# Error namespaces whose connector name differs from the namespace.
+NAMESPACE_ALIASES = {"os": "objectstore"}
 # "from/to <server id> (<url>): status code: 401": the server entry of settings.xml that needs credentials.
 REFUSED_REPOSITORY = re.compile(r"from/to ([\w.-]+) \(([^)\s]+)\): status code: (40[13])")
 # Offline Maven names the artifact it could not find as group:artifact:type[:classifier]:version.
@@ -226,6 +239,12 @@ def parse_output(output: str, project: Path) -> list[Finding]:
             level, name, number, message = located.groups()
             severity = "error" if level == "ERROR" else "warning"
             findings.append(Finding(CHECK, severity, _cap(message.strip()), _resolve(project, name), int(number)))
+    for libraries in dict.fromkeys(MISSING_SHARED.findall(output)):
+        message = (
+            f"pom.xml declares shared libraries without a matching <dependency>: [{libraries}] (artifactId:groupId). "
+            "Add each library as a <dependency>, or remove its <sharedLibrary>."
+        )
+        findings.append(Finding(CHECK, "error", message, "pom.xml", _line_of(project / "pom.xml", "<sharedLibrar")))
     for name, url in dict.fromkeys(UNRESOLVED_SCHEMA.findall(output)):
         file = _resolve(project, name.strip())
         findings.append(Finding(CHECK, "error", _schema_advice(url), file, _line_of(project / file, url)))
@@ -435,8 +454,12 @@ def check_config_refs(model: Path, project: Path) -> list[Finding] | None:
     return sorted(findings, key=lambda finding: (finding.file or "", finding.line or 0))
 
 
-def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tuple[str | None, bool]:
-    """Read Maven's effective pom: return (why the project is a mule-plugin or None, whether it could be read).
+Dependency = tuple[str, str, str]  # groupId, artifactId, version of a mule-plugin dependency
+
+
+def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tuple[str | None, bool, list[Dependency]]:
+    """Read Maven's effective pom: return why the project is a mule-plugin (or None), whether the pom could be
+    read, and the mule-plugin dependencies with their resolved versions.
 
     Every execution with the process-classes goal counts, whatever its phase: the first one to run writes
     the model, and the plugin skips the later ones. A classifier set for packaging alone does not count.
@@ -450,12 +473,21 @@ def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tup
             completed = _run(command, project, timeout=TIMEOUT_SECONDS)
             root = ET.parse(output).getroot()  # noqa: S314  # written by Maven for this project
         except (MavenEnvironmentError, OSError, ET.ParseError):
-            return None, False
+            return None, False, []
     if completed.returncode != 0:
-        return None, False
+        return None, False, []
     ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+    dependencies = [
+        (
+            (dependency.findtext(f"{ns}groupId") or "").strip(),
+            (dependency.findtext(f"{ns}artifactId") or "").strip(),
+            (dependency.findtext(f"{ns}version") or "").strip(),
+        )
+        for dependency in root.findall(f"{ns}dependencies/{ns}dependency")
+        if (dependency.findtext(f"{ns}classifier") or "").strip() == "mule-plugin"
+    ]
     if (root.findtext(f"{ns}packaging") or "").strip() == "mule-plugin":
-        return "the effective packaging is 'mule-plugin'", True
+        return "the effective packaging is 'mule-plugin'", True, dependencies
     for plugin in root.findall(f"{ns}build/{ns}plugins/{ns}plugin"):
         if (plugin.findtext(f"{ns}artifactId") or "").strip() != "mule-maven-plugin":
             continue
@@ -467,14 +499,98 @@ def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tup
         for configuration in configurations:
             classifier = "" if configuration is None else (configuration.findtext(f"{ns}classifier") or "")
             if classifier.strip().lower() == "mule-plugin":
-                return "the effective mule-maven-plugin classifier for process-classes is 'mule-plugin'", True
-    return None, True
+                return (
+                    "the effective mule-maven-plugin classifier for process-classes is 'mule-plugin'",
+                    True,
+                    dependencies,
+                )
+    return None, True, dependencies
+
+
+def _error_enums(jar: Path) -> list[str]:
+    """The constants of the enums in a connector jar that implement ErrorTypeDefinition: its error types."""
+    names: list[str] = []
+    with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
+        for entry in archive.namelist():
+            if entry.endswith(".class") and "rror" in entry.rsplit("/", 1)[-1]:
+                with contextlib.suppress(ValueError, IndexError, struct.error, KeyError):
+                    names += _enum_constants(archive.read(entry))
+    return list(dict.fromkeys(names))
+
+
+def _enum_constants(data: bytes) -> list[str]:
+    """Read a class file: the enum constants when the class implements ErrorTypeDefinition, else []."""
+    if data[:4] != b"\xca\xfe\xba\xbe":
+        return []
+    count = struct.unpack_from(">H", data, 8)[0]
+    texts: dict[int, str] = {}
+    classes: dict[int, int] = {}
+    offset, index = 10, 1
+    sizes = {3: 4, 4: 4, 5: 8, 6: 8, 8: 2, 9: 4, 10: 4, 11: 4, 12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}
+    while index < count:
+        tag = data[offset]
+        if tag == 1:
+            length = struct.unpack_from(">H", data, offset + 1)[0]
+            texts[index] = data[offset + 3 : offset + 3 + length].decode("utf-8", "replace")
+            offset += 3 + length
+        elif tag == 7:
+            classes[index] = struct.unpack_from(">H", data, offset + 1)[0]
+            offset += 3
+        else:
+            offset += 1 + sizes[tag]  # an unknown tag raises KeyError: the class is skipped
+        index += 2 if tag in (5, 6) else 1
+    interface_count = struct.unpack_from(">H", data, offset + 6)[0]
+    interfaces = [texts[classes[struct.unpack_from(">H", data, offset + 8 + 2 * i)[0]]] for i in range(interface_count)]
+    if not any(name.endswith("/ErrorTypeDefinition") for name in interfaces):
+        return []
+    offset += 8 + 2 * interface_count
+    constants = []
+    fields, offset = struct.unpack_from(">H", data, offset)[0], offset + 2
+    for _ in range(fields):
+        flags, name, _descriptor, attributes = struct.unpack_from(">HHHH", data, offset)
+        offset += 8
+        for _ in range(attributes):
+            offset += 6 + struct.unpack_from(">I", data, offset + 2)[0]
+        if flags & 0x4000:  # ACC_ENUM
+            constants.append(texts[name])
+    return constants
+
+
+def _known_types(namespace: str, dependencies: list[Dependency]) -> list[str]:
+    """The error types of the connector that owns a namespace, read from its jar in the local repository."""
+    wanted = NAMESPACE_ALIASES.get(namespace.lower(), namespace.lower())
+    for group, artifact, version in dependencies:
+        core = re.sub(r"^mule4?-|-(connector|module|extension)$", "", artifact)
+        if core != wanted or ".." in group.split(".") or not version:
+            continue
+        jar = _local_repository().joinpath(
+            *group.split("."), artifact, version, f"{artifact}-{version}-mule-plugin.jar"
+        )
+        return _error_enums(jar)
+    return []
+
+
+def _add_known_types(findings: list[Finding], dependencies: list[Dependency]) -> None:
+    """Add the real types of the namespace, and the nearest one, to each 'Could not find error' finding."""
+    for finding in findings:
+        unknown = UNKNOWN_ERROR.match(finding.message)
+        if not unknown:
+            continue
+        namespace, identifier = unknown.groups()
+        known = _known_types(namespace, dependencies)
+        if not known:
+            continue
+        nearest = difflib.get_close_matches(identifier, known, n=1, cutoff=0.6)
+        hint = f" Did you mean {namespace}:{nearest[0]}?" if nearest else ""
+        finding.message = _cap(
+            f"{finding.message}.{hint} The connector's jar defines these {namespace} types: {', '.join(known)}."
+        )
 
 
 def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = TIMEOUT_SECONDS) -> dict[str, Any]:
     """Run process-classes and return the result as a JSON-ready dictionary."""
     version = maven_version(maven, project)
-    reason, effective_pom_read = effective_mule_plugin(maven, project, offline)
+    reason, effective_pom_read, dependencies = effective_mule_plugin(maven, project, offline)
     if reason:
         raise MavenEnvironmentError(f"{reason}; {REFUSED}")
     command = [*maven, "-B", *(["-o"] if offline else []), *FORCED_PROPERTIES, "process-classes"]
@@ -482,6 +598,7 @@ def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = T
     completed = _run(command, project, timeout)
     output = completed.stdout + completed.stderr
     findings = parse_output(output, project)
+    _add_known_types(findings, dependencies)
     goal_ran = bool(GOAL_RAN.search(output))
     errors = [finding for finding in findings if finding.severity == "error"]
     skipped = _model_skipped(output, project, before) if goal_ran and completed.returncode == 0 else None
@@ -536,8 +653,10 @@ def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = T
         findings.append(Finding(CHECK, "error", f"Maven resolved the packaging to 'mule-plugin'; {REFUSED}"))
     # Complete only with evidence: the goal ran, no schema error stopped it early and no check was skipped.
     # An unrecognised failure has no parsed errors, so it never counts as complete.
-    # A schema that cannot be resolved stops the plugin at that file too.
-    stopped_early = any(f.column is not None for f in errors) or bool(UNRESOLVED_SCHEMA.search(output))
+    # A schema that cannot be resolved, or a missing shared library, stops the plugin before the model checks.
+    stopped_early = any(f.column is not None for f in errors) or bool(
+        UNRESOLVED_SCHEMA.search(output) or MISSING_SHARED.search(output)
+    )
     parsed_all = status == "errors" and bool(errors) and not stopped_early
     complete = goal_ran and not skipped and not unreadable and effective_pom_read and (status == "clean" or parsed_all)
     return {
