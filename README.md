@@ -4,7 +4,7 @@ Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](htt
 
 AI coding agents often get the Mule DSL wrong. They invent attributes, reference configs that do not exist and call DataWeave functions that are not there. These skills give the agent the Mule knowledge it lacks. They also let it check its own output with a static lint, the validation built into the Mule Maven plugin and an MUnit run, and fix what the checks report before it hands the code back.
 
-> **Status:** early development. Version 0.4.5 has four skills: `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
+> **Status:** early development. Version 0.5.0 has five skills: `mule-interface`, `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
 
 This is a community project. It is not affiliated with, endorsed by or supported by MuleSoft or Salesforce. Mule, MuleSoft, DataWeave, MUnit and Anypoint are trademarks of their respective owners.
 
@@ -40,12 +40,49 @@ Other agents that read `SKILL.md`, with the GitHub CLI:
 gh skill install stn1slv/mule-agent-skills plugins/mule-agent-skills/skills/mule-flows --agent <agent>
 ```
 
-Use `mule-munit`, `mule-dataweave` or `mule-project` instead of `mule-flows` for the other skills. Give the full path: the skill name alone selects the source folder in `skills/`, which does not hold the scripts the skill runs.
+Use `mule-munit`, `mule-dataweave`, `mule-project` or `mule-interface` instead of `mule-flows` for the other skills. `mule-interface` only routes the work to the other four, so install them too. Give the full path: the skill name alone selects the source folder in `skills/`, which does not hold the scripts the skill runs.
+
+## Update
+
+Refresh the marketplace, then update the plugin. The refresh does no harm when the update already finds the new version.
+
+Claude Code (restart Claude Code afterwards to load the new version):
+
+```
+claude plugin marketplace update mule-agent-skills
+claude plugin update mule-agent-skills@mule-agent-skills
+```
+
+GitHub Copilot CLI:
+
+```
+copilot plugin marketplace update mule-agent-skills
+copilot plugin update mule-agent-skills@mule-agent-skills
+```
+
+Skills installed with the GitHub CLI:
+
+```
+gh skill update
+```
+
+## Getting started
+
+Open the Mule project in Claude Code or Copilot CLI and ask for the interface, for example "Implement the interface described in docs/interface-spec.md". The `mule-interface` skill loads by itself. To start it by name, use the skill command:
+
+```
+/mule-agent-skills:mule-interface docs/interface-spec.md
+```
+
+in Claude Code, or `/mule-interface docs/interface-spec.md` in Copilot CLI. The skill writes a plan, builds the applications with the other skills, runs the checks and ends with a table of each requirement, its flow and its test. To review the plan before any file changes, ask for it: "Show me the plan first".
+
+For a smaller task, such as a bug fix or one flow, mapping or test, just describe it: the matching skill loads by itself.
 
 ## Skills
 
 | Skill | Status | Purpose |
 |---|---|---|
+| `mule-interface` | Available | Build a whole interface from its specification: plan, build with the other four skills, check every application, report each requirement with its flow and test |
 | `mule-flows` | Available | Write flows and connector configuration |
 | `mule-munit` | Available | Write MUnit tests and raise coverage |
 | `mule-dataweave` | Available | Write DataWeave and run it on sample inputs through MUnit |
