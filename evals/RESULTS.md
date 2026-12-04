@@ -6,6 +6,52 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+## Whole plugin with the `mule-interface` entry skill, before 0.5.0, 2026-12-04
+
+0.5.0 adds `mule-interface`, a skill that builds a whole interface from its specification by sending each part to the four other skills. Two measurements ran on the clean run setup with code at commit `203e4a6`; the version bump after it changes no skill or script.
+
+### Held-out round
+
+The same 9 held-out tasks, prompt and order as before, 1 round, 18 runs, a budget of 9M tokens. The question set before the runs: does `mule-interface` stay out of these small tasks, and does task success drop?
+
+| | Baseline | Plugin | Baseline, 0.4.5 | Plugin, 0.4.5 |
+|---|---|---|---|---|
+| Task success | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 |
+| `mule-interface` loaded | | 0 of 9 | | |
+| Tokens per run, mean (median) | 339k (268k) | 525k (477k) | 301k (221k) | 448k (430k) |
+| Time per run, mean (median) | 134 s (138 s) | 171 s (158.5 s) | 121 s (99 s) | 165 s (168 s) |
+
+All 18 runs are valid and graded, none loaded anything from outside the plugin, and none hit a limit. Skill calls in the 9 plugin runs: `mule-dataweave` 7, `mule-munit` 7, `mule-flows` 6, `mule-project` 5. The 18 runs used 7.8M tokens.
+
+- **The entry skill stayed out:** it has no recorded call in these 9 plugin runs, and the plugin passed all 9 tasks.
+- **Cost:** the plugin used 55% more tokens per run than the baseline, against 49% before 0.4.5. The unchanged baseline itself used 12% more tokens than in the round before 0.4.5, and one round cannot show whether the change in the overhead is lasting.
+
+### Interface from a specification, one run per condition
+
+A new synthetic specification (no client material): a product price interface with two new applications, a mapping with number and date conversion, error cases, a secret and three environments. The same prompt ("Implement the interface described in docs/interface-spec.md. Create the applications in this workspace.") ran once with 0.5.0 and once with 0.4.5, with a limit of 10M tokens and one hour each.
+
+| | 0.4.5 | 0.5.0 |
+|---|---|---|
+| Skills loaded before the first file was written | all 4 | `mule-interface`, then all 4 |
+| `mocking.md` read before the first test file | yes | yes |
+| Skill references read | 10 | 13 |
+| Check commands run | 11 | 18 |
+| Report with a table of requirement, flow and test | no | yes |
+| Own tests, rerun by us | 11 + 14 pass | 9 + 14 pass |
+| Tokens, time | 1.14M, 450 s | 1.70M, 524.5 s |
+
+The rows above were counted from the event logs of the two runs. A second agent graded both builds against the specification without knowing which plugin made which: 18 of 25 requirements met for 0.4.5 and 19 of 25 for 0.5.0. Each build had one SKU edge case: in the 0.4.5 build, an invalid SKU with a trailing line feed reached the outbound HTTP request (mocked in the probe); in the 0.5.0 build, an encoded slash returned 404 instead of 400, without an outbound call. Both builds left the deployment keys as placeholders, so neither was ready to ship unchanged. The grader would build on the 0.5.0 version.
+
+### What the results show
+
+- **No sign of a regression,** and no recorded call of the entry skill in the 9 small tasks.
+- **From a specification,** the 0.5.0 run had a traceable report, more checks and a slightly better grade than the 0.4.5 run, at 48% more tokens. With one run per condition, and a specification and skill written by the same author, this is an observation, not proof. The 0.4.5 run also loaded all four skills by itself.
+
+### Limits
+
+- 1 round of the held-out tasks, and 1 run per condition for the specification.
+- The specification was written for this measurement; it is not a held-out task.
+
 ## Whole plugin, re-evaluation before 0.4.5, 2026-12-04
 
 The same 9 held-out tasks on the clean run setup, to check the cost and look for regressions after the 0.4.5 changes. Most of those changes act only when a run makes a specific mistake (a schema without its dependency, an unknown error type, a `minMuleVersion` above the runtime, a shared library without its dependency) or works with Kafka acknowledgment and retries; they were measured with their own probes, not with these tasks. The 0.4.5 changes were not written from the logs of these tasks.
