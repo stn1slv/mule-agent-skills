@@ -180,6 +180,15 @@ def test_a_run_that_did_not_start_never_says_that_no_test_ran(project, monkeypat
     assert finding["message"] == munit_run.NOT_STARTED_UNKNOWN
 
 
+def test_a_runtime_older_than_min_mule_version_is_named(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("startup-runtime-version.log"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "mule-artifact.json"
+    assert "minMuleVersion 4.9.10 in mule-artifact.json is higher than the runtime 4.9.9" in finding["message"]
+
+
 def started_with_errors(log: str) -> str:
     """The summary of a run whose application failed to deploy after MUnit counted the suite (measured)."""
     return fixture(log).replace(

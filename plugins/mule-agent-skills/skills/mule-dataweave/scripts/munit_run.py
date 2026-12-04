@@ -161,6 +161,12 @@ NOT_STARTED_UNKNOWN = (
     "The application did not start, and this script could not read the cause from the log; search the Maven "
     "output for ConfigurationException or Caused by."
 )
+# minMuleVersion in mule-artifact.json above the runtime: the deployer refuses the application (measured on 4.9.9).
+RUNTIME_TOO_OLD = re.compile(
+    r"requires a newest runtime version\. Artifact required version is (?P<wanted>\S+) "
+    r"and Mule Runtime version is (?P<runtime>\S+?)\.?$",
+    re.MULTILINE,
+)
 # The exception text that log4j prints after the log line, in any layout: the cause when no log line is readable.
 PLAIN_CONFIG_ERROR = re.compile(
     r"^(?:Caused by: )?(?:[\w.$]+: )*?(?P<message>(?:[\w.$]+\.)?ConfigurationException: \[[^\]\s:]+\.xml:\d+\]: .+)$",
@@ -363,6 +369,17 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
         if line.strip().rstrip(" :") not in problems:
             problems.append(line.strip().rstrip(" :"))
     return first[: location.start()], problems
+
+
+def _runtime_too_old(output: str) -> Finding | None:
+    match = RUNTIME_TOO_OLD.search(output)
+    if not match:
+        return None
+    message = (
+        f"The application did not start: minMuleVersion {match['wanted']} in mule-artifact.json is higher than the "
+        f"runtime {match['runtime']} that MUnit uses. Lower minMuleVersion to {match['runtime']} or below."
+    )
+    return Finding(CHECK, "error", message, "mule-artifact.json")
 
 
 def _json_startup_lines(output: str) -> list[str] | None:
@@ -726,7 +743,7 @@ def _run_once(
                 # A test error for the failed deployment repeats the cause, often at a wrong location.
                 findings = [finding for finding in findings if not DEPLOYMENT_TEST_ERROR.search(finding.message)]
             else:
-                startup = [Finding(CHECK, "error", NOT_STARTED_UNKNOWN)]
+                startup = [_runtime_too_old(output) or Finding(CHECK, "error", NOT_STARTED_UNKNOWN)]
             findings = startup + findings
             status = "environment" if startup_environment else "failed"
         elif (
