@@ -55,7 +55,7 @@ Load only the reference you need:
 | Error handlers, error mappings, raised errors, retries with `until-successful`, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read | [error-handling.md](references/error-handling.md) |
 | Flows, sub-flows, loops over pages (use `foreach`, not a flow that calls itself), variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
 | SOAP services: Web Service Consumer or HTTP, RPC WSDLs, the envelope and WS-Security, reading replies and faults | [soap.md](references/soap.md) |
-| Kafka listener, batch listener, publish, consume: defaults that can lose records, binary headers, what to verify against a broker | [kafka.md](references/kafka.md) |
+| Kafka listener, batch listener, publish, consume: ack modes and redelivery, retry and dead-letter publish, defaults that can lose records, binary headers | [kafka.md](references/kafka.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 
 Keep the change small. Put every element in the order its schema requires: the references list the orders that are easy to get wrong.
