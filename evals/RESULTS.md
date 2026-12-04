@@ -6,6 +6,57 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+## Where the tokens go, three held-out rounds, 2026-12-04
+
+No new runs. Task success stays the main result: in the last three held-out rounds the plugin passed 27 of 27 tasks and the baseline 26 of 27. Cost is reported separately, and the plugin used 46% to 55% more tokens per run. This audit only explains where these tokens go.
+
+### Setup
+
+`tools/eval_audit.py` (see [README.md](README.md)) read the event streams of the 54 runs of the three rounds on the clean run setup, before 0.4.4, 0.4.5 and 0.5.0: the same 9 tasks, 27 runs per condition, `claude-sonnet-5-5`. In every run, the usage of the model requests adds up to the run's `tokens`. Each request sends the whole context again, so the tool takes the growth of the context after each tool call and counts it once for every later request. This is an estimate, not a measured cost per call: the growth also holds the model's own text, and when one request makes several calls, the growth is shared by the length of their results.
+
+### Results
+
+Means per run over the three rounds:
+
+| | Baseline | Plugin |
+|---|---|---|
+| Tokens | 321k | 481k |
+| Model requests | 7.6 | 9.7 |
+| Context of the first request | 24k | 25k |
+| First context, sent with every request | 182k | 240k |
+| After Maven commands | 83k | 16k |
+| After the check scripts | | 14k |
+| After `conventions.py` | | 14k |
+| After reading skill files (references) | | 63k |
+| After loading skills | | 15k |
+| After reading workspace files | 27k | 44k |
+| After edits | 11k | 39k |
+| After other commands | 5k | 25k |
+| After searches | 6k | 6k |
+| After refused calls | 6k | 6k |
+
+Token overhead of the plugin, counted three ways:
+
+| | Ratio of means | Mean of paired ratios | Median of paired ratios | Pairs with more tokens |
+|---|---|---|---|---|
+| Before 0.5.0 | +55% | +130% | +78% | 7 of 9 |
+| Three rounds | +50% | +105% | +77% | 20 of 27 (sign test p = 0.019) |
+
+### What the results show
+
+- **The first context, sent with every request, is the largest part** in both conditions. It is 58k of the 160k difference: the plugin runs made 2.1 more requests, and their first context was about 1k larger.
+- **About 92k per run is attributed to the skills:** 63k to reading references, 15k to loading skills and 14k to the output of `conventions.py`. This is an estimate of the context these calls added, not everything the skills changed in a run.
+- **Less was attributed to builds and checks in the plugin runs:** 30k to Maven and the check scripts together, against 83k to Maven in the baseline runs. The runs made different calls, so this is not a measured saving.
+- **The rerun counters stayed at zero.** Under the tool's rules (the same single command, nothing changed in between), no check script ran again after it passed, and none ran again after a failure or a refusal. The rules cannot see every repeated check, or judge whether a repeat was useful.
+- **The ratio of means is the lowest of the three figures.** Earlier sections report only this one. The median pair used 77% more tokens.
+- **Output tokens are missing from `tokens`.** The event stream carries almost none of them. In these 54 runs, `tokens` is lower than the usage the CLI reports at the end of the run by about 12k on average, in both conditions alike, and by 4k to 26k in single runs. With the CLI usage, the overhead is a little lower: +48% instead of +50% (ratio of means), +100% instead of +105% and +73% instead of +77% (paired ratios). The plugin still used more tokens in 20 of 27 pairs.
+
+No skill changes because of this audit. The references and checks are there for the quality of the result, and the audit cannot show which reads helped a task succeed. Making a reference shorter to save tokens would need its own measured round that shows task success does not drop.
+
+### Limits
+
+One model, 9 small tasks. Every category is an estimate: the growth also holds the model's own text, and the split by result length is approximate when one request makes several calls. Edits include the tests the agent wrote, which the audit does not separate. The tool reads only plain shell commands: 3 check calls with escaped characters count as other commands, so the check figures are slightly low.
+
 ## Whole plugin with the `mule-interface` entry skill, before 0.5.0, 2026-12-04
 
 0.5.0 adds `mule-interface`, a skill that builds a whole interface from its specification by sending each part to the four other skills. Two measurements ran on the clean run setup with code at commit `203e4a6`; the version bump after it changes no skill or script.
