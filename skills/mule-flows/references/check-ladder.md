@@ -21,7 +21,7 @@ Runs `mvn process-classes`. The Mule Maven plugin validates every configuration 
 - The plugin stops at the first file with schema errors, so files after it are not checked yet. Fix and run again.
 - It does not find missing properties or broken DataWeave. The MUnit run does.
 - `--offline` runs Maven offline. Use it when there is no network; drop it when an artifact is missing from the local repository.
-- `--maven PATH` uses that Maven executable instead of `./mvnw` or `mvn` on the `PATH`. Maven 3.10 does not work with the Mule Maven plugin (`maven-incompatible`); pass a Maven 3.9.x executable. `munit_run.py`, `dw_run.py` and `project_check.py` accept the same option.
+- `--maven PATH` uses that Maven executable instead of `./mvnw` or `mvn` on the `PATH`. Maven 3.10 does not work with the Mule Maven plugin (`maven-incompatible`). Without `--maven` or `./mvnw`, when `mvn` on the `PATH` is missing or 3.10 or later, the scripts use the newest Maven 3.9.x that a Maven wrapper downloaded to `~/.m2/wrapper/dists` or that SDKMAN installed; the `maven.command` field of the result shows which one ran. Otherwise pass a Maven 3.9.x executable. `munit_run.py`, `dw_run.py` and `project_check.py` accept the same option.
 - A warning `... is not a valid url: Illegal character ...` on an `http:request` whose `url` is an expression (`url="#[...]"`) comes from the plugin reading the expression as text. It does not mean the request is wrong; a test that calls the URL proves it.
 
 ## munit_run.py: MUnit run

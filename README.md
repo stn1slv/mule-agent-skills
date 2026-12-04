@@ -112,7 +112,7 @@ To use the skills:
 
 - Python 3.9 or later (standard library only)
 - JDK 17
-- Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin)
+- Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin). Without `--maven` or a Maven wrapper in the project, when `mvn` on the `PATH` is 3.10 or later, the scripts use a Maven 3.9 that a Maven wrapper downloaded or SDKMAN installed, if there is one
 - Access to the MuleSoft Enterprise Maven repository, for MUnit runs, `dw_run.py` and `project_check.py --start`
 
 To develop the skills: [uv](https://docs.astral.sh/uv/) and `make`. Run `make setup`, then `make lint` and `make test`. `make build` writes self-contained skill folders to `dist/skills/` and the plugin to `dist/claude-plugin/`, and copies the plugin to `plugins/mule-agent-skills/`. That folder is committed because the marketplace installs from it; edit `skills/` and `shared/`, never the copy, and commit the rebuilt copy with the change. CI fails when the copy does not match the sources. Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin.

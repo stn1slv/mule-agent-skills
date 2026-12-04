@@ -75,6 +75,8 @@ from pathlib import Path
 from typing import Any
 
 CHECK = "mule-validate"
+# Where select_maven() looks for a Maven 3.9 when mvn on PATH is missing or too new.
+MAVEN_SEARCH = [Path.home() / ".m2" / "wrapper" / "dists", Path.home() / ".sdkman" / "candidates" / "maven"]
 MODEL_FILE = Path("target", "META-INF", "mule-artifact", "artifact.ast")
 # The build directory can be renamed (<build><directory>), so look in every first-level folder.
 MODEL_GLOB = "*/META-INF/mule-artifact/artifact.ast"
@@ -138,7 +140,8 @@ NOT_DOWNLOADED = re.compile(r"the artifact ([\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+)?
 ENVIRONMENT_ADVICE = {
     "java": "Set JAVA_HOME to a JDK 17 installation, the version Mule 4.9 requires.",
     "maven-incompatible": (
-        "Maven {version} does not work with the Mule Maven plugin; use Maven 3.9.x (pass its path with --maven)."
+        "Maven {version} does not work with the Mule Maven plugin; use Maven 3.9.x (pass its path with --maven). "
+        "Without --maven or ./mvnw, the scripts also use a Maven 3.9 from ~/.m2/wrapper/dists or SDKMAN."
     ),
     "authentication": "A repository refused the credentials; check the servers in Maven's settings.xml.",
     "offline": "Run once without --offline so Maven can download the missing artifacts.",
@@ -165,8 +168,36 @@ class MavenEnvironmentError(Exception):
     """Raised when Maven cannot run the check, independent of the application."""
 
 
+def installed_maven_39() -> str | None:
+    """The newest Maven 3.9.x that a Maven wrapper downloaded or SDKMAN installed, read from the folder names."""
+    executable = "mvn.cmd" if os.name == "nt" else "mvn"
+    found: list[tuple[tuple[int, ...], str]] = []
+    for root in MAVEN_SEARCH:
+        # Wrapper downloads: apache-maven-3.9.x-bin/<hash>/apache-maven-3.9.x/bin and apache-maven-3.9.x/<hash>/bin.
+        # SDKMAN: candidates/maven/3.9.x/bin.
+        for pattern in ("apache-maven-3.9.*-bin/*/apache-maven-3.9.*", "apache-maven-3.9.*/*", "3.9.*"):
+            try:
+                homes = list(root.glob(pattern)) if root.is_dir() else []
+            except OSError:
+                continue  # a folder this user cannot read: skip it, as any unusable install
+            for home in homes:
+                match = re.search(r"(?:^|-)3\.9\.(\d+)(?:-bin)?$", home.relative_to(root).parts[0])
+                command = home / "bin" / executable
+                try:
+                    usable = command.is_file() and os.access(command, os.X_OK)
+                except OSError:
+                    usable = False
+                if match and usable:
+                    found.append(((3, 9, int(match.group(1))), str(command)))
+    return max(found)[1] if found else None
+
+
 def select_maven(project: Path, explicit: str | None) -> list[str]:
-    """Return the command that starts Maven: --maven, then ./mvnw, then mvn on PATH."""
+    """Return the command that starts Maven: --maven, then ./mvnw, then mvn on PATH.
+
+    When PATH has no mvn, or its mvn is 3.10 or later (measured: 3.10 does not work with the Mule Maven plugin),
+    use the newest Maven 3.9.x that installed_maven_39() finds instead.
+    """
     if explicit:
         # A path is resolved from the caller's directory; a bare name is looked up on PATH.
         return [str(Path(explicit).resolve())] if os.sep in explicit or "/" in explicit else [explicit]
@@ -174,8 +205,22 @@ def select_maven(project: Path, explicit: str | None) -> list[str]:
     if wrapper.is_file() and os.access(wrapper, os.X_OK):
         return [str(wrapper.resolve())]
     found = shutil.which("mvn")
+    if found:
+        try:
+            version = maven_version([found], project, timeout=30)
+        except MavenEnvironmentError:
+            version = None
+        numbers = tuple(int(n) for n in version.split(".")) if version else None
+        if numbers is None or numbers[:2] < (3, 10):
+            return [found]
+    fallback = installed_maven_39()
+    if fallback:
+        return [fallback]
     if not found:
-        raise MavenEnvironmentError("Maven was not found: install Maven 3.9, add a Maven wrapper, or pass --maven")
+        raise MavenEnvironmentError(
+            "Maven was not found: install Maven 3.9, add a Maven wrapper, or pass --maven. "
+            f"No Maven 3.9 was found in {' or '.join(str(r) for r in MAVEN_SEARCH)} either."
+        )
     return [found]
 
 
@@ -196,9 +241,9 @@ def _run(command: list[str], project: Path, timeout: int) -> subprocess.Complete
         raise MavenEnvironmentError(f"{' '.join(command)} did not finish within {timeout} seconds") from err
 
 
-def maven_version(maven: list[str], project: Path) -> str | None:
+def maven_version(maven: list[str], project: Path, timeout: int = 120) -> str | None:
     """Return the version of the selected Maven, or None when it cannot be read."""
-    completed = _run([*maven, "-v"], project, timeout=120)
+    completed = _run([*maven, "-v"], project, timeout=timeout)
     match = MAVEN_VERSION.search(completed.stdout + completed.stderr)
     return ".".join(match.groups()) if match else None
 
@@ -674,7 +719,13 @@ EXIT_CODES = {"clean": 0, "errors": 1, "partial": 3, "environment": 3}
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate a Mule application with mvn process-classes.")
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
-    parser.add_argument("--maven", help="Maven executable to use instead of ./mvnw or mvn on PATH")
+    parser.add_argument(
+        "--maven",
+        help=(
+            "Maven executable (default: ./mvnw, then mvn on PATH; when that mvn is missing or 3.10 or later, "
+            "the newest Maven 3.9 in ~/.m2/wrapper/dists or SDKMAN)"
+        ),
+    )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
     args = parser.parse_args(argv)
     project: Path = args.project.resolve()
