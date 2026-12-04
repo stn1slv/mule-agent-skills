@@ -67,6 +67,8 @@ These fail at once, but some messages point elsewhere:
 | `<packaging>jar</packaging>` | "Validation exception: Unknown packaging type jar" |
 | The Mule Maven plugin without `<extensions>true</extensions>` | "Unknown packaging: mule-application" |
 | `munit-runner` without `<scope>test</scope>` | "Validation exception: The following dependencies are not allowed ..." |
+| A library that a connector loads by class name, such as a JDBC driver, only as a `<dependency>` | the build passes; the first call fails with "Class 'org.h2.Driver' has no package mapping" (`DB:CONNECTIVITY`). A test that mocks the connector does not see it. Also list the library under `<sharedLibraries>` of the Mule Maven plugin: `<sharedLibrary><groupId>com.h2database</groupId><artifactId>h2</artifactId></sharedLibrary>` |
+| A `<sharedLibrary>` without the matching `<dependency>` | "The mule application does not contain the following shared libraries: [h2:com.h2database]" |
 | `minMuleVersion` higher than the runtime (4.10.0 or 4.9.10 on 4.9.9) | the build passes, but MUnit runs no test: "requires a newest runtime version". `project_check.py` reports it before a run |
 | `"configs"` that names a file which does not exist | the build passes, but MUnit runs no test |
 | `"configs"` that leaves out a configuration file | that file is not loaded: a `flow-ref` to one of its flows fails ("'flow-ref' is pointing to '...' which does not exist") |
