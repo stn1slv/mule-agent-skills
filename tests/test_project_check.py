@@ -211,6 +211,29 @@ def test_mule_artifact_json(tmp_path, artifact, expected):
     assert [(f["severity"], f["rule"]) for f in result["findings"]] == expected
 
 
+RUNTIME_POM = POM.replace("<build>", "<properties><app.runtime>4.9.9</app.runtime></properties><build>").replace(
+    "<configuration>", "<configuration><runtimeVersion>${app.runtime}</runtimeVersion>", 1
+)
+
+
+@pytest.mark.parametrize(
+    ("minimum", "expected"),
+    [("4.10.0", [("error", "artifact")]), ("4.9.10", [("error", "artifact")]), ("4.9.9", []), ("4.9.0", [])],
+)
+def test_min_mule_version_above_the_munit_runtime(tmp_path, minimum, expected):
+    artifact = f'{{"minMuleVersion": "{minimum}", "javaSpecificationVersions": ["17"]}}'
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": RUNTIME_POM, "mule-artifact.json": artifact}))
+    assert [(f["severity"], f["rule"]) for f in result["findings"]] == expected
+    if expected:
+        assert "runtime 4.9.9" in result["findings"][0]["message"]
+
+
+def test_min_mule_version_is_not_compared_without_a_runtime(tmp_path):
+    artifact = '{"minMuleVersion": "4.10.0", "javaSpecificationVersions": ["17"]}'
+    result = project_check.check(project(tmp_path, {**ENVS, "mule-artifact.json": artifact}))
+    assert result["findings"] == []
+
+
 def test_start_runs_an_empty_suite_in_a_copy_with_the_environment_in_the_pom(tmp_path, monkeypatch):
     root = project(tmp_path, {**ENVS, "src/test/munit/own-suite.xml": "<mule/>"})
     seen: dict[str, Any] = {}

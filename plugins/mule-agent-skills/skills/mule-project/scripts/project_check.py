@@ -37,7 +37,9 @@ keys for every environment and is never an environment itself. It reports:
   global-property or a plain property file of the project.
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
-  and javaSpecificationVersions without "17" (warning: MUnit does not check it).
+  a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
+  (the application does not start), and javaSpecificationVersions without "17"
+  (warning: MUnit does not check it).
 
 --start ENV (repeatable) also starts the application once per environment, in
 a throwaway copy under target/ that is deleted afterwards. The copy has no
@@ -688,6 +690,25 @@ def _line(project: Path, file: str, line: int) -> str:
         return ""
 
 
+def _numbers(version: str) -> tuple[int, ...] | None:
+    match = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-.*)?", version.strip())
+    return tuple(int(part or 0) for part in match.groups()) if match else None
+
+
+def munit_runtime(project: Path) -> str | None:
+    """The runtimeVersion of the MUnit plugin in pom.xml, with a ${property} of the same pom resolved."""
+    root = _parse(project / "pom.xml")
+    if root is None:
+        return None
+    plugins = root.findall(f"{POM}build/{POM}plugins/{POM}plugin")
+    plugin = next((p for p in plugins if p.findtext(POM + "artifactId") == "munit-maven-plugin"), None)
+    value = (plugin.findtext(f"{POM}configuration/{POM}runtimeVersion") or "").strip() if plugin is not None else ""
+    placeholder = re.fullmatch(r"\$\{([^}]+)\}", value)
+    if placeholder:
+        value = (root.findtext(f"{POM}properties/{POM}{placeholder.group(1)}") or "").strip()
+    return value if _numbers(value) else None
+
+
 def check_artifact(project: Path) -> list[Finding]:
     path = project / "mule-artifact.json"
     if not path.is_file():
@@ -709,6 +730,20 @@ def check_artifact(project: Path) -> list[Finding]:
                 "artifact",
                 'javaSpecificationVersions does not list "17", the Java version of Mule 4.9. MUnit does not check '
                 "this field, so the tests pass anyway.",
+                "mule-artifact.json",
+            )
+        )
+    runtime = munit_runtime(project)
+    wanted = _numbers(str(data.get("minMuleVersion", "")))
+    available = _numbers(runtime) if runtime else None
+    if wanted and available and wanted > available:
+        findings.append(
+            Finding(
+                "error",
+                "artifact",
+                f"minMuleVersion {data['minMuleVersion']} is higher than the runtime {runtime} that MUnit uses "
+                "(pom.xml): the application does not start and MUnit runs no test. Use the runtime version or a "
+                "lower one.",
                 "mule-artifact.json",
             )
         )

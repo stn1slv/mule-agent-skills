@@ -67,7 +67,7 @@ These fail at once, but some messages point elsewhere:
 | `<packaging>jar</packaging>` | "Validation exception: Unknown packaging type jar" |
 | The Mule Maven plugin without `<extensions>true</extensions>` | "Unknown packaging: mule-application" |
 | `munit-runner` without `<scope>test</scope>` | "Validation exception: The following dependencies are not allowed ..." |
-| `minMuleVersion` higher than the runtime (4.10.0 on 4.9.9) | the build passes, but MUnit runs no test |
+| `minMuleVersion` higher than the runtime (4.10.0 or 4.9.10 on 4.9.9) | the build passes, but MUnit runs no test: "requires a newest runtime version". `project_check.py` reports it before a run |
 | `"configs"` that names a file which does not exist | the build passes, but MUnit runs no test |
 | `"configs"` that leaves out a configuration file | that file is not loaded: a `flow-ref` to one of its flows fails ("'flow-ref' is pointing to '...' which does not exist") |
 
