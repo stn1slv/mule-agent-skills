@@ -147,7 +147,8 @@ def allowed_tools(workspace: Path, plugin: Path | None = None) -> list[str]:
                 for path in (skill / "scripts").glob("*.py")
                 if path.name not in SKILL_SCRIPTS and path.name not in LIBRARY_MODULES
             )
-            tools += [f"Bash(python3 {skill / 'scripts' / name} *)" for name in (*SKILL_SCRIPTS, *own)]
+            shipped = [name for name in (*SKILL_SCRIPTS, *own) if (skill / "scripts" / name).is_file()]
+            tools += [f"Bash(python3 {skill / 'scripts' / name} *)" for name in shipped]
     return tools
 
 
