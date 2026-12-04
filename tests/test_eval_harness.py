@@ -289,6 +289,10 @@ def plugin(tmp_path):
     (root / "skills" / "mule-dataweave" / "SKILL.md").write_text("---\nname: mule-dataweave\n---\n", encoding="utf-8")
     for name in ("dw_run.py", "munit_run.py", "mini_yaml.py"):
         (root / "skills" / "mule-dataweave" / "scripts" / name).write_text("", encoding="utf-8")
+    for name in eval_run.SKILL_SCRIPTS:
+        (root / "skills" / "mule-flows" / "scripts" / name).write_text("", encoding="utf-8")
+    (root / "skills" / "mule-interface").mkdir(parents=True)  # a routing skill ships no scripts
+    (root / "skills" / "mule-interface" / "SKILL.md").write_text("---\nname: mule-interface\n---\n", encoding="utf-8")
     (root / ".claude-plugin").mkdir()
     (root / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
     return root
@@ -310,6 +314,8 @@ def test_the_skill_condition_loads_the_plugin_and_allows_only_its_parts(tmp_path
     assert f"Bash(python3 {root}/skills/mule-flows/scripts/dw_run.py *)" not in allowed
     assert not any("mini_yaml.py" in rule for rule in allowed)
     assert sum("mule-dataweave/scripts/munit_run.py" in rule for rule in allowed) == 1
+    assert "Skill(mule-agent-skills:mule-interface)" in allowed
+    assert not any("mule-interface/scripts" in rule for rule in allowed)  # only scripts that exist
 
 
 def test_the_baseline_condition_has_no_plugin_and_no_skill(tmp_path):

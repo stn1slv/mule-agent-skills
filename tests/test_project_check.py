@@ -465,6 +465,16 @@ def test_properties_keys_follow_java_escapes(tmp_path):
     assert result["findings"] == []
 
 
+def test_a_finding_never_shows_the_value_of_a_property(tmp_path):
+    secret = "8675309421"  # a number without quotes, so a yaml-type error
+    files = {**ENVS, **SECURE_FILES, "src/main/resources/secure-prod.yaml": f"carrier:\n  key: {secret}\n"}
+    result = project_check.check(
+        project(tmp_path, files, secure=SECURE_REF, extra='<set-payload value="${secure::carrier.key}"/>')
+    )
+    assert "yaml-type" in rules(result, "error")
+    assert secret not in json.dumps(result)
+
+
 def test_a_block_of_text_in_a_secure_file_is_plain(tmp_path):
     files = {**ENVS, **SECURE_FILES, "src/main/resources/secure-prod.yaml": "carrier:\n  key: |-\n    plain text\n"}
     result = project_check.check(

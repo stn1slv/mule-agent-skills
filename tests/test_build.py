@@ -156,9 +156,23 @@ def test_no_skill_is_an_error(tmp_path):
         build.build(tmp_path / "dist", tmp_path / "skills")
 
 
+def test_a_routing_skill_gets_no_shared_scripts_or_assets(skills, tmp_path, monkeypatch):
+    monkeypatch.setattr(build, "ROUTING_SKILLS", frozenset({"demo-skill"}))
+    out = tmp_path / "dist"
+    build.build(out, skills)
+    built = out / "skills" / "demo-skill"
+    assert (built / "SKILL.md").is_file()
+    assert (built / "LICENSE").is_file()
+    assert not (built / "scripts").exists()
+    assert not (built / "assets").exists()
+
+
 def test_the_repository_skills_build(tmp_path):
     names = build.build(tmp_path / "dist")
     assert "mule-flows" in names
+    router = tmp_path / "dist" / "skills" / "mule-interface"
+    assert (router / "SKILL.md").is_file()
+    assert not (router / "scripts").exists()  # the real routing skill, not only the patched name
 
 
 @pytest.mark.parametrize("out", [".", "skills", "skills/demo-skill/references"])

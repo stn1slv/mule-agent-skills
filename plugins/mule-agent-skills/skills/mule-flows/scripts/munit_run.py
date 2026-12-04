@@ -834,7 +834,13 @@ def _property(text: str) -> tuple[str, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the MUnit tests of a Mule 4 application.")
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
-    parser.add_argument("--maven", help="Maven executable to use instead of ./mvnw or mvn on PATH")
+    parser.add_argument(
+        "--maven",
+        help=(
+            "Maven executable (default: ./mvnw, then mvn on PATH; when that mvn is missing or 3.10 or later, "
+            "the newest Maven 3.9 in ~/.m2/wrapper/dists or SDKMAN)"
+        ),
+    )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
     parser.add_argument("--check-all-flows", action="store_true", help="initialise every flow, not only tested ones")
     parser.add_argument("--test", help="run only matching suites or tests (munit.test)")

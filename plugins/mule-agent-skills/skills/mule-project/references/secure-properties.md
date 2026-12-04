@@ -20,6 +20,7 @@ The configuration, next to the plain property files, with one secure file per en
 ```xml
 <mule xmlns="http://www.mulesoft.org/schema/mule/core"
   xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"
+  xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
   http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd">

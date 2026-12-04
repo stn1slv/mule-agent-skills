@@ -5,7 +5,8 @@ Usage:
 
 Each folder in skills/ that holds a SKILL.md becomes dist/skills/<name>/, with the
 shared scripts copied into scripts/ and the shared assets into assets/, because an
-installed skill cannot reach the repository. dist/claude-plugin/ holds the same
+installed skill cannot reach the repository. A routing skill (ROUTING_SKILLS) gets
+neither: it runs no check itself. dist/claude-plugin/ holds the same
 skills with a plugin manifest and icon, and the build copies it to
 plugins/mule-agent-skills/, the committed folder that the marketplace file at
 .claude-plugin/marketplace.json installs from. The build checks the frontmatter of
@@ -38,6 +39,9 @@ PUBLISHED = ROOT / "plugins" / PLUGIN_NAME
 ICON = ROOT / "assets" / "icon.png"
 LICENSE = ROOT / "LICENSE"
 REPOSITORY = "https://github.com/stn1slv/mule-agent-skills"
+# Skills that only route the work to the other skills: they run no check, so they get no shared scripts or
+# assets.
+ROUTING_SKILLS = frozenset({"mule-interface"})
 IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 # The Agent Skills specification: lowercase letters, digits and single hyphens, at most 64 characters.
 SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -119,6 +123,11 @@ def check_conventions(built: Path) -> None:
 
 def build_skill(source: Path, target: Path) -> None:
     check_frontmatter(source)
+    if source.name in ROUTING_SKILLS:
+        shutil.copytree(source, target, ignore=IGNORED)
+        shutil.copyfile(LICENSE, target / "LICENSE")
+        check_links(target)
+        return
     shared = ROOT / "shared"
     for folder in ("scripts", "assets"):
         here = source / folder

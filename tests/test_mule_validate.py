@@ -549,10 +549,82 @@ def test_select_maven_resolves_a_relative_path_from_the_caller(project, tmp_path
     assert mule_validate.select_maven(project, "mvn") == ["mvn"]
 
 
-def test_select_maven_without_maven_is_an_environment_problem(project, monkeypatch):
+def test_select_maven_without_maven_is_an_environment_problem(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_validate, "MAVEN_SEARCH", [tmp_path / "none"])
     monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(mule_validate.MavenEnvironmentError, match="Maven was not found"):
         mule_validate.select_maven(project, None)
+
+
+def _maven_home(root: Path, relative: str) -> str:
+    command = root / relative / "bin" / "mvn"
+    command.parent.mkdir(parents=True)
+    command.write_text("#!/bin/sh\n", encoding="utf-8")
+    command.chmod(0o755)
+    return str(command)
+
+
+@pytest.fixture
+def installed(tmp_path, monkeypatch):
+    dists, sdkman = tmp_path / "dists", tmp_path / "sdkman"
+    monkeypatch.setattr(mule_validate, "MAVEN_SEARCH", [dists, sdkman])
+    _maven_home(dists, "apache-maven-3.9.8-bin/abc/apache-maven-3.9.8")
+    newest = _maven_home(dists, "apache-maven-3.9.16/def")  # 3.9.16 is newer than 3.9.8, not older
+    _maven_home(sdkman, "3.9.12")
+    (dists / "apache-maven-3.9.20-bin" / "ghi").mkdir(parents=True)  # only the zip, not unpacked
+    return newest
+
+
+def _path_maven(monkeypatch, version: str) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/local/bin/mvn")
+    monkeypatch.setattr(
+        mule_validate,
+        "_run",
+        lambda command, project, timeout: subprocess.CompletedProcess(command, 0, f"Apache Maven {version} (x)\n", ""),
+    )
+
+
+@pytest.mark.parametrize("version", ["3.10.2", "4.0.0"])  # 4.0.0: a selection rule, not a measured failure
+def test_select_maven_replaces_a_newer_maven_on_path_with_an_installed_3_9(project, installed, monkeypatch, version):
+    _path_maven(monkeypatch, version)
+    assert mule_validate.select_maven(project, None) == [installed]
+
+
+@pytest.mark.parametrize("version", ["3.9.16", "3.8.8"])
+def test_select_maven_keeps_maven_before_3_10_on_path(project, installed, monkeypatch, version):
+    _path_maven(monkeypatch, version)
+    assert mule_validate.select_maven(project, None) == ["/usr/local/bin/mvn"]
+
+
+def test_select_maven_uses_an_installed_3_9_without_maven_on_path(project, installed, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    assert mule_validate.select_maven(project, None) == [installed]
+
+
+def test_select_maven_keeps_maven_3_10_on_path_when_no_3_9_is_installed(project, tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_validate, "MAVEN_SEARCH", [tmp_path / "none"])
+    _path_maven(monkeypatch, "3.10.2")
+    assert mule_validate.select_maven(project, None) == ["/usr/local/bin/mvn"]
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="needs POSIX permissions as a normal user")
+def test_select_maven_skips_an_install_it_cannot_read(project, installed, tmp_path, monkeypatch):
+    locked = tmp_path / "sdkman" / "3.9.99"
+    locked.mkdir(mode=0o000)
+    try:
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+        assert mule_validate.select_maven(project, None) == [installed]
+    finally:
+        locked.chmod(0o755)
+
+
+def test_select_maven_prefers_the_wrapper_and_the_option_to_an_installed_3_9(project, installed, monkeypatch):
+    _path_maven(monkeypatch, "3.10.2")
+    assert mule_validate.select_maven(project, "/opt/mvn") == [str(Path("/opt/mvn").resolve())]
+    wrapper = project / "mvnw"
+    wrapper.write_text("#!/bin/sh\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    assert mule_validate.select_maven(project, None) == [str(wrapper.resolve())]
 
 
 def test_cli_reports_a_missing_pom_as_usage_error(tmp_path, capsys):

@@ -459,7 +459,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input-type", help="the media type of every input (default: from the file extension)")
     parser.add_argument("--var", type=_variable, action="append", default=[], metavar="NAME=FILE")
     parser.add_argument("--attributes", type=Path, help="a JSON object used as the message attributes")
-    parser.add_argument("--maven", help="Maven executable to use instead of ./mvnw or mvn on PATH")
+    parser.add_argument(
+        "--maven",
+        help=(
+            "Maven executable (default: ./mvnw, then mvn on PATH; when that mvn is missing or 3.10 or later, "
+            "the newest Maven 3.9 in ~/.m2/wrapper/dists or SDKMAN)"
+        ),
+    )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
     parser.add_argument("--property", action="append", type=_property, default=[], metavar="KEY=VALUE")
     parser.add_argument("--output-dir", type=Path, help="also write each full output to DIR/case-N.txt")

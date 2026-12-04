@@ -4,7 +4,7 @@ Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](htt
 
 AI coding agents often get the Mule DSL wrong. They invent attributes, reference configs that do not exist and call DataWeave functions that are not there. These skills give the agent the Mule knowledge it lacks. They also let it check its own output with a static lint, the validation built into the Mule Maven plugin and an MUnit run, and fix what the checks report before it hands the code back.
 
-> **Status:** early development. Version 0.4.5 has four skills: `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
+> **Status:** early development. Version 0.5.0 has five skills: `mule-interface`, `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
 
 This is a community project. It is not affiliated with, endorsed by or supported by MuleSoft or Salesforce. Mule, MuleSoft, DataWeave, MUnit and Anypoint are trademarks of their respective owners.
 
@@ -40,12 +40,49 @@ Other agents that read `SKILL.md`, with the GitHub CLI:
 gh skill install stn1slv/mule-agent-skills plugins/mule-agent-skills/skills/mule-flows --agent <agent>
 ```
 
-Use `mule-munit`, `mule-dataweave` or `mule-project` instead of `mule-flows` for the other skills. Give the full path: the skill name alone selects the source folder in `skills/`, which does not hold the scripts the skill runs.
+Use `mule-munit`, `mule-dataweave`, `mule-project` or `mule-interface` instead of `mule-flows` for the other skills. `mule-interface` only routes the work to the other four, so install them too. Give the full path: the skill name alone selects the source folder in `skills/`, which does not hold the scripts the skill runs.
+
+## Update
+
+Refresh the marketplace, then update the plugin. The refresh does no harm when the update already finds the new version.
+
+Claude Code (restart Claude Code afterwards to load the new version):
+
+```
+claude plugin marketplace update mule-agent-skills
+claude plugin update mule-agent-skills@mule-agent-skills
+```
+
+GitHub Copilot CLI:
+
+```
+copilot plugin marketplace update mule-agent-skills
+copilot plugin update mule-agent-skills@mule-agent-skills
+```
+
+Skills installed with the GitHub CLI:
+
+```
+gh skill update
+```
+
+## Getting started
+
+Open the Mule project in Claude Code or Copilot CLI and ask for the interface, for example "Implement the interface described in docs/interface-spec.md". The `mule-interface` skill loads by itself. To start it by name, use the skill command:
+
+```
+/mule-agent-skills:mule-interface docs/interface-spec.md
+```
+
+in Claude Code, or `/mule-interface docs/interface-spec.md` in Copilot CLI. The skill writes a plan, builds the applications with the other skills, runs the checks and ends with a table of each requirement, its flow and its test. To review the plan before any file changes, ask for it: "Show me the plan first".
+
+For a smaller task, such as a bug fix or one flow, mapping or test, just describe it: the matching skill loads by itself.
 
 ## Skills
 
 | Skill | Status | Purpose |
 |---|---|---|
+| `mule-interface` | Available | Build a whole interface from its specification: plan, build with the other four skills, check every application, report each requirement with its flow and test |
 | `mule-flows` | Available | Write flows and connector configuration |
 | `mule-munit` | Available | Write MUnit tests and raise coverage |
 | `mule-dataweave` | Available | Write DataWeave and run it on sample inputs through MUnit |
@@ -63,7 +100,7 @@ The `mule-project` skill was compared with a baseline on 3 held-out tasks in 18 
 
 The whole plugin was compared with no plugin on 9 held-out tasks that each need at least 2 skills, in 3 rounds with `claude-sonnet-5-5` and 3 rounds with `claude-haiku-5-5` (108 runs). Sonnet solved 23 of 27 runs with the plugin and 22 of 27 without it; Haiku solved 10 of 27 in both conditions. So the plugin shows no proven effect on task success. With Sonnet, it used 24% more tokens per run.
 
-Four later re-evaluations, before 0.4.2, 0.4.3, 0.4.4 and 0.4.5, ran 1 Sonnet round each on the same 9 tasks. The ones before 0.4.4 and 0.4.5 used a clean run setup (the earlier ones also loaded skills synced from the author's claude.ai account; see [evals/RESULTS.md](evals/RESULTS.md)). Before 0.4.5 both conditions solved 9 of 9 tasks, and the plugin used 49% more tokens per run. One round cannot show a small change in task success.
+Five later re-evaluations, before 0.4.2 to 0.5.0, ran 1 Sonnet round each on the same 9 tasks. The ones since 0.4.4 used a clean run setup (the earlier ones also loaded skills synced from the author's claude.ai account; see [evals/RESULTS.md](evals/RESULTS.md)). Before 0.5.0 both conditions solved 9 of 9 tasks, the plugin used 55% more tokens per run, and the new `mule-interface` skill was not called in any of these small tasks. One round cannot show a small change in task success. The `mule-interface` skill was also run once from a synthetic interface specification, with and without it: see [evals/RESULTS.md](evals/RESULTS.md).
 
 ## Team conventions
 
@@ -75,7 +112,7 @@ To use the skills:
 
 - Python 3.9 or later (standard library only)
 - JDK 17
-- Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin)
+- Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin). Without `--maven` or a Maven wrapper in the project, when `mvn` on the `PATH` is 3.10 or later, the scripts use a Maven 3.9 that a Maven wrapper downloaded or SDKMAN installed, if there is one
 - Access to the MuleSoft Enterprise Maven repository, for MUnit runs, `dw_run.py` and `project_check.py --start`
 
 To develop the skills: [uv](https://docs.astral.sh/uv/) and `make`. Run `make setup`, then `make lint` and `make test`. `make build` writes self-contained skill folders to `dist/skills/` and the plugin to `dist/claude-plugin/`, and copies the plugin to `plugins/mule-agent-skills/`. That folder is committed because the marketplace installs from it; edit `skills/` and `shared/`, never the copy, and commit the rebuilt copy with the change. CI fails when the copy does not match the sources. Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin.
