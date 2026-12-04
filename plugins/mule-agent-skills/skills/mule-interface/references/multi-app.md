@@ -8,7 +8,7 @@ This page is common practice, not a measurement: the details it points to are me
 
 - One Mule project per application, each with its own `pom.xml`, property files and tests.
 - When the specification adds to an application that already exists, extend it instead of creating a new one, and keep its operations, names and tests.
-- Write down the contract between each caller and callee: method, path, request and response payloads, status codes and error bodies. When an API specification (RAML or OAS) exists, it is the contract. For messaging such as Kafka, write down the topic, the key, the headers, the payload and the error or dead-letter handling.
+- Write down the contract between each caller and callee: method, path, request and response payloads, status codes and error bodies. When an API specification (RAML or OAS) exists, it is the contract; change it only when the task asks, as the API contracts reference of `mule-flows` describes. For messaging such as Kafka, write down the topic, the key, the headers, the payload and the error or dead-letter handling.
 
 ## Build order
 
