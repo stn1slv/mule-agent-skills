@@ -6,6 +6,40 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+## Whole plugin, re-evaluation before 0.4.5, 2026-12-04
+
+The same 9 held-out tasks on the clean run setup, to check the cost and look for regressions after the 0.4.5 changes. Most of those changes act only when a run makes a specific mistake (a schema without its dependency, an unknown error type, a `minMuleVersion` above the runtime, a shared library without its dependency) or works with Kafka acknowledgment and retries; they were measured with their own probes, not with these tasks. The 0.4.5 changes were not written from the logs of these tasks.
+
+### Setup
+
+- **Model:** `claude-sonnet-5-5`, Claude Code 2.1.336, print mode. 1M tokens and 600 seconds per run.
+- **Code:** commit `b18623b`, from a worktree that did not change during the runs; the version bump after it changes no skill or script. All 9 plugin runs used the same plugin build (SHA-256 starts with `3f2af63b`).
+- **Tasks, prompt and order:** the same 9 tasks, prompt and alternating order as before.
+- **Rules set before the runs:** 1 round, 18 runs, a total budget of 20M tokens. An invalid run is run again and does not count.
+
+### Results
+
+All 18 runs are valid and graded, none loaded anything from outside the plugin, and none changed a protected file or hit a limit. The first start of the batch stopped before any run, because Maven 3.10 was selected; it used no tokens and is not counted.
+
+| | Baseline | Plugin | Baseline, 0.4.4 | Plugin, 0.4.4 |
+|---|---|---|---|---|
+| Task success | 9 of 9 | 9 of 9 | 8 of 9 | 9 of 9 |
+| Pairs that only this condition passed | 0 of 9 | 0 of 9 | 0 of 9 | 1 of 9 |
+| Tokens per run, mean (median) | 301k (221k) | 448k (430k) | 321k (279k) | 471k (453k) |
+| Time per run, mean (median) | 121 s (99 s) | 165 s (168 s) | 134 s (132 s) | 169 s (171 s) |
+| Runs stopped by the token limit | 0 of 9 | 0 of 9 | 0 of 9 | 0 of 9 |
+
+Skill calls in the 9 plugin runs: `mule-dataweave` 7, `mule-flows` 5, `mule-project` 5, `mule-munit` 4; every plugin run called at least one skill. The 18 runs used 6.7M tokens.
+
+### What the results show
+
+- **No sign of a regression:** the plugin passed all 9 tasks again. The baseline passed X9 this time, which it failed before 0.4.4; nothing in the baseline changed, so this is variation between runs.
+- **No measurable gain:** the plugin used 49% more tokens and 36% more time per run than the baseline on average, and more tokens in 7 of 9 pairs. Against 0.4.4 the plugin used 5% fewer tokens and 2% less time, but the unchanged baseline also used 6% fewer tokens and 9% less time, and single tasks varied by up to 59% in both conditions. These tasks cannot show the 0.4.5 changes.
+
+### Limits
+
+- 1 round: the results cannot detect a small change in task success, and the cost differences between rounds are within the variation between runs.
+
 ## Whole plugin, re-evaluation before 0.4.4, 2026-12-03
 
 The first round on the clean run setup (see the note at the top): no skill, plugin, MCP server or `CLAUDE.md` from outside the repository reached the runs, and a run that loaded one would have been invalid. The same 9 held-out tasks were run again, to check the cost and look for regressions after the 0.4.4 changes. 0.4.4 also fixes the cut `mule-dataweave` description, so skill calls and cost can change for two reasons. The 0.4.4 reference changes were written from other work, not from the logs of these tasks.

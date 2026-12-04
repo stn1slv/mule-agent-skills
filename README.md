@@ -63,7 +63,7 @@ The `mule-project` skill was compared with a baseline on 3 held-out tasks in 18 
 
 The whole plugin was compared with no plugin on 9 held-out tasks that each need at least 2 skills, in 3 rounds with `claude-sonnet-5-5` and 3 rounds with `claude-haiku-5-5` (108 runs). Sonnet solved 23 of 27 runs with the plugin and 22 of 27 without it; Haiku solved 10 of 27 in both conditions. So the plugin shows no proven effect on task success. With Sonnet, it used 24% more tokens per run.
 
-Three later re-evaluations, before 0.4.2, 0.4.3 and 0.4.4, ran 1 Sonnet round each on the same 9 tasks. The one before 0.4.4 is the first on a clean run setup (the earlier ones also loaded skills synced from the author's claude.ai account; see [evals/RESULTS.md](evals/RESULTS.md)): the plugin solved 9 of 9 tasks and the baseline 8 of 9, and the plugin used 47% more tokens per run. One round cannot show a small change in task success.
+Four later re-evaluations, before 0.4.2, 0.4.3, 0.4.4 and 0.4.5, ran 1 Sonnet round each on the same 9 tasks. The ones before 0.4.4 and 0.4.5 used a clean run setup (the earlier ones also loaded skills synced from the author's claude.ai account; see [evals/RESULTS.md](evals/RESULTS.md)). Before 0.4.5 both conditions solved 9 of 9 tasks, and the plugin used 49% more tokens per run. One round cannot show a small change in task success.
 
 ## Team conventions
 
