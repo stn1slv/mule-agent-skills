@@ -64,7 +64,7 @@ When the task needs DataWeave scripts and `.dwl` modules, MUnit tests, new proje
 
 ## Step 4: Check, fix, check again
 
-Run the three checks in this order. Fix what a check reports, then run the checks again from the first one. Stop only when all three pass.
+Run the three checks in this order after every change, also a small one such as a rename, a new logger or a pom.xml edit. Fix what a check reports, then run the checks again from the first one. Stop only when all three pass.
 
 A refused script, pipe or combined command does not mean that the check commands are refused: run each check anyway, as a single call in the form shown. This holds for `python3` too: when your own `python3` command, such as an inline script, was refused, the `python3 <skill-dir>/scripts/...` checks are still separate commands, so try them before you report that they cannot run. Do not finish without the check results unless a check command itself was refused, and then say which one.
 
