@@ -16,6 +16,7 @@ Before you write each kind of file, load its skill and follow its steps and chec
 | You are about to | Load first |
 |---|---|
 | Write or change flows, global elements, error handling, HTTP, APIkit, SOAP or Kafka | `mule-flows` |
+| Write or change a RAML or OAS contract | `mule-flows`, and read its API contracts reference first |
 | Write DataWeave: `ee:transform` scripts, `.dwl` modules, `#[...]` expressions with mapping logic | `mule-dataweave` |
 | Write or change MUnit tests, mocks or coverage | `mule-munit`, and read its mocking reference before the first mock |
 | Create a project, change `pom.xml`, `mule-artifact.json`, property files or secure properties | `mule-project` |
@@ -31,6 +32,7 @@ Read the whole specification. Then read each application it touches that already
 Write a short plan in your answer before you change any file:
 
 - the applications: which exist, which are new, and what each one does;
+- the contract of each API the interface exposes or calls: an existing contract used unchanged, a new one the task asks for or allows, a revision the task asks for, or no machine-readable contract; read the API contracts reference of `mule-flows` to choose;
 - for each requirement of the specification: the flow or element that implements it, and the test that will cover it; keep the specification's own requirement IDs when it has them;
 - the mappings, the errors (which ones, and the status, retry or handling for each), and the properties and secrets per environment;
 - assumptions: where the specification is silent, the choice you make;
@@ -43,8 +45,9 @@ Stop and wait for answers only when the request asks for a plan first, or when a
 Work one application at a time, callee before caller. In each one:
 
 1. `pom.xml`, `mule-artifact.json` and the property files: load `mule-project` first.
-2. `src/main/mule`: load `mule-flows`, and also `mule-dataweave` before you write any `ee:transform` or `.dwl` file.
-3. `src/test/munit`: load `mule-munit` and read its mocking reference first.
+2. A new or revised contract, when the plan has one: write it before the flows that implement it.
+3. `src/main/mule`: load `mule-flows`, and also `mule-dataweave` before you write any `ee:transform` or `.dwl` file.
+4. `src/test/munit`: load `mule-munit` and read its mocking reference first.
 
 ## Step 4: Check every application
 
