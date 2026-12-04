@@ -1,6 +1,6 @@
 {
   "name": "mule-agent-skills",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Agent Skills for MuleSoft development on Mule 4",
   "author": {
     "name": "stn1slv",
