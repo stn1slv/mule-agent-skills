@@ -189,6 +189,22 @@ def test_a_runtime_older_than_min_mule_version_is_named(project, monkeypatch):
     assert "minMuleVersion 4.9.10 in mule-artifact.json is higher than the runtime 4.9.9" in finding["message"]
 
 
+def test_a_schema_without_its_dependency_is_located_before_the_tests(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(
+        '<mule xmlns:os="http://www.mulesoft.org/schema/mule/os"\n'
+        ' xsi:schemaLocation="http://www.mulesoft.org/schema/mule/os '
+        'http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">\n</mule>\n',
+        encoding="utf-8",
+    )
+    output = (FIXTURES / "maven" / "unresolved-schema.log").read_text(encoding="utf-8")
+    fake_maven(monkeypatch, output.replace("Error loading: app.xml", "Error loading: orders.xml"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/orders.xml", 2)
+    assert "Maven cannot find the schema" in finding["message"]
+
+
 def started_with_errors(log: str) -> str:
     """The summary of a run whose application failed to deploy after MUnit counted the suite (measured)."""
     return fixture(log).replace(
