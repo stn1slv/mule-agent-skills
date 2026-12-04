@@ -49,6 +49,20 @@ PYTHONPATH=shared/scripts:tools uv run python tools/eval_run.py --task evals/tas
 
 Runs are stored in `~/.cache/mulesoft-skills-eval/runs/<run id>/`: the agent's event stream, its final workspace, `meta.json` (versions, limits, usage as the CLI reports it, timing, audit, plugin hash and Skill calls) and `grade.json`.
 
+Summarize result files (one JSON object per run and line, as a batch writes them; each file has its own round numbers): success per condition, paired outcomes with an exact sign test, and token overhead as the ratio of means, the mean and the median of the paired ratios. Records that are excluded, invalid, not graded or incomplete are listed apart, and two counted records for the same run in one file stop the tool with exit code 2. `used_total`, the running total of a batch, is never used.
+
+```
+uv run python tools/eval_results.py <results.jsonl> [<results.jsonl> ...] [--json]
+```
+
+Audit where the tokens of runs go: the tool reads each run's event stream and prints, per condition, the mean requests, the first context and an estimate of the tokens that each kind of tool call adds to the context and that later requests send again (skill loads, skill file reads, workspace reads, edits, checks, Maven, other commands, refused calls). The estimate shares the growth of a request by the length of its results, so it is not what removing a call would save. It also counts checks run again with no edit in between. A check counts only when Python runs the script in a plain shell command; a command with a backslash or a here-document counts as an other command. It names runs by a hash, because the runner puts the task id into the folder name, and prints only categories, counts and names from fixed lists or the built plugin, never a prompt, command, path or file content. Result files are trusted: their aliases and file names are printed. With `--results`, each run gets its task and success from the one result record with the same condition, time and tokens; a run without one, or whose context shrinks, is left out of the summary.
+
+```
+PYTHONPATH=shared/scripts:tools uv run python tools/eval_audit.py <run folder> [...] [--results <results.jsonl> ...] [--runs-out <runs.jsonl>] [--json]
+```
+
+The `tokens` of a run is counted from the event stream. The stream carries almost none of the output tokens, so it is lower than the usage the CLI reports at the end (in `meta.json`) by about 12k tokens per run on average in the clean rounds of 0.4.4, 0.4.5 and 0.5.0 (4k to 26k in single runs), in both conditions alike.
+
 ## Rules
 
 - CI never starts Maven or a paid run. The harness has unit tests with fakes.
