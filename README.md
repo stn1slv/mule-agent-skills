@@ -4,7 +4,7 @@ Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](htt
 
 AI coding agents often get the Mule DSL wrong. They invent attributes, reference configs that do not exist and call DataWeave functions that are not there. These skills give the agent the Mule knowledge it lacks. They also let it check its own output with a static lint, the validation built into the Mule Maven plugin and an MUnit run, and fix what the checks report before it hands the code back.
 
-> **Status:** early development. Version 0.5.0 has five skills: `mule-interface`, `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
+> **Status:** early development. Version 0.5.1 has five skills: `mule-interface`, `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
 
 This is a community project. It is not affiliated with, endorsed by or supported by MuleSoft or Salesforce. Mule, MuleSoft, DataWeave, MUnit and Anypoint are trademarks of their respective owners.
 
@@ -115,7 +115,7 @@ To use the skills:
 - Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin). Without `--maven` or a Maven wrapper in the project, when `mvn` on the `PATH` is 3.10 or later, the scripts use a Maven 3.9 that a Maven wrapper downloaded or SDKMAN installed, if there is one
 - Access to the MuleSoft Enterprise Maven repository, for MUnit runs, `dw_run.py` and `project_check.py --start`
 
-To develop the skills: [uv](https://docs.astral.sh/uv/) and `make`. Run `make setup`, then `make lint` and `make test`. `make build` writes self-contained skill folders to `dist/skills/` and the plugin to `dist/claude-plugin/`, and copies the plugin to `plugins/mule-agent-skills/`. That folder is committed because the marketplace installs from it; edit `skills/` and `shared/`, never the copy, and commit the rebuilt copy with the change. CI fails when the copy does not match the sources. Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin.
+To develop the skills: [uv](https://docs.astral.sh/uv/) and `make`. Run `make setup`, then `make lint` and `make test`. `make build` writes self-contained skill folders to `dist/skills/` and the plugin to `dist/claude-plugin/`, and copies the plugin to `plugins/mule-agent-skills/`. That folder is committed because the marketplace installs from it; edit `skills/` and `shared/`, never the copy, and commit the rebuilt copy with the change. CI fails when the copy does not match the sources. Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin. After the version bump, `make release-check VERSION=x.y.z` checks that `pyproject.toml`, `uv.lock`, the plugin manifest and the README status line name the new version, that the committed plugin matches a fresh build, and that the tag does not exist yet. It changes nothing.
 
 ## Contributing
 

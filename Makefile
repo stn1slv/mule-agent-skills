@@ -1,4 +1,4 @@
-.PHONY: setup test lint format build clean upgrade-deps
+.PHONY: setup test lint format build release-check clean upgrade-deps
 
 setup:
 	uv sync
@@ -18,6 +18,10 @@ format:
 
 build:
 	uv run python tools/build.py
+
+release-check:
+	@test -n "$(VERSION)" || { echo "usage: make release-check VERSION=x.y.z"; exit 2; }
+	uv run --frozen python -B tools/release_check.py "$(VERSION)"
 
 upgrade-deps:
 	uv lock --upgrade

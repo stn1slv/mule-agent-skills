@@ -74,7 +74,7 @@ Start every inline expression in a test or a stub that reads `attributes` with `
 
 2. **When a test fails, find out which side is wrong.** Read the finding: an assertion failure shows the expected and the actual value; an error shows the error type. Fix the test when it expects the wrong thing or sets the event up wrong. When the application is wrong, see step 2. Never weaken an assertion only to make it pass.
 
-3. **Check that each new test can fail.** Read its assertions: each must name a value the flow produces, so that a wrong result fails it. A test that asserts only `notNullValue()`, or whose mock never matched, can pass while the flow is broken. When a test passed and you are not sure why, change one expected value, run that test alone, see it fail, and change the value back before you go on.
+3. **Check that each new test can fail.** Read its assertions: each must name a value the flow produces, so that a wrong result fails it. A test that asserts only `notNullValue()`, or whose mock never matched, can pass while the flow is broken. When a test passed and you are not sure why, read its assertions and mocks again first. To see it fail, never change the test in the project itself: a run that stops before you change it back leaves a broken test behind. Copy the project to a temporary folder outside it, change one expected value in the copy, and run that test there with `--project` set to the copy. Only a failure of that assertion proves the test; a Maven, startup or coverage failure does not. When you may not create, edit and run such a copy, skip this check, still run the project's own tests, and say in your answer that the check was not run.
 
 4. **Run everything** before you finish:
 
@@ -102,7 +102,7 @@ When the task asks for coverage, or the project's limit fails the build, read `c
 
 ## Official MuleSoft documentation
 
-For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When a measured note in the references states its versions, such as Mule 4.9.9 or a connector version, and the project uses those versions, follow the note where the documentation disagrees. When the project uses other versions, or the note does not state the version that matters, treat the note as a starting point: check a difference that matters in the connector's schema, in the documentation for that version or with a small local run, and say in your answer which source you followed. Whether reading the documentation improves results was not measured.
 
 - MUnit: https://docs.mulesoft.com/munit/llms.txt
 - Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt

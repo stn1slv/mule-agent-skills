@@ -100,7 +100,7 @@ A check counts as passed only with exit 0 and, for the lint and the validation, 
 
 ## Official MuleSoft documentation
 
-For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When the documentation and the references disagree, follow the references: they were measured on Mule 4.9. Whether reading the documentation improves results was not measured.
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When a measured note in the references states its versions, such as Mule 4.9.9 or a connector version, and the project uses those versions, follow the note where the documentation disagrees. When the project uses other versions, or the note does not state the version that matters, treat the note as a starting point: check a difference that matters in the connector's schema, in the documentation for that version or with a small local run, and say in your answer which source you followed. Whether reading the documentation improves results was not measured.
 
 - Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt
 - HTTP Connector: https://docs.mulesoft.com/http-connector/llms.txt
