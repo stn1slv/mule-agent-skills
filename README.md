@@ -4,7 +4,7 @@ Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](htt
 
 AI coding agents often get the Mule DSL wrong. They invent attributes, reference configs that do not exist and call DataWeave functions that are not there. These skills give the agent the Mule knowledge it lacks. They also let it check its own output with a static lint, the validation built into the Mule Maven plugin and an MUnit run, and fix what the checks report before it hands the code back.
 
-> **Status:** early development. Version 0.4.4 has four skills: `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
+> **Status:** early development. Version 0.4.5 has four skills: `mule-flows`, `mule-munit`, `mule-dataweave` and `mule-project`.
 
 This is a community project. It is not affiliated with, endorsed by or supported by MuleSoft or Salesforce. Mule, MuleSoft, DataWeave, MUnit and Anypoint are trademarks of their respective owners.
 
