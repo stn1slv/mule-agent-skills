@@ -74,3 +74,5 @@ A scheduler starts a flow on a timer. Set `disallowConcurrentExecution="true"` s
   </scheduling-strategy>
 </scheduler>
 ```
+
+A polling source, such as `file:listener` or `sftp:listener`, takes the same `<scheduling-strategy>` as its own child; it is required, and the source needs no separate `<scheduler>`. Measured on Mule 4.9.9 with File connector 1.5.7: a `file:listener` without it failed validation with "The content of element 'file:listener' is not complete".

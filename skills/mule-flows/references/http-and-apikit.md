@@ -17,6 +17,8 @@ The schema accepts the children of `http:request` only in this order. Each one i
 
 A wrong order, such as `http:headers` after `http:uri-params`, fails validation with `cvc-complex-type.2.4.a`.
 
+On an operation the reconnection strategy is a bare `reconnect`. On a connection, such as `http:request-connection`, it goes inside `reconnection`: `<reconnection><reconnect count="2" frequency="1000"/></reconnection>`. A bare `reconnect` there failed validation with `cvc-complex-type.2.4.a` (measured on Mule 4.9.9).
+
 ```xml
 <http:request method="GET" config-ref="customers-sys-config" path="/customers/{customerId}">
   <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:CUSTOMER_NOT_FOUND"/>

@@ -1,0 +1,6 @@
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes (default-process-classes) on project orders-app: Execution default-process-classes of goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes failed: Error loading: app.xml, Can't resolve http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd, A dependency or plugin might be missing -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.

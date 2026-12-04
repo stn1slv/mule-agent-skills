@@ -55,7 +55,7 @@ Load only the reference you need:
 | Error handlers, error mappings, raised errors, retries with `until-successful`, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read | [error-handling.md](references/error-handling.md) |
 | Flows, sub-flows, loops over pages (use `foreach`, not a flow that calls itself), variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
 | SOAP services: Web Service Consumer or HTTP, RPC WSDLs, the envelope and WS-Security, reading replies and faults | [soap.md](references/soap.md) |
-| Kafka listener, batch listener, publish, consume: defaults that can lose records, binary headers, what to verify against a broker | [kafka.md](references/kafka.md) |
+| Kafka listener, batch listener, publish, consume: ack modes and redelivery, retry and dead-letter publish, defaults that can lose records, binary headers | [kafka.md](references/kafka.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 
 Keep the change small. Put every element in the order its schema requires: the references list the orders that are easy to get wrong.
@@ -64,7 +64,7 @@ When the task needs DataWeave scripts and `.dwl` modules, MUnit tests, new proje
 
 ## Step 4: Check, fix, check again
 
-Run the three checks in this order. Fix what a check reports, then run the checks again from the first one. Stop only when all three pass.
+Run the three checks in this order before you finish, also after a small change such as a rename, a new logger or a pom.xml edit. Fix what a check reports, then run the checks again from the first one. Stop only when all three pass.
 
 A refused script, pipe or combined command does not mean that the check commands are refused: run each check anyway, as a single call in the form shown. This holds for `python3` too: when your own `python3` command, such as an inline script, was refused, the `python3 <skill-dir>/scripts/...` checks are still separate commands, so try them before you report that they cannot run. Do not finish without the check results unless a check command itself was refused, and then say which one.
 

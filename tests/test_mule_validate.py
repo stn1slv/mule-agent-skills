@@ -1,7 +1,9 @@
 import json
 import os
 import shutil
+import struct
 import subprocess
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -122,6 +124,105 @@ def test_semantic_errors_are_all_reported(project, monkeypatch):
     assert all(f["file"] == "src/main/mule/app.xml" and f["line"] == 19 for f in result["findings"])
 
 
+SCHEMA_HEADER = (
+    '<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"\n'
+    ' xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core '
+    "http://www.mulesoft.org/schema/mule/core/current/mule.xsd\n"
+    " http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd\n"
+    " http://www.mulesoft.org/schema/mule/documentation "
+    'http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">\n</mule>\n'
+)
+
+
+def test_a_schema_without_its_dependency_is_located_and_explained(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "app.xml").write_text(SCHEMA_HEADER, encoding="utf-8")
+    fake_maven(monkeypatch, fixture("unresolved-schema"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/app.xml", 3)
+    assert "provides the namespace http://www.mulesoft.org/schema/mule/os" in finding["message"]
+
+
+def test_a_doc_schema_location_is_explained(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "app.xml").write_text(SCHEMA_HEADER, encoding="utf-8")
+    doc = "http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd"
+    output = fixture("unresolved-schema").replace("http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd", doc)
+    fake_maven(monkeypatch, output, 1)
+    [finding] = validate(project)["findings"]
+    assert finding["line"] == 4
+    assert "the doc namespace has no schema" in finding["message"]
+    assert "keep the xmlns:doc declaration" in finding["message"]
+
+
+def error_enum_class(name: str, constants: list[str]) -> bytes:
+    """A minimal class file: an enum that implements ErrorTypeDefinition, with one field per constant."""
+    texts = [name, "java/lang/Enum", "org/mule/runtime/extension/api/error/ErrorTypeDefinition", "L;", *constants]
+    pool = b""
+    for text in texts:  # constant 1..n: UTF-8 entries
+        pool += b"\x01" + struct.pack(">H", len(text)) + text.encode()
+    for index in (1, 2, 3):  # constants n+1..n+3: classes for this, super and the interface
+        pool += b"\x07" + struct.pack(">H", index)
+    first_class = len(texts) + 1
+    data = b"\xca\xfe\xba\xbe" + struct.pack(">HHH", 0, 61, len(texts) + 4) + pool
+    data += struct.pack(">HHHHH", 0x4031, first_class, first_class + 1, 1, first_class + 2)
+    data += struct.pack(">H", len(constants))
+    for index in range(len(constants)):
+        data += struct.pack(">HHHH", 0x4019, 5 + index, 4, 0)
+    return data + struct.pack(">HH", 0, 0)
+
+
+def test_an_unknown_error_type_lists_the_types_of_the_connector_jar(project, monkeypatch, tmp_path):
+    repository = tmp_path / "repository"
+    folder = repository / "org" / "mule" / "connectors" / "mule-http-connector" / "1.11.1"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / "mule-http-connector-1.11.1-mule-plugin.jar", "w") as jar:
+        jar.writestr("org/x/HttpError.class", error_enum_class("org/x/HttpError", ["NOT_FOUND", "TIMEOUT"]))
+        jar.writestr("org/x/Other.class", b"not a class")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    (project / "pom.xml").write_text(
+        "<project><packaging>mule-application</packaging><dependencies><dependency>"
+        "<groupId>org.mule.connectors</groupId><artifactId>mule-http-connector</artifactId>"
+        "<version>1.11.1</version><classifier>mule-plugin</classifier></dependency></dependencies></project>\n",
+        encoding="utf-8",
+    )
+    output = fixture("semantic-errors").replace("HTTP:NOT_EXISTING_TYPE", "HTTP:NOTFOUND")
+    fake_maven(monkeypatch, output, 1)
+    message = validate(project)["findings"][1]["message"]
+    assert message.startswith("Could not find error 'HTTP:NOTFOUND'. Did you mean HTTP:NOT_FOUND?")
+    assert message.endswith("these HTTP types: NOT_FOUND, TIMEOUT.")
+
+
+def test_an_unknown_error_type_without_a_local_jar_keeps_its_message(project, monkeypatch, tmp_path):
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={tmp_path / 'empty'}")
+    fake_maven(monkeypatch, fixture("semantic-errors"), 1)
+    assert validate(project)["findings"][1]["message"] == "Could not find error 'HTTP:NOT_EXISTING_TYPE'"
+
+
+def test_a_shared_library_without_its_dependency_points_at_the_pom(project, monkeypatch):
+    (project / "pom.xml").write_text(
+        "<project><packaging>mule-application</packaging>\n<build><plugins><plugin>\n"
+        "<configuration><sharedLibraries><sharedLibrary><groupId>com.h2database</groupId>"
+        "<artifactId>h2</artifactId></sharedLibrary></sharedLibraries></configuration>\n"
+        "</plugin></plugins></build></project>\n",
+        encoding="utf-8",
+    )
+    output = (
+        "[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ orders-app ---\n[INFO] BUILD FAILURE\n"
+        "[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes "
+        "(default-process-classes) on project orders-app: process-classes exception: The mule application does not "
+        "contain the following shared libraries: [h2:com.h2database] -> [Help 1]\n"
+    )
+    fake_maven(monkeypatch, output, 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("pom.xml", 3)
+    assert "[h2:com.h2database]" in finding["message"]
+
+
 def test_unresolved_dependency_names_the_artifact_and_both_causes(project, monkeypatch):
     fake_maven(monkeypatch, fixture("missing-dependency"), 1)
     result = validate(project)
@@ -138,6 +239,11 @@ def test_unauthorized_repository_is_an_environment_problem(project, monkeypatch)
     result = validate(project)
     assert result["status"] == "environment"
     assert "(authentication)" in result["findings"][0]["message"]
+    assert (
+        "Repository 'anypoint-exchange-v2' (https://maven.anypoint.mulesoft.com/api/v2/maven) answered 401"
+        in result["findings"][0]["message"]
+    )
+    assert "<id>anypoint-exchange-v2</id>" in result["findings"][0]["message"]
 
 
 def test_maven_incompatibility_names_the_version(project, monkeypatch):
