@@ -136,7 +136,22 @@ When the specification declares `204` as the only success (2xx) response of an o
 The router validates the request body against the specification.
 
 - An optional property (`currency?: string`) does not accept `null`. Measured with APIkit 1.11.5 and a RAML type: a body with `"currency": null` got 400. A client that calls an API behind APIkit must leave null fields out, for example with `output application/json skipNullOn="everywhere"`.
-- A field the type does not declare is accepted without an error when the type is open, which is the RAML 1.0 default (`additionalProperties` is `true` unless the type sets it to `false`). Not measured with APIkit. A misspelled or renamed field therefore passes the router, and an implementation that reads the declared name never sees it. When you call another API, send the field names of its published specification, not the names your own model uses.
+- A field the type does not declare is accepted without an error when the type is open, which is the RAML 1.0 default (`additionalProperties` is `true` unless the type sets it to `false`). Measured with APIkit 1.11.5 on Mule 4.9.9: a body with an extra field got 200 for an open type, and 400 (`extraneous key [extra] is not permitted`) for a type with `additionalProperties: false`. An extra field, including a misspelled optional field, therefore passes an open type, and an implementation that reads the declared name never sees it; a required field must still be present. When you call another API, send the field names of its published specification, not the names your own model uses.
+
+### Encoded characters in the path
+
+The listener gives the flow a decoded path: `attributes.requestPath`, `attributes.relativePath` and `attributes.uriParams` hold the decoded characters, while `attributes.rawRequestPath` keeps the escapes. A pattern in the specification does not reject every character you would expect. Measured on Mule 4.9.9 with HTTP connector 1.11.1, APIkit 1.11.5 and MUnit 3.4.0; `attributes.rawRequestPath` confirmed the escapes for each request that reached a flow, and the 400 answers came from an error handler that maps `APIKIT:BAD_REQUEST` or the flow's own error to 400:
+
+- **A line feed (`%0A`)** arrives decoded, as `ABCD\n`, in `attributes.uriParams` and in the APIkit URI parameter.
+  - With `pattern: ^[A-Z0-9-]{4,20}$` on a RAML URI parameter, the router accepted it: 200, and the implementation flow passed `ABCD\n` to its outbound call (mocked in the test).
+  - A pattern without `^` and `$` behaved the same; the router's error message for other values showed it as `^[A-Z0-9-]{4,20}$`.
+  - With `\z` instead of `$` (`^[A-Z0-9-]{4,20}\z`), the router rejected it with 400. `\z` is Java regular-expression syntax; in JavaScript it means a literal `z`, so other tools that read the specification may treat it differently.
+  - In a flow, `vars.sku matches /^[A-Z0-9-]{4,20}$/` was `false` for it, because `matches` must match the whole value, and the flow answered its own 400.
+- **An encoded slash (`%2F`)** is matched differently by a plain listener and by APIkit.
+  - A listener with `path="/products/{sku}/price"` found no match for `AB%2FCD`: the listener answered 404 with its own text body (`No listener for endpoint: ...`) and no flow of the application ran, so no error handler of the application could change that status or body. To answer 400 instead, a broader route must receive the request, such as a wildcard listener path; test that route.
+  - Behind an APIkit listener (`path="/api/*"`), the router gave the URI parameter as `AB/CD`, the pattern rejected it, and the answer was 400.
+
+When the specification gives a status and body for such input, test it through the listener (see the `mule-munit` reference on tests through HTTP) instead of trusting the pattern.
 
 ### A union type in the request body
 
