@@ -122,6 +122,38 @@ def test_semantic_errors_are_all_reported(project, monkeypatch):
     assert all(f["file"] == "src/main/mule/app.xml" and f["line"] == 19 for f in result["findings"])
 
 
+SCHEMA_HEADER = (
+    '<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"\n'
+    ' xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core '
+    "http://www.mulesoft.org/schema/mule/core/current/mule.xsd\n"
+    " http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd\n"
+    " http://www.mulesoft.org/schema/mule/documentation "
+    'http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd">\n</mule>\n'
+)
+
+
+def test_a_schema_without_its_dependency_is_located_and_explained(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "app.xml").write_text(SCHEMA_HEADER, encoding="utf-8")
+    fake_maven(monkeypatch, fixture("unresolved-schema"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/app.xml", 3)
+    assert "provides the namespace http://www.mulesoft.org/schema/mule/os" in finding["message"]
+
+
+def test_a_doc_schema_location_is_explained(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "app.xml").write_text(SCHEMA_HEADER, encoding="utf-8")
+    doc = "http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd"
+    output = fixture("unresolved-schema").replace("http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd", doc)
+    fake_maven(monkeypatch, output, 1)
+    [finding] = validate(project)["findings"]
+    assert finding["line"] == 4
+    assert "the doc namespace has no schema" in finding["message"]
+    assert "keep the xmlns:doc declaration" in finding["message"]
+
+
 def test_unresolved_dependency_names_the_artifact_and_both_causes(project, monkeypatch):
     fake_maven(monkeypatch, fixture("missing-dependency"), 1)
     result = validate(project)
@@ -138,6 +170,11 @@ def test_unauthorized_repository_is_an_environment_problem(project, monkeypatch)
     result = validate(project)
     assert result["status"] == "environment"
     assert "(authentication)" in result["findings"][0]["message"]
+    assert (
+        "Repository 'anypoint-exchange-v2' (https://maven.anypoint.mulesoft.com/api/v2/maven) answered 401"
+        in result["findings"][0]["message"]
+    )
+    assert "<id>anypoint-exchange-v2</id>" in result["findings"][0]["message"]
 
 
 def test_maven_incompatibility_names_the_version(project, monkeypatch):

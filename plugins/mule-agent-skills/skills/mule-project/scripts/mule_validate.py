@@ -14,7 +14,8 @@ mule-maven-plugin 4.3.0 and 4.10.3:
   the model and reports each literal config-ref that names no global element
   (including the ones imported from plugin jars). References with ``${...}`` or
   ``#[...]`` are not checked. The MUnit run checks the rest;
-- it stops at the first file with schema errors, so other files are unchecked;
+- it stops at the first file with schema errors or with a schemaLocation URL that no
+  dependency provides (reported with the file and line), so other files are unchecked;
 - ``skipAST``, ``skipASTValidation`` and ``skipValidation`` (for example from
   .mvn/jvm.config) turn checks off, so the script always passes them as false;
 - the plugin skips the model in several cases, many of them silent (skipAST
@@ -83,6 +84,9 @@ GOAL_RAN = re.compile(r"--- (?:mule|mule-maven-plugin):\S+:process-classes ")
 PARSING_FILE = re.compile(r"^\[ERROR\] .*errors? while parsing the given file '([^']+)'")
 SAX_ERROR = re.compile(r"^\[ERROR\] .*SAXParseException; lineNumber: (\d+); columnNumber: (\d+); (.+)$")
 LOCATED = re.compile(r"^\[(ERROR|WARNING)\] \[([^\]:]+):(\d+)\]: (.+)$")
+# A schemaLocation URL that no dependency provides stops the plugin while it loads the file.
+UNRESOLVED_SCHEMA = re.compile(r"Error loading: ([^,]+), Can't resolve (\S+?), A dependency or plugin might be missing")
+DOC_NAMESPACE = "http://www.mulesoft.org/schema/mule/documentation"
 NO_MODEL = re.compile(r"^\[WARNING\] .*artifact AST for it cannot be generated", re.MULTILINE)
 UNRESOLVED_ARTIFACT = re.compile(
     r"(?:Could not find artifact|could not be resolved:) ([\w.-]+:[\w.-]+:[\w.:-]+?)(?: |,|$)"
@@ -114,6 +118,8 @@ ENVIRONMENT_PATTERNS = (
         ),
     ),
 )
+# "from/to <server id> (<url>): status code: 401": the server entry of settings.xml that needs credentials.
+REFUSED_REPOSITORY = re.compile(r"from/to ([\w.-]+) \(([^)\s]+)\): status code: (40[13])")
 # Offline Maven names the artifact it could not find as group:artifact:type[:classifier]:version.
 NOT_DOWNLOADED = re.compile(r"the artifact ([\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+)?:[\w.-]+) has not been downloaded")
 ENVIRONMENT_ADVICE = {
@@ -220,7 +226,32 @@ def parse_output(output: str, project: Path) -> list[Finding]:
             level, name, number, message = located.groups()
             severity = "error" if level == "ERROR" else "warning"
             findings.append(Finding(CHECK, severity, _cap(message.strip()), _resolve(project, name), int(number)))
+    for name, url in dict.fromkeys(UNRESOLVED_SCHEMA.findall(output)):
+        file = _resolve(project, name.strip())
+        findings.append(Finding(CHECK, "error", _schema_advice(url), file, _line_of(project / file, url)))
     return findings
+
+
+def _schema_advice(url: str) -> str:
+    if url.startswith(DOC_NAMESPACE + "/"):
+        return (
+            f"xsi:schemaLocation names {url}, but the doc namespace has no schema: remove that pair from "
+            "xsi:schemaLocation and keep the xmlns:doc declaration."
+        )
+    namespace = url.rsplit("/current/", 1)[0] if "/current/" in url else url
+    return (
+        f"Maven cannot find the schema {url}: no dependency in pom.xml provides the namespace {namespace}. "
+        "Add the connector or module that owns it (classifier mule-plugin), or fix the URL in xsi:schemaLocation."
+    )
+
+
+def _line_of(path: Path, text: str) -> int | None:
+    """The first line of a file that contains the text, or None."""
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if text in line:
+                return number
+    return None
 
 
 def classify_failure(output: str, version: str | None) -> tuple[str, list[Finding]]:
@@ -232,9 +263,23 @@ def classify_failure(output: str, version: str | None) -> tuple[str, list[Findin
         advice = ENVIRONMENT_ADVICE[kind].format(version=version or "(unknown version)", artifacts=artifacts)
         if kind == "offline":
             advice += _local_versions_hint(output)
+        if kind == "authentication":
+            advice += _repository_hint(output)
         message = f"Maven could not run the check ({kind}). {advice} Maven said: {_excerpt(output)}"
         return "environment", [Finding(CHECK, "error", _cap(message))]
     return "errors", [Finding(CHECK, "error", _cap(f"Maven failed without a recognised error: {_excerpt(output)}"))]
+
+
+def _repository_hint(output: str) -> str:
+    """Name each repository that refused the credentials and the settings.xml server entry it needs."""
+    hints = []
+    for server, url, status in dict.fromkeys(REFUSED_REPOSITORY.findall(output)):
+        reason = "no or wrong credentials" if status == "401" else "credentials without access to this artifact"
+        hints.append(
+            f" Repository '{server}' ({url}) answered {status} ({reason}): settings.xml needs a <server> with "
+            f"<id>{server}</id> and valid credentials."
+        )
+    return "".join(hints)
 
 
 def _local_repository() -> Path:
@@ -491,7 +536,9 @@ def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = T
         findings.append(Finding(CHECK, "error", f"Maven resolved the packaging to 'mule-plugin'; {REFUSED}"))
     # Complete only with evidence: the goal ran, no schema error stopped it early and no check was skipped.
     # An unrecognised failure has no parsed errors, so it never counts as complete.
-    parsed_all = status == "errors" and bool(errors) and not any(f.column is not None for f in errors)
+    # A schema that cannot be resolved stops the plugin at that file too.
+    stopped_early = any(f.column is not None for f in errors) or bool(UNRESOLVED_SCHEMA.search(output))
+    parsed_all = status == "errors" and bool(errors) and not stopped_early
     complete = goal_ran and not skipped and not unreadable and effective_pom_read and (status == "clean" or parsed_all)
     return {
         "check": CHECK,
