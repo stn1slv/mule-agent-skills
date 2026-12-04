@@ -475,6 +475,76 @@ def test_a_finding_never_shows_the_value_of_a_property(tmp_path):
     assert secret not in json.dumps(result)
 
 
+PLACEHOLDER_FILES = {
+    "src/main/resources/secure-dev.properties": "carrier.key=![abc=]\n",
+    "src/main/resources/secure-test.properties": "carrier.key=![abc=]\n",
+    "src/main/resources/secure-prod.properties": "carrier.key=![REPLACE_WITH_ENCRYPTED_PROD_KEY]\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "secure", "where"),
+    [
+        (
+            {
+                **SECURE_FILES,
+                "src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![REPLACE_WITH_ENCRYPTED_PROD_KEY]"\n',
+            },
+            SECURE_REF,
+            ("src/main/resources/secure-prod.yaml", 2),
+        ),
+        (
+            {**SECURE_FILES, "src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![<your key>]"\n'},
+            SECURE_REF,
+            ("src/main/resources/secure-prod.yaml", 2),
+        ),
+        (
+            PLACEHOLDER_FILES,
+            SECURE_REF.replace(".yaml", ".properties"),
+            ("src/main/resources/secure-prod.properties", 1),
+        ),
+    ],
+)
+def test_a_placeholder_in_a_secure_file_is_a_value_to_supply(tmp_path, files, secure, where):
+    result = project_check.check(
+        project(tmp_path, {**ENVS, **files}, secure=secure, extra='<set-payload value="${secure::carrier.key}"/>')
+    )
+    found = [f for f in result["findings"] if f["rule"] == "secure-placeholder"]
+    assert [(f["severity"], f["file"], f["line"]) for f in found] == [("warning", *where)]
+    assert "the prod key" in found[0]["message"]
+    assert result["status"] == "clean"  # a warning: the real value is an input of the environment, not a code defect
+    dumped = json.dumps(result)
+    assert "REPLACE_WITH" not in dumped
+    assert "your key" not in dumped
+
+
+@pytest.mark.parametrize(
+    ("files", "secure"),
+    [
+        ({"src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![PL7dMM5Hk45T24PKaY8R9A==]"\n'}, SECURE_REF),
+        # Mule reads these as the same ciphertext: the file format decodes the escape first.
+        ({"src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![\\x50L7dMM5Hk45T24PKaY8R9A==]"\n'}, SECURE_REF),
+        # The decoder masks each byte with 0x7f, so this non-ASCII letter reads as the original R.
+        ({"src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![PL7dMM5Hk45T24PKaY8\u04b9A==]"\n'}, SECURE_REF),
+        # The decoder stops at the padding, so it never reads the text after it.
+        ({"src/main/resources/secure-prod.yaml": 'carrier:\n  key: "![PL7dMM5Hk45T24PKaY8R9A==_X]"\n'}, SECURE_REF),
+        (
+            {
+                **PLACEHOLDER_FILES,
+                "src/main/resources/secure-prod.properties": "carrier.key=![PL7dMM5Hk45T24PKaY8R9A\\=\\=]\n",
+            },
+            SECURE_REF.replace(".yaml", ".properties"),
+        ),
+    ],
+)
+def test_encrypted_values_are_not_placeholders(tmp_path, files, secure):
+    files = {**ENVS, **({} if ".properties" in secure else SECURE_FILES), **files}
+    result = project_check.check(
+        project(tmp_path, files, secure=secure, extra='<set-payload value="${secure::carrier.key}"/>')
+    )
+    assert result["findings"] == []
+
+
 def test_a_block_of_text_in_a_secure_file_is_plain(tmp_path):
     files = {**ENVS, **SECURE_FILES, "src/main/resources/secure-prod.yaml": "carrier:\n  key: |-\n    plain text\n"}
     result = project_check.check(

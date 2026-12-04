@@ -32,6 +32,12 @@ keys for every environment and is never an environment itself. It reports:
 - secure-missing (error): secure::key that no secure properties file holds.
 - secure-plain (warning): a value in a secure properties file that is not
   encrypted (not ![...]).
+- secure-placeholder (warning): ![...] with characters that Mule's Base64
+  decoder rejects, such as ![REPLACE_WITH_KEY]: a value still to supply, not
+  an encrypted one. Only the text before the first = is read, as the decoder
+  does, and a value with a backslash escape or a non-ASCII character is
+  skipped. The message never
+  shows the value.
 - secure-key (error): the encryption key written in the configuration instead
   of read from a property such as ${mule.key}, or that property set by a
   global-property or a plain property file of the project.
@@ -87,6 +93,10 @@ POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
 BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
+# Mule decodes ![...] with org.mule.runtime.core.api.util.Base64, which rejects other characters
+# (measured on mule-core 4.9.6: "Bad Base64 input character" for _, < and -). It stops at the padding, so only the
+# text before the first = is read. Whitespace is left alone.
+NOT_BASE64 = re.compile(r"[^A-Za-z0-9+/\s]")
 P_CALL = re.compile(r"""\bp\(\s*(['"])([^'"]+)\1\s*\)""")
 # Scalars that YAML 1.1 (SnakeYAML, which Mule uses) reads as something other than a string.
 NOT_STRING = [
@@ -587,6 +597,26 @@ def check_sources(
                                 "secure-plain",
                                 f"'{key}' is not encrypted. A secure properties file holds values as ![...] "
                                 "encrypted with the environment's key.",
+                                relative,
+                                read.keys[key],
+                            )
+                        )
+                    # A backslash is an escape that the file format decodes before Mule reads the value, and the
+                    # decoder maps non-ASCII bytes to ASCII ones: skip both rather than emulate the decoder.
+                    elif (
+                        "\\" not in value
+                        and value[2:-1].split("=", 1)[0].isascii()
+                        and NOT_BASE64.search(value[2:-1].split("=", 1)[0])
+                    ):
+                        whose = "the environment's key" if env == "*" else f"the {env} key"
+                        findings.append(
+                            Finding(
+                                "warning",
+                                "secure-placeholder",
+                                f"'{key}' holds ![...] text with characters that Mule's Base64 decoder rejects, "
+                                "so it is not an encrypted value. It must be replaced with the real value encrypted "
+                                f"with {whose}. Report it as a value to supply; do not put an example or made-up "
+                                "value in its place.",
                                 relative,
                                 read.keys[key],
                             )

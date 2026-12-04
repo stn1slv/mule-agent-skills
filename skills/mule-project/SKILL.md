@@ -56,9 +56,11 @@ python3 <skill-dir>/scripts/project_check.py --project .
 It finds every environment from the file names (`dev.yaml`, `prod.yaml`, `secure-prod.yaml`, ...) and the property that chooses them (`environment_property`: `mule.env`, or the one the project uses, such as `env`), and reports, with file and line:
 
 - errors: `yaml-type` (a value without quotes that stops the start), `yaml-tab`, `yaml-syntax`, `yaml-duplicate` (a key written twice under the same parent), `secure-prefix`, `secure-missing`, `secure-key` (the encryption key in the configuration), and `artifact` problems that stop the start;
-- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), and an `artifact` warning for the Java version.
+- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), and an `artifact` warning for the Java version.
 
 Fix every error. Treat each `env-parity` warning about a key you added or changed as an error. For other keys, the platform may set the value (for example as a Runtime Manager property); leave those as they are and mention them.
+
+A `secure-placeholder` warning is a value that the environment must still supply. When you do not have the real value, leave the placeholder, and list the key and the environment in your answer as an input to supply before deployment, not as done. Never replace it with an example or made-up encrypted value: the check then passes, but the application cannot use it.
 
 Then start the application in each environment whose settings you may use from this machine:
 
