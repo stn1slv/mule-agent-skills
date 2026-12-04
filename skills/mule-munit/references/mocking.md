@@ -89,7 +89,7 @@ The `mock-when` goes in `munit:behavior` as usual; the answer flow is a normal f
 
 An answer flow cannot end a sequence with a typed error. Measured on Mule 4.9.9 with MUnit 3.4.0, in a loop that must get a record and then an empty `kafka:consume` poll (`KAFKA:NOT_FOUND`):
 
-- `raise-error type="KAFKA:NOT_FOUND"` in the answer flow stops the application start: "Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists". `raise-error` takes only an application namespace, such as `APP`.
+- `raise-error type="KAFKA:NOT_FOUND"` in the answer flow stops the application start: "Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists". `raise-error` refuses a connector namespace; an application namespace such as `APP` works, and so does a core `MULE` type such as `MULE:RETRY_EXHAUSTED` (measured).
 - Any error that leaves the answer flow reaches the flow under test as `MULE:UNKNOWN`. This was measured for `raise-error type="APP:TOPIC_EMPTY"` and for a mocked `kafka:consume` with `typeId="KAFKA:NOT_FOUND"` inside the answer flow.
 
 So test each answer in its own test: one test where the mock returns a record, and one where `then-return` gives the error (see "Errors" below). Do not change the application, for example with an `error-mapping`, only to make a sequence test possible.
