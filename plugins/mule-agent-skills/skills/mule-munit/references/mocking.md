@@ -174,4 +174,4 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
 - Enable the stub flow in the test with `munit:enable-flow-source`, next to the flows under test.
 - The status expression starts with `output application/java ---`, as above. Without it, an expression that reads `attributes` and a JSON body fails with "Unable to infer a output media type", so the stub does not answer as planned.
 - Compute the stub's status in its own step, as above. Inside one `ee:transform`, a variable script reads the incoming payload, not the payload the transform builds.
-- As for any test you are not sure about, you can check that it fails for a wrong request: change one value the stub expects, run the test alone, see it fail, and change the value back.
+- As for any test you are not sure about, you can check that it fails for a wrong request: in a copy of the project outside it, change one value the stub expects and run the test alone there with `--project` set to the copy. Never make that change in the project itself (see the skill's step on tests that can fail).
