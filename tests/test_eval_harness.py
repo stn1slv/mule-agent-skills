@@ -280,6 +280,55 @@ def test_the_cli_files_of_this_run_in_the_configuration_folder_do_not_make_a_run
     assert len(eval_run.outside_paths(elsewhere, work, config_dir=config)) == 2
 
 
+def _python_link(monkeypatch, tools: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("", encoding="utf-8")
+    tools.mkdir(parents=True, exist_ok=True)
+    (tools / "python3").symlink_to(target)
+    monkeypatch.setattr(eval_run, "PYTHON_TOOLS", tools)
+
+
+def test_the_maven_repository_and_the_python_installation_do_not_make_a_run_invalid(tmp_path, monkeypatch):
+    work = tmp_path / "ws"
+    work.mkdir()
+    real = tmp_path / "clt" / "Frameworks" / "Python3" / "3.9"
+    (real / "lib" / "python3.9").mkdir(parents=True)
+    _python_link(monkeypatch, tmp_path / "clt" / "usr" / "bin", real / "bin" / "python3")
+    repository = Path.home() / ".m2" / "repository"
+    events = [
+        tool("Read", 1, file_path=str(repository / "org" / "x.pom")),
+        tool("Bash", 2, command=f"{tmp_path}/clt/usr/bin/python3 tools/mule_lint.py ."),
+        tool("Read", 3, file_path=str(real / "lib" / "python3.9" / "os.py")),
+    ]
+    assert eval_run.outside_paths(events, work) == []
+    elsewhere = [
+        tool("Read", 4, file_path=str(Path.home() / ".m2" / "settings.xml")),
+        tool("Read", 5, file_path=str(real / "secret.txt")),
+        tool("Read", 6, file_path=str(real / "lib" / "other.txt")),
+    ]
+    assert len(eval_run.outside_paths(elsewhere, work)) == 3
+
+
+@pytest.mark.parametrize("target", ["usr/bin/python3", "launchers/python3"])
+def test_a_python_link_allows_only_the_interpreter_and_its_library(tmp_path, monkeypatch, target):
+    work = tmp_path / "ws"
+    work.mkdir()
+    _python_link(monkeypatch, tmp_path / "tools", tmp_path / target)
+    beside = tmp_path / target.split("/")[0] / "share" / "secret.txt"
+    events = [tool("Read", 1, file_path=str(tmp_path / target)), tool("Read", 2, file_path=str(beside))]
+    assert eval_run.outside_paths(events, work) == [str(beside)]
+
+
+def test_a_python_in_the_home_folder_is_not_allowed(tmp_path, monkeypatch):
+    work = tmp_path / "ws"
+    work.mkdir()
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    _python_link(monkeypatch, home / "bin", home / "py" / "bin" / "python3")
+    (home / "py" / "lib" / "python3.12").mkdir(parents=True)
+    assert len(eval_run.outside_paths([tool("Read", 1, file_path=str(home / "py" / "bin" / "python3"))], work)) == 1
+
+
 @pytest.fixture
 def plugin(tmp_path):
     root = tmp_path / "plugin"

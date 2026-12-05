@@ -515,6 +515,21 @@ def cli_project_folder(config_dir: Path, workspace: Path) -> Path:
     return config_dir / "projects" / _cli_slug(workspace)
 
 
+def _python_roots() -> list[Path]:
+    """The run's python3 interpreter and the Python library folders beside it, unless they are in the home folder.
+
+    Only the interpreter itself and lib/python3.* of its installation count: a whole parent folder such as /usr
+    would hide other reads. The sandbox denies the home folder, so an interpreter there is not allowed either.
+    """
+    python = PYTHON_TOOLS / "python3"
+    if not python.exists():
+        return []
+    real = python.resolve()
+    roots = [real, *sorted(real.parents[1].glob("lib/python3*"))] if real.parent.name == "bin" else [real]
+    home = Path.home().resolve()
+    return [root for root in roots if not _inside(root.resolve(), [home])]
+
+
 def outside_paths(
     events: list[dict[str, Any]],
     workspace: Path,
@@ -530,8 +545,11 @@ def outside_paths(
     A path field or Glob pattern outside always counts. A Bash word outside counts when it names something that
     exists, because it may be a search pattern such as "/api/"; with existing=False only the Bash words that
     name nothing are listed. A wildcard pattern is judged by its part before the first wildcard.
+    The local Maven repository and the run's Python interpreter with its library also count as inside, because the
+    sandbox lets the run read them (see _python_roots).
     """
     allowed = [workspace, cli_temp_folder(workspace), MAVEN_HOME, JAVA_HOME, Path("/dev/null")]
+    allowed += [Path.home() / ".m2" / "repository", *_python_roots()]
     extra = [path for path in (plugin, cli_tmp) if path is not None]
     if config_dir is not None:
         extra.append(cli_project_folder(config_dir, workspace))
