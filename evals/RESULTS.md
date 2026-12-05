@@ -6,6 +6,60 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+## Multi-app quality pilot, 0.5.3 against no plugin, 2026-12-05
+
+A tie in registered passes and mutant kills. In three synthetic tasks, each building several Mule 4.9 applications from a specification, the plugin and the baseline both met all 66 mandatory requirements and both killed 9 of 9 planned mutants. All additional verified defects were minor: 6 for the baseline, 5 for the plugin, in partly different classes. The plugin used 45% more tokens and 50% more time. The registered outcomes did not separate the conditions in these three pairs, and three single-run pairs cannot show that overall quality is equal. The skills of 0.5.3 are the same as in 0.5.2.
+
+### Setup
+
+- **Tasks:** 3 tasks (M1 to M3) with 69 grading items in total (66 mandatory, 3 advisory), hidden behaviour checks and 3 behaviour mutants per task. Codex wrote and proved them before any run: the strong test suites of the proofs killed 9 of 9 mutants, the weak controls 0 of 9. A fresh Claude Opus agent reviewed the complete task material and approved it after two rounds of fixes. Then the tasks were frozen with file hashes.
+- **Runs:** `claude-sonnet-5-5`, Claude Code 2.1.337, one run per condition and task, in the OS sandbox of the evaluation setup, with limits of 3600 seconds and 4M streamed-meter tokens per run (a meter that misses most output tokens) and no turn limit. The condition order changed from task to task. All 6 runs were valid, and none reached a limit.
+- **Grading:** a fresh Claude Fable agent graded each pair blind, as X and Y, in the same sandbox, against the frozen material only. For each candidate it gave three results: the registered pass (every mandatory requirement met, no change outside the allowed list, and checks that pass for every expected application), additional verified findings, and readiness. It also tested the usefulness of the tests: each mutant was applied to each candidate, and a kill counted only when the original passed the target check and a candidate test failed because of the change in behaviour.
+- **Second review:** Codex checked 186 grading decisions blind and disagreed on 18. A fresh Claude Opus session, in the role of the task reviewer, found one defect in a control proof of M2 and approved one correction for both candidates. Another fresh Opus session then ruled on the 18: the grader stands on 16, the reviewer on 2, and none stayed disputed. No registered pass changed. The correction changed no grade and added 2 minor defects to each M2 candidate. Both Opus sessions were told not to open the condition key, the runs or the grader's guesses; their tool calls, checked afterwards, named none of them. The figures below are from this revised version, with the frozen grades next to it where they differ.
+
+### Results
+
+| | Baseline | Plugin |
+|---|---|---|
+| Registered passes | 3 of 3 | 3 of 3 |
+| Mandatory requirements met | 66 of 66 | 66 of 66 |
+| Advisory requirements met | 3 of 3 | 3 of 3 |
+| Mutants killed | 9 of 9 | 9 of 9 |
+| Ready against the task | 3 of 3 | 3 of 3 |
+| Verified critical or major defects | 0 | 0 |
+| Verified minor defects | 6 | 5 |
+| Verified minor defects, frozen grades | 4 | 3 |
+| Requirements or mutants blocked or not assessed | 0 | 0 |
+| Tokens (CLI total) | 4.43M | 6.42M |
+| Run time | 1,377 s | 2,060 s |
+
+By how far the skills cover them, the 69 requirements split into 5 covered, 52 partly covered and 12 not covered. Both conditions met all of them in every group.
+
+The plugin used more tokens in each pair: +31% in M1, +55% in M2 and +57% in M3.
+
+Verified minor defects by class, with how far the skills cover the class:
+
+| Class | Baseline | Plugin | Covered by the skills |
+|---|---|---|---|
+| HTTP path parameter preservation | 2 | 2 | partly |
+| Malformed success reply from a downstream system | 1 | 1 | partly |
+| Leftover build or test files in the workspace | 1 | 1 | no |
+| Test report accuracy | 1 | 0 | partly |
+| HTTP route boundary handling | 1 | 0 | partly |
+| HTTP redirect handling | 0 | 1 | no |
+
+### What the results show
+
+- **A tie in registered passes and mutant kills.** Every requirement was met and every mutant killed in both conditions. The minor defects differ by one, and partly in their classes.
+- **The registered outcomes did not separate the conditions in these three pairs.** With one run per condition, this does not give a reliable estimate of how often each condition would succeed on more runs.
+- **The plugin costs more.** It used more tokens and more time in all 3 pairs. This is a cost result, not a quality score.
+- **The finding classes are possible areas for skill work, not proven gaps.** Codex judged the coverage after unblinding: four classes are partly covered and two are not covered. Two classes appear only in the baseline and one only in the plugin, so the coverage does not explain who made a finding. A task whose details lead to a skill change becomes a regression case, not held-out evidence.
+- **The blinding was not perfect.** The grader guessed the conditions correctly in all 3 pairs (low confidence in 1 pair, medium in 2), from the style of the check reports, the file layout, the tool usage and the test layout. The two guesses in a pair are not independent. Correct guesses are not evidence that the grades were unbiased.
+
+### Limits
+
+3 tasks, one run per condition and one model: the pilot is not statistically reliable. It is a synthetic pilot by the task designer, not an independent validation: Codex wrote the tasks, had reviewed the skills in depth, and did the second review. The task reviewer, the adjudicator and the grader are Claude models, like the agent under test. Readiness is measured against the synthetic task, not for a real deployment. Grading, review and the proofs are not in the token figures: the three completed gradings alone used 9.4M streamed-meter tokens, not counting a parallel attempt that was stopped before it wrote grades. Two changes came after the tasks were frozen: the user made Fable the grader (instead of Codex) while the runs were in progress, and the dispute procedure was added after the 18 disagreements were known, before unblinding. The two Opus sessions after grading ran as agent sessions with instructions, not in the OS sandbox. The run audit flagged reads of the local Maven repository and of the Python installation in one grading session; these were false alarms, and 0.5.4 fixes them. Its other false alarms in two grading sessions (a relative `..` and words inside a here-document) are not fixed. The tasks stay sealed, so later versions can be compared on the same set.
+
 ## Where the tokens go, three held-out rounds, 2026-12-04
 
 No new runs. Task success stays the main result: in the last three held-out rounds the plugin passed 27 of 27 tasks and the baseline 26 of 27. Cost is reported separately, and the plugin used 46% to 55% more tokens per run. This audit only explains where these tokens go.
