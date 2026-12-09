@@ -6,6 +6,102 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+## Harder tasks, 0.5.3 against no plugin, 2026-12-08
+
+On four harder synthetic tasks with three pairs each, the plugin had 10 of 12 registered passes and the baseline 5 of 12, after the second review. The whole gap is in one requirement class: workspace hygiene, meaning build output or build logs left where the task does not allow them. Without that class, the baseline had 12 of 12 passes and the plugin 10 of 12; the plugin's 2 non-passes are an input boundary defect and a missing final handoff. Before the second review, the counts were 11 and 10. A later check with the same evidence for every run moves the result in both directions, depending on how the class is read (see "The workspace hygiene class"). On behaviour and tests the conditions were close: both caught 36 of 36 planned mutants, and they had 24 and 23 additional minor defects. The plugin used 32% fewer tokens and 25% less time.
+
+### Setup
+
+- **Tasks:** 4 tasks (C1 to C4), each with 1 to 3 Mule 4.9 applications, and harder than the pilot tasks. Each covers at least three of: batch processing or large payloads, idempotency, retries, partial failures with error reports, SOAP, parallel processing, a scheduler with a watermark, and non-trivial DataWeave. The shape and requirements come from real integrations. All names and domain text were replaced, and the reference solutions were written new. A fresh Claude Opus session wrote and proved the tasks. Another fresh Opus session reviewed them before they were frozen. The tasks have 88 mandatory and 4 advisory requirements in total, and 3 planned mutants each.
+- **Headroom check:** before the comparison, one no-plugin run per task, with lower limits. C1 failed and stopped at its token limit. C2 and C3 reached the ceiling, and C4 missed one item. All four tasks were kept. No task was chosen or changed on this result, and these runs are not part of the comparison.
+- **Runs:** `claude-sonnet-5-5`, 3 pairs per task, with limits of 30M streamed-meter tokens and 10800 seconds per run. The condition order alternated. All 24 runs were valid, 2 of them after the audit triage. None reached a limit. One plugin run (rep 3, C4) ended with an error exit and no final handoff, and it was graded as delivered. An earlier rep 3 attempt was empty because of a usage limit and was replaced.
+- **Grading:** a fresh Claude Fable agent graded each pair blind, as X and Y, against the frozen material. A fresh Opus session then checked 748 grading decisions blind and disagreed on 21. Another fresh Opus session ruled on the 21: the reviewer stands on 16, the grader on 5, and none stayed disputed. 8 registered passes changed: 6 baseline candidates from pass to fail, 1 plugin candidate from pass to fail, and 1 baseline candidate from fail to pass. The run audit flagged 4 gradings, and all 4 were false alarms.
+
+### Results
+
+| | Baseline | Plugin |
+|---|---|---|
+| Registered passes | 5 of 12 | 10 of 12 |
+| Registered passes, frozen grades | 10 of 12 | 11 of 12 |
+| Pairs favouring the condition, of 12 (frozen grades) | 0 (1) | 5 (2) |
+| Mandatory requirements met | 257 of 264 | 261 of 264 |
+| Unmet mandatory rows outside workspace hygiene | 0 | 3 |
+| Mutants caught | 36 of 36 | 36 of 36 |
+| Additional verified defects (all minor) | 24 | 23 |
+| Tokens (streamed meter, not the CLI total) | 40.3M | 27.3M |
+| Run time | 11,002 s | 8,272 s |
+
+Of the 12 pairs, 7 were ties: in 5 both candidates passed, and in 2 both failed. Registered passes per task, baseline against plugin: C1 2 against 3, C2 1 against 2, C3 2 against 3, C4 0 against 2. No pair favours the baseline, and this holds with any one task left out.
+
+The plugin's 3 unmet rows are in 2 candidates: one input boundary defect and one missing final handoff. The additional defects fall into the same classes in both conditions, mostly concurrency control, error handling, input boundary handling and partial failure handling.
+
+### The workspace hygiene class
+
+Each task limits what a run may leave in the workspace. All 7 baseline non-passes failed on this rule. In 5 of the 7, the leftover was not visible in the graded bundle, because the bundle removes build output by design. The grader knew of these leftovers only from the run's own report. On 2026-12-09, after unblinding, a fresh Opus session checked the class for all 24 runs with the same evidence: a listing of the build output folders taken before a disk cleanup, the current workspace listings and the event logs.
+
+- **As graded:** the row failed for 7 baseline runs and 0 plugin runs. The evidence confirms all 5 failures that rested on a report.
+- **Same evidence for every run:** all 12 baseline runs left something in the workspace root, in 9 of them an empty build folder. No plugin run did. 3 baseline runs that did not report a leftover passed the row, and so did 2 that reported one. With this reading, registered passes are 0 for the baseline and 10 for the plugin.
+- **Cause, as the check attributes it:** the baseline runs started their builds from the workspace root. The plugin's check scripts start the build in the project folder. Baseline runs tried to delete the root leftovers in 6 runs, and the sandbox denied every attempt.
+- **Strict reading, where build output inside the delivered project also counts:** every plugin run left build output in the project and none removed it. 6 baseline runs removed theirs, but each baseline run still had a root leftover. With this reading, all 24 runs fail the row, and registered passes are 0 for both conditions.
+- **Uneven rulings:** the same root build folder was graded major, minor or met in different pairs. The same build log inside the project failed the row in 2 tasks and was only an additional finding in 1, although the rule text is the same in all four tasks.
+
+The class therefore measures where the build runs and what it leaves behind. It says nothing about the behaviour of the integration. Its practical impact is low: 4 of the 7 graded failures carry a note that the real impact is lower than the frozen row severity.
+
+### What the results show
+
+- **The difference in registered passes comes from one class, and its size depends on the reading.** Pairs favouring the plugin, the baseline, or neither: 5, 0 and 7 as graded (the registered reading); 0, 2 and 10 without the class; 10, 0 and 2 with the same evidence for every run; 0, 0 and 12 with the strict reading; 2, 1 and 9 with the frozen grades.
+- **Behaviour and test quality were close to equal.** Both conditions caught all mutants and met 97% (baseline) and 99% (plugin) of the mandatory rows. Outside the hygiene class, the plugin had 3 unmet rows and the baseline none.
+- **The plugin cost less on these tasks.** It used fewer tokens and less time in 9 of 12 pairs each. Most of the token difference is on C1 (-56%). In the pilot, the plugin cost 45% more.
+- **The blinding was weak.** After freezing the grades, the grader guessed the condition correctly for 23 of 24 candidates. 1 guess was unknown, and none was wrong.
+
+### Limits
+
+3 pairs per task and 12 pairs in total: enough to show repeated patterns, not a statistically reliable difference. The tasks are synthetic, and Claude sessions wrote, reviewed and graded them, so the agent, the reviewers and the adjudicator come from the same model family. The result on the primary measure depends on one requirement class and on how it is read. The hygiene check ran after unblinding, so the session that did it knew the conditions. It was one session with no second review, and it chose the location rule it applied, so the "same evidence" and strict readings and the cause are its findings, not reviewed grades. One task may come from the codebase that was the main pattern source for the skills' references. The freeze records do not say which task, so it is not shown separately. With any one task left out, the plugin still had 7 or 8 of 9 passes and the baseline 3 to 5 of 9, and no pair favoured the baseline. The headroom runs had other limits and no second review, so comparing them with these runs gives only an approximate picture. Grading and review are not in the token figures.
+
+## Harder tasks, the official MuleSoft skill package as a third condition, 2026-12-09
+
+The same four tasks were run 3 times each with the official MuleSoft skill package 1.9.10 installed. Registered passes: plugin 10 of 12, official package 8, baseline 5. With frozen grades the counts are 11, 9 and 10. Without the workspace hygiene class they are plugin 10, official package 8 and baseline 12. Per task, the plugin had more passes on 3 tasks and the official package on 1. None of the 12 runs ran the package's prerequisite check, so by the plan these runs measure the package installed, not its full workflow. The official package used 123.0M tokens, 4.5 times the plugin and 3.1 times the baseline.
+
+### Setup
+
+- **Condition:** the package's 23 skills in the workspace, with the condition's own home folder, as in the pilot. Up to 3 fixed approval replies were allowed, and none was used. The runs had network access to 6 platform and repository hosts, which the other two conditions did not have. Delete commands ran in these runs, while the sandbox denied every delete attempt in the other two conditions. The CLI version was 2.1.340, against 2.1.337 and 2.1.339 for the other runs.
+- **Runs:** `claude-sonnet-5-5`, 3 runs per task, the same limits of 30M streamed-meter tokens and 10800 seconds. All 12 runs were valid and none reached a limit. 5 are valid after an audit correction approved by the user. In 5 more, the flagged paths fall into audit classes added on 2026-12-09, such as text that only looks like a path, glob fragments and relative paths the sandbox cannot read. The new classes apply to every condition. A recheck of all earlier flagged runs changed the class only for official runs.
+- **Workflow:** every run called the package's build skill once. None ran its prerequisite check, although the setup proof showed that the check passes in this sandbox. 1 run called a package script once, and 1 run used the platform CLI 6 times.
+- **Grading:** a fresh Claude Fable agent graded each run alone, not in blind pairs, against the same frozen material. A fresh Opus session checked 374 grading decisions and disagreed on 2, both in rep 2. Another fresh Opus session ruled that the reviewer stands on both. 1 registered pass changed: rep 2, C1, from pass to fail. Both readings were applied to the official candidates only, and the C1 change rests on an extra case that was run only on this candidate. The audit flagged 1 grading, and the flag was accepted under a grading rule added the same day.
+
+### Results
+
+| | Baseline | Plugin | Official package |
+|---|---|---|---|
+| Registered passes | 5 of 12 | 10 of 12 | 8 of 12 |
+| Registered passes, frozen grades | 10 of 12 | 11 of 12 | 9 of 12 |
+| Passes without the hygiene class | 12 of 12 | 10 of 12 | 8 of 12 |
+| Mandatory requirements met | 257 of 264 | 261 of 264 | 255 of 264 |
+| Unmet mandatory rows outside workspace hygiene | 0 | 3 | 9 |
+| Mutants caught | 36 of 36 | 36 of 36 | 35 of 35, 1 not assessed |
+| Additional verified defects (all minor) | 24 | 23 | 26 |
+| MUnit tests written | 185 | 175 | 306 |
+| Tokens (streamed meter, not the CLI total) | 40.3M | 27.3M | 123.0M |
+| Run time | 11,002 s | 8,272 s | 21,292 s |
+
+Registered passes of the official package per task: C1 2, C2 1, C3 2, C4 3. Per task, the plugin had more passes on 3 tasks and the official package on 1. Matched by repetition and task (these runs were not run or graded as pairs), official package against the plugin: 1 favours the official package, 3 favour the plugin, 8 are ties. Against the baseline: 4, 1 and 7 as graded, and 0, 4 and 8 without the hygiene class.
+
+The 9 unmet rows of the official package are in 4 candidates. In one run, a major request parsing defect that the run's own tests did not detect accounts for 5 of the 9 rows. The other rows are input boundary handling (2), data in error logs (1) and a missing final handoff (1). No official run failed the hygiene row as graded. With the strict reading, 3 official runs pass and none of the other conditions does. These readings are not comparable across conditions, because only the official runs could delete files.
+
+The test counts in the table come from a count over the run workspaces, not from the grading. Build results could not be counted the same way for every condition: most Maven calls in the runs without skills and in the official runs printed no build result line, so build failure counts are not reported. The plugin's check scripts report every test run: 56 test runs, 29 of which failed while the agent worked.
+
+### What the results show
+
+- **The plugin had more registered passes than the official package, 10 against 8.** The official package was ahead of the baseline only in the hygiene class, and that class is not comparable here. Outside it, the official package had the most unmet mandatory rows.
+- **Tests caught the planned mutants in all three conditions.** The official package wrote about 1.75 times as many tests as the plugin and 2.2 times as many assertions. Even so, in one run the tests missed a major defect.
+- **The official package cost the most.** Matched by repetition and task, it used more tokens and more time than both other conditions in all 12 cases: 4.5 times the plugin's tokens and 2.6 times its time.
+- **The package's full workflow was not tested.** The agent called the build skill but never ran its prerequisite check, so the results describe what the installed package changed in a normal run.
+- **The blinding was weak here too.** After freezing, the grader recorded a condition guess for 10 of 12 runs: 8 named a skill or plugin condition and 2 were unknown.
+
+### Limits
+
+The official runs were graded alone, and the other two conditions in blind pairs, by different grading and review sessions, so borderline rulings and additional defect counts are not directly comparable. Two adjudication readings were applied to the official candidates only, and one of them changed a registered pass. The setup differed in network access, delete permission, CLI version and fixed replies. 5 runs are valid only after audit corrections approved by the user, and the audit rules grew during this batch. While triaging one run, the agent working for the author saw some element and variable names from that run's commands. There were 3 runs per task, with one model, and the agent, reviewers and adjudicator come from the same model family. Tokens are streamed-meter counts. Grading and review are not in the token figures.
+
 ## Multi-app quality pilot, 0.5.3 against no plugin, 2026-12-05
 
 A tie in registered passes and mutant kills. In three synthetic tasks, each building several Mule 4.9 applications from a specification, the plugin and the baseline both met all 66 mandatory requirements and both killed 9 of 9 planned mutants. All additional verified defects were minor: 6 for the baseline, 5 for the plugin, in partly different classes. The plugin used 45% more tokens and 50% more time. The registered outcomes did not separate the conditions in these three pairs, and three single-run pairs cannot show that overall quality is equal. The skills of 0.5.3 are the same as in 0.5.2.
