@@ -39,8 +39,8 @@ structure:
 
 configuration:
   # Where secrets come from: secure-configuration-properties (encrypted property
-  # files) or azure-key-vault (the Azure Key Vault properties provider). Other
-  # text is accepted, but the skills have guidance only for these two.
+  # files), azure-key-vault or hashicorp-vault (their properties providers).
+  # Other text is accepted, but the skills have guidance only for these three.
   secrets-provider: secure-configuration-properties
   rules:
     - id: CFG-01
@@ -99,7 +99,8 @@ testing:
     happy-path: smoke
     error: error-handling
   # How tests get secret values from an external secret manager, such as
-  # azure-key-vault (encrypted property files keep their own test file).
+  # azure-key-vault or hashicorp-vault (encrypted property files keep their own
+  # test file).
   # test-properties: the test environment's file holds plain test values and
   # the tests never reach the secret manager. provider: the tests read a
   # development or test secret manager with credentials that CI passes.

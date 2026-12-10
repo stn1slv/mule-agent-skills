@@ -829,3 +829,143 @@ def test_the_legacy_suggestion_keeps_the_version(tmp_path):
     result = project_check.check(akv_project(tmp_path, TWO, files=files))
     message = next(f["message"] for f in result["findings"] if f["rule"] == "akv-legacy")
     assert "<config-name>::secret::carrier-api-key::0123abcd" in message
+
+
+# ---------------------------------------------------------------- HashiCorp Vault properties provider
+
+HCV_NS = 'xmlns:hashicorp-vault-properties="http://www.mulesoft.org/schema/mule/hashicorp-vault-properties"'
+HCV_READ = "${hashicorp::applications/orders#apiKey}"
+TOKEN_AUTH = '<hashicorp-vault-properties:token-authentication token="${vault.token}"/>'
+
+
+def hcv_config(name: str = "Orders_Vault", auth: str = TOKEN_AUTH, address: str = "${vault.address}") -> str:
+    return (
+        f'<hashicorp-vault-properties:config name="{name}" address="{address}">'
+        f"<hashicorp-vault-properties:authentication>{auth}</hashicorp-vault-properties:authentication>"
+        "</hashicorp-vault-properties:config>"
+    )
+
+
+def hcv_project(tmp_path: Path, providers: str, *, files: dict[str, str] | None = None, extra: str = "") -> Path:
+    envs = {
+        "src/main/resources/dev.yaml": f'carrier:\n  host: "dev.example.com"\n  apiKey: "{HCV_READ}"\n',
+        "src/main/resources/prod.yaml": f'carrier:\n  host: "example.com"\n  apiKey: "{HCV_READ}"\n',
+        "src/main/resources/test.yaml": 'carrier:\n  host: "localhost"\n  apiKey: "test-only-value"\n',
+    }
+    root = project(tmp_path, {**envs, **(files or {})}, secure=providers, extra=extra)
+    path = root / "src/main/mule/global.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace("<mule ", f"<mule {HCV_NS} ", 1), encoding="utf-8")
+    return root
+
+
+def hcv_rules(result: dict[str, Any], severity: str | None = None) -> list[str]:
+    return [r for r in rules(result, severity) if r.startswith("hcv")]
+
+
+def test_the_recommended_hashicorp_layout_is_clean(tmp_path):
+    result = project_check.check(hcv_project(tmp_path, hcv_config()))
+    assert result["status"] == "clean"
+    assert result["findings"] == []
+
+
+def test_two_hashicorp_configurations_are_an_error(tmp_path):
+    result = project_check.check(hcv_project(tmp_path, hcv_config() + hcv_config("Billing_Vault")))
+    assert hcv_rules(result, "error") == ["hcv-config-count"]
+
+
+@pytest.mark.parametrize(
+    ("read", "valid"),
+    [
+        ("applications/orders#apiKey", True),
+        ("applications/nested#/credentials/0/key", True),
+        ("v1.0/app.key#field", True),
+        ("applications/nested#/a~1b/c~0d", True),
+        ("applications/orders#odd~name", True),
+        ("applications/orders", False),
+        ("applications/orders#a#b", False),
+        ("#apiKey", False),
+        ("applications/orders#", False),
+        ("/applications/orders#apiKey", False),
+        ("applications/orders/#apiKey", False),
+        ("applications//orders#apiKey", False),
+        ("applications/./orders#apiKey", False),
+        ("applications/../orders#apiKey", False),
+        ("applications/nested#/a~2b", False),
+    ],
+)
+def test_a_malformed_hashicorp_read_is_an_error(tmp_path, read, valid):
+    files = {
+        f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "${{hashicorp::{read}}}"\n'
+        for env in ("dev", "prod")
+    }
+    result = project_check.check(hcv_project(tmp_path, hcv_config(), files=files))
+    assert hcv_rules(result, "error") == ([] if valid else ["hcv-key"])
+
+
+def test_hashicorp_reads_without_a_configuration_warn(tmp_path):
+    result = project_check.check(
+        hcv_project(tmp_path, "", extra=f'<set-variable variableName="k" value="{HCV_READ}"/>')
+    )
+    assert hcv_rules(result, "warning") == ["hcv-config-missing"]
+
+
+@pytest.mark.parametrize(
+    ("auth", "extra_xml", "files", "expected"),
+    [
+        ('<hashicorp-vault-properties:token-authentication token="s.not-a-real-token"/>', "", {}, ["hcv-credentials"]),
+        (TOKEN_AUTH, '<global-property name="vault.token" value="s.not-a-real-token"/>', {}, ["hcv-credentials"]),
+        (
+            '<hashicorp-vault-properties:approle-authentication roleId="${vault.roleId}" secretId="not-a-real-id"/>',
+            "",
+            {},
+            ["hcv-credentials"],
+        ),
+        (
+            '<hashicorp-vault-properties:ldap-authentication ldapUsername="svc-orders" ldapPassword="${vault.ldap}"/>',
+            "",
+            {"src/main/resources/common.yaml": 'vault:\n  ldap: "not-a-real-password"\n'},
+            ["hcv-credentials"],
+        ),
+        (
+            '<hashicorp-vault-properties:approle-authentication roleId="role-1234" secretId="${vault.secretId}"/>',
+            "",
+            {},
+            [],
+        ),
+        (TOKEN_AUTH, "", {"src/main/resources/common.yaml": 'vault:\n  token: "${env.VAULT_TOKEN}"\n'}, []),
+    ],
+)
+def test_a_vault_credential_stored_in_the_project_is_an_error(tmp_path, auth, extra_xml, files, expected):
+    providers = hcv_config(auth=auth) + extra_xml
+    if files:
+        providers += '<configuration-properties file="common.yaml"/>'
+    result = project_check.check(hcv_project(tmp_path, providers, files=files))
+    assert hcv_rules(result, "error") == expected
+    assert all("not-a-real" not in f["message"] for f in result["findings"])
+
+
+def test_a_vault_setting_from_a_property_file_warns(tmp_path):
+    files = {
+        f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "{HCV_READ}"\nvault:\n  address: "https://vault.example.com"\n'
+        for env in ("dev", "prod")
+    }
+    result = project_check.check(hcv_project(tmp_path, hcv_config(), files=files))
+    assert hcv_rules(result, "warning") == ["hcv-attribute-property"]
+
+
+def test_the_provider_cannot_read_its_own_settings_from_vault(tmp_path):
+    result = project_check.check(hcv_project(tmp_path, hcv_config(address="${hashicorp::infra/vault#address}")))
+    assert "hcv-self-read" in hcv_rules(result, "error")
+
+
+def test_tls_settings_are_not_checked(tmp_path):
+    tls = (
+        '<tls:context xmlns:tls="http://www.mulesoft.org/schema/mule/tls">'
+        '<tls:trust-store path="${vault.truststore}" password="changeit"/></tls:context>'
+    )
+    providers = hcv_config().replace('address="${vault.address}">', f'address="${{vault.address}}">{tls}')
+    files = {"src/main/resources/common.yaml": 'vault:\n  truststore: "truststore.jks"\n'}
+    result = project_check.check(
+        hcv_project(tmp_path, providers + '<configuration-properties file="common.yaml"/>', files=files)
+    )
+    assert hcv_rules(result) == []
