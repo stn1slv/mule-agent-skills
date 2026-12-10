@@ -665,3 +665,167 @@ def test_a_file_in_main_resources_wins_over_test_resources(tmp_path):
     files = {**ENVS, "src/test/resources/test.yaml": 'other: "x"\n'}
     result = project_check.check(project(tmp_path, files))
     assert [f for f in result["findings"] if f["rule"] == "env-parity"] == []
+
+
+# ---------------------------------------------------------------- Azure Key Vault properties provider
+
+AKV_NS = 'xmlns:azure-key-vault-properties-provider="http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider"'
+AKV_READ = "${azure-key-vault-properties-provider::secret::carrier-api-key}"
+
+
+def akv_project(tmp_path: Path, providers: str, *, files: dict[str, str] | None = None, extra: str = "") -> Path:
+    envs = {
+        "src/main/resources/dev.yaml": f'carrier:\n  host: "dev.example.com"\n  apiKey: "{AKV_READ}"\n',
+        "src/main/resources/prod.yaml": f'carrier:\n  host: "example.com"\n  apiKey: "{AKV_READ}"\n',
+        "src/main/resources/test.yaml": 'carrier:\n  host: "localhost"\n  apiKey: "test-only-value"\n',
+    }
+    root = project(tmp_path, {**envs, **(files or {})}, secure=providers, extra=extra)
+    path = root / "src/main/mule/global.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace("<mule ", f"<mule {AKV_NS} ", 1), encoding="utf-8")
+    return root
+
+
+ONE = '<azure-key-vault-properties-provider:config name="Orders_Vault"/>'
+TWO = ONE + '<azure-key-vault-properties-provider:config name="Billing_Vault" keyVaultName="billing-vault"/>'
+
+
+def test_the_recommended_key_vault_layout_is_clean(tmp_path):
+    result = project_check.check(
+        akv_project(tmp_path, ONE, extra='<set-variable variableName="k" value="${carrier.apiKey}"/>')
+    )
+    assert result["status"] == "clean"
+    assert result["findings"] == []
+
+
+@pytest.mark.parametrize("name", ["secret", "Certificate", "Orders::Vault"])
+def test_a_reserved_provider_name_is_an_error(tmp_path, name):
+    result = project_check.check(akv_project(tmp_path, ONE.replace("Orders_Vault", name)))
+    assert rules(result, "error") == ["akv-config-name"]
+
+
+def test_a_legacy_read_with_two_configurations_is_an_error(tmp_path):
+    result = project_check.check(akv_project(tmp_path, TWO))
+    findings = [f for f in result["findings"] if f["rule"] == "akv-legacy"]
+    assert len(findings) == 1  # one finding per read, at its first place
+    assert findings[0]["severity"] == "error"
+    assert "Orders_Vault" not in findings[0]["message"]  # the message names the form, not a guess
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        "${azure-key-vault-properties-provider::Orders_Vault::secret::carrier-api-key}",
+        "${azure-key-vault-properties-provider::Billing_Vault::certificate::carrier-cert}",
+        "${azure-key-vault-properties-provider::Orders_Vault::secret::carrier-api-key::0123abcd}",
+    ],
+)
+def test_named_reads_with_two_configurations_are_clean(tmp_path, read):
+    files = {
+        f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "{read}"\n' for env in ("dev", "prod")
+    }
+    result = project_check.check(akv_project(tmp_path, TWO, files=files))
+    assert [r for r in rules(result) if r.startswith("akv")] == []
+
+
+def test_a_read_that_names_an_unknown_configuration_is_an_error(tmp_path):
+    read = "${azure-key-vault-properties-provider::Payments_Vault::secret::carrier-api-key}"
+    files = {"src/main/resources/dev.yaml": f'carrier:\n  host: "h"\n  apiKey: "{read}"\n'}
+    result = project_check.check(akv_project(tmp_path, ONE, files=files))
+    assert rules(result, "error") == ["akv-config-unknown"]
+
+
+def test_an_unknown_configuration_is_not_reported_with_an_import_from_a_library(tmp_path):
+    read = "${azure-key-vault-properties-provider::Payments_Vault::secret::carrier-api-key}"
+    files = {"src/main/resources/dev.yaml": f'carrier:\n  host: "h"\n  apiKey: "{read}"\n'}
+    result = project_check.check(akv_project(tmp_path, ONE + '<import file="shared-vaults.xml"/>', files=files))
+    assert "akv-config-unknown" not in rules(result)
+
+
+def test_reads_in_flows_count_and_a_missing_configuration_warns(tmp_path):
+    result = project_check.check(
+        akv_project(tmp_path, "", extra=f'<set-variable variableName="k" value="{AKV_READ}"/>')
+    )
+    assert rules(result, "warning").count("akv-config-missing") == 1
+    assert result["status"] == "clean"
+
+
+@pytest.mark.parametrize(
+    ("attributes", "files", "expected"),
+    [
+        ('clientSecret="not-a-real-secret"', {}, ["akv-credentials"]),
+        (
+            'clientSecret="${vault.secret}"',
+            {"src/main/resources/common.yaml": 'vault:\n  secret: "x"\n'},
+            ["akv-credentials"],
+        ),
+        ('clientSecret="${vault.secret}"', {}, []),
+        ('clientSecret=""', {}, []),
+        (
+            'clientSecret="${vault.secret}"',
+            {"src/main/resources/common.yaml": 'vault:\n  secret: "${env.SECRET}"\n'},
+            [],
+        ),
+    ],
+)
+def test_a_client_secret_stored_in_the_project_is_an_error(tmp_path, attributes, files, expected):
+    providers = ONE.replace("/>", f" {attributes}/>")
+    if files:
+        providers += '<configuration-properties file="common.yaml"/>'
+    result = project_check.check(akv_project(tmp_path, providers, files=files))
+    assert [r for r in rules(result, "error") if r.startswith("akv")] == expected
+    assert all("not-a-real-secret" not in f["message"] for f in result["findings"])
+
+
+def test_a_client_secret_from_a_global_property_is_an_error(tmp_path):
+    providers = (
+        ONE.replace("/>", ' clientSecret="${vault.secret}"/>') + '<global-property name="vault.secret" value="x"/>'
+    )
+    result = project_check.check(akv_project(tmp_path, providers))
+    assert rules(result, "error") == ["akv-credentials"]
+
+
+@pytest.mark.parametrize(("where", "expected"), [("file", ["akv-attribute-property"]), ("global", []), ("none", [])])
+def test_a_provider_attribute_from_a_property_file_warns(tmp_path, where, expected):
+    providers = ONE.replace("/>", ' keyVaultName="${vault.name}"/>')
+    files = {}
+    if where == "file":
+        files = {
+            f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "{AKV_READ}"\nvault:\n  name: "v"\n'
+            for env in ("dev", "prod")
+        }
+    if where == "global":
+        providers += '<global-property name="vault.name" value="orders-vault"/>'
+    result = project_check.check(akv_project(tmp_path, providers, files=files))
+    assert [r for r in rules(result, "warning") if r.startswith("akv")] == expected
+
+
+@pytest.mark.parametrize(
+    ("dev", "prod", "global_value"),
+    [
+        ('"leaked"', '"${env.SECRET}"', None),
+        ('"${env.SECRET}"', '"leaked"', None),
+        ('"${env.SECRET}"', '"${env.SECRET}"', "leaked"),
+        ('"leaked"', '"${env.SECRET}"', ""),
+    ],
+)
+def test_a_client_secret_set_in_any_one_place_is_an_error(tmp_path, dev, prod, global_value):
+    providers = ONE.replace("/>", ' clientSecret="${vault.secret}"/>')
+    if global_value is not None:
+        providers += f'<global-property name="vault.secret" value="{global_value}"/>'
+    files = {
+        "src/main/resources/dev.yaml": f'carrier:\n  host: "h"\nvault:\n  secret: {dev}\n',
+        "src/main/resources/prod.yaml": f'carrier:\n  host: "h"\nvault:\n  secret: {prod}\n',
+    }
+    result = project_check.check(akv_project(tmp_path, providers, files=files))
+    assert "akv-credentials" in rules(result, "error")
+    assert all("leaked" not in f["message"] for f in result["findings"])
+
+
+def test_the_legacy_suggestion_keeps_the_version(tmp_path):
+    read = "${azure-key-vault-properties-provider::secret::carrier-api-key::0123abcd}"
+    files = {
+        f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "{read}"\n' for env in ("dev", "prod")
+    }
+    result = project_check.check(akv_project(tmp_path, TWO, files=files))
+    message = next(f["message"] for f in result["findings"] if f["rule"] == "akv-legacy")
+    assert "<config-name>::secret::carrier-api-key::0123abcd" in message

@@ -29,7 +29,9 @@ A task often spans more than one part of a Mule project. When the task reaches o
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The `testing` section gives the suite folder and file suffix, the test name pattern, the test data folder, the attribute that mocks match on (`processor-match`), the tags, the coverage limit, and the rules. `team_keys` lists what the team file set: those choices win over the patterns in the project, and the patterns win over the defaults. `must` rules are hard limits. Exit code 3 means the team file is invalid: report the error and stop.
+The `testing` section gives the suite folder and file suffix, the test name pattern, the test data folder, the attribute that mocks match on (`processor-match`), how tests get secret values (`secrets`), the tags, the coverage limit, and the rules. `team_keys` lists what the team file set: those choices win over the patterns in the project, and the patterns win over the defaults. `must` rules are hard limits. Exit code 3 means the team file is invalid: report the error and stop.
+
+`testing.secrets` says how tests get secret values from a secret manager such as Azure Key Vault (`configuration.secrets-provider`). With `test-properties` (the default), the test environment's property file holds plain test values and the tests never reach the secret manager; a test that fails because the vault cannot be reached means that a flow or the test file still reads the vault: fix that read, do not change the provider configuration. With `provider`, the tests read a development or test vault with credentials that CI passes; on a machine without access the tests cannot run, which is a limit of the machine. Never remove or bypass the provider in `src/main` to make a test pass. A project whose MUnit plugin already passes `AZURE_*` credentials in `systemPropertyVariables` uses `provider`, unless the team file says otherwise. The `mule-project` skill has the setup.
 
 ## Step 2: Read before you write
 
