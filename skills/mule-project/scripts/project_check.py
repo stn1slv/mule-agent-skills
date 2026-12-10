@@ -126,6 +126,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 from mule_lint import _local_file, read_property_keys
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
