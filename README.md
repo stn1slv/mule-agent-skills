@@ -95,7 +95,7 @@ For a smaller task, such as a bug fix or one flow, mapping or test, just describ
 ```yaml
 version: 1
 configuration:
-  secrets-provider: hashicorp-vault   # or secure-configuration-properties, azure-key-vault, aws-secrets-manager
+  secrets-provider: hashicorp-vault   # or secure-configuration-properties, azure-key-vault, aws-secrets-manager, other
 testing:
   secrets: test-properties            # or provider: tests read a development secret manager
 ```

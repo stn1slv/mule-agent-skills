@@ -105,4 +105,11 @@ For a topic that this skill and its references do not cover, read the official M
 
 ## When you finish
 
-Report the script you changed, the sample inputs you ran with their outputs (or a short form of them), and the result of the checks.
+Before you hand over:
+
+- The last run of each check comes after your last change to the project's code, configuration or tests. If you made such a change after that run, run the checks again.
+- Remove what you made only to check your work, inside the project folder or outside it: a scratch script, an output folder of `dw_run.py --output-dir`, a log outside `target/`. Keep the sample inputs in the test data folder: they are test data.
+- Keep the project's `target/` folder, unless the task or the team allows no build output in the delivered project. Then remove `target/` as the very last step, after the last check, because the checks write to it.
+- When you cannot remove a file, for example because the delete is refused, say which file and where it is.
+
+Report the script you changed, the sample inputs you ran with their outputs (or a short form of them), the result of the checks, and what the task asked for that you did not do.

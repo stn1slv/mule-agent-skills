@@ -1092,3 +1092,47 @@ def test_the_aws_provider_cannot_read_its_own_settings(tmp_path):
     role = 'roleARN="${aws-secrets::infra-role}"'
     result = project_check.check(asm_project(tmp_path, asm_config(role=role)))
     assert "asm-self-read" in asm_rules(result, "error")
+
+
+def team_file(root: Path, provider: str) -> Path:
+    (root / "mule-conventions.yaml").write_text(f"version: 1\nconfiguration:\n  secrets-provider: {provider}\n")
+    return root
+
+
+@pytest.mark.parametrize("provider", ["hashicorp-vault", "secure-configuration-properties"])
+def test_a_team_provider_that_the_project_does_not_configure_is_reported(tmp_path, provider):
+    result = project_check.check(team_file(akv_project(tmp_path, ONE), provider))
+    finding = next(f for f in result["findings"] if f["rule"] == "secrets-provider")
+    assert finding["severity"] == "warning"
+    assert f"names {provider}" in finding["message"]
+    assert "configures azure-key-vault and not" in finding["message"]
+    assert finding["file"] == "src/main/mule/global.xml"
+    assert result["status"] == "clean"
+
+
+def test_the_team_provider_next_to_another_source_is_not_reported(tmp_path):
+    root = team_file(akv_project(tmp_path, ONE + SECURE), "azure-key-vault")
+    assert "secrets-provider" not in rules(project_check.check(root))
+
+
+@pytest.mark.parametrize("team", ["", "other", "azure-key-vault"])
+def test_no_secrets_provider_finding_without_a_mismatch_set_by_the_team(tmp_path, team):
+    root = akv_project(tmp_path, ONE)
+    if team:
+        team_file(root, team)
+    assert "secrets-provider" not in rules(project_check.check(root))
+
+
+def test_a_project_without_any_secret_source_is_not_reported(tmp_path):
+    root = team_file(project(tmp_path, ENVS), "hashicorp-vault")
+    assert "secrets-provider" not in rules(project_check.check(root))
+
+
+def test_an_import_from_outside_the_project_hides_the_secrets_provider_finding(tmp_path):
+    root = team_file(akv_project(tmp_path, ONE, extra='<import file="library-config.xml"/>'), "hashicorp-vault")
+    assert "secrets-provider" not in rules(project_check.check(root))
+
+
+def test_an_invalid_team_file_does_not_stop_project_check(tmp_path):
+    root = team_file(akv_project(tmp_path, ONE), "azure-keyvault")
+    assert "secrets-provider" not in rules(project_check.check(root))

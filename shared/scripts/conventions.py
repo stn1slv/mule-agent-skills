@@ -84,7 +84,11 @@ SCHEMA: dict[str, dict[str, Converter]] = {
         "properties-file": _text,
         "global-config-file": _text,
     },
-    "configuration": {"secrets-provider": _text},
+    "configuration": {
+        "secrets-provider": _choice(
+            "secure-configuration-properties", "azure-key-vault", "hashicorp-vault", "aws-secrets-manager", "other"
+        )
+    },
     "api": {"router": _choice("apikit", "none")},
     "errors": {
         "global-handler-file": _text,
