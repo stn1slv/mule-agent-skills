@@ -40,8 +40,9 @@ structure:
 configuration:
   # Where secrets come from: secure-configuration-properties (encrypted property
   # files), azure-key-vault, hashicorp-vault or aws-secrets-manager (their
-  # properties providers). Other text is accepted, but the skills have guidance
-  # only for these four.
+  # properties providers), or other for any other source, such as secrets that
+  # the platform or the pipeline injects. The skills have guidance only for the
+  # four named sources.
   secrets-provider: secure-configuration-properties
   rules:
     - id: CFG-01

@@ -115,4 +115,11 @@ For a topic that this skill and its references do not cover, read the official M
 
 ## When you are done
 
-Say what you changed, which checks you ran and their final status, and anything you could not check.
+Before you hand over:
+
+- The last run of each check comes after your last change to the project's code, configuration or tests. If you made such a change after that run, run the checks again.
+- Remove what you made only to check your work, inside the project folder or outside it: a scratch script or file, a log outside `target/`. Keep the tests and the test data of the project.
+- Keep the project's `target/` folder, unless the task or the team allows no build output in the delivered project. Then remove `target/` as the very last step, after the last check, because the checks write to it.
+- When you cannot remove a file, for example because the delete is refused, say which file and where it is.
+
+Say what you changed, which checks you ran and their final status, anything you could not check, and what the task asked for that you did not do.

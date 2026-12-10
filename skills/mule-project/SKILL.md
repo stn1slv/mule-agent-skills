@@ -29,7 +29,7 @@ A task often spans more than one part of a Mule project. When the task reaches o
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The output holds the effective conventions: the defaults of this skill, changed by the project's `mule-conventions.yaml` if it has one. Two settings matter here: `configuration.secrets-provider` (where secrets come from: `secure-configuration-properties`, `azure-key-vault`, `hashicorp-vault` or `aws-secrets-manager`) and `testing.secrets` (with an external secret manager: whether tests use plain test values or reach the secret manager; encrypted property files keep their own test file). `team_keys` lists what the team file set: those choices win over the patterns of the project, and the patterns win over the defaults. Exit code 3 means the team file is invalid: report the error and stop.
+The output holds the effective conventions: the defaults of this skill, changed by the project's `mule-conventions.yaml` if it has one. Two settings matter here: `configuration.secrets-provider` (where secrets come from: `secure-configuration-properties`, `azure-key-vault`, `hashicorp-vault`, `aws-secrets-manager`, or `other` for a source this skill has no guidance for, such as values that the platform or the pipeline injects: then follow the project's existing pattern) and `testing.secrets` (with an external secret manager: whether tests use plain test values or reach the secret manager; encrypted property files keep their own test file). `team_keys` lists what the team file set: those choices win over the patterns of the project, and the patterns win over the defaults. Exit code 3 means the team file is invalid: report the error and stop.
 
 Then read:
 
@@ -68,7 +68,7 @@ python3 <skill-dir>/scripts/project_check.py --project .
 It finds every environment from the file names (`dev.yaml`, `prod.yaml`, `secure-prod.yaml`, ...) and the property that chooses them (`environment_property`: `mule.env`, or the one the project uses, such as `env`), and reports, with file and line:
 
 - errors: `yaml-type` (a value without quotes that stops the start), `yaml-tab`, `yaml-syntax`, `yaml-duplicate` (a key written twice under the same parent), `secure-prefix`, `secure-missing`, `secure-key` (the encryption key in the configuration), `akv-config-name`, `akv-legacy`, `akv-config-unknown`, `akv-credentials` (Azure Key Vault), `hcv-config-count`, `hcv-key`, `hcv-credentials`, `hcv-self-read` (HashiCorp Vault), `asm-config-count`, `asm-key`, `asm-credentials`, `asm-self-read` (AWS Secrets Manager), and `artifact` problems that stop the start;
-- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), `akv-config-missing`, `akv-attribute-property` (Azure Key Vault), `hcv-config-missing`, `hcv-attribute-property` (HashiCorp Vault), `asm-config-missing`, `asm-attribute-property`, `asm-key-extra` (AWS Secrets Manager), and an `artifact` warning for the Java version.
+- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), `akv-config-missing`, `akv-attribute-property` (Azure Key Vault), `hcv-config-missing`, `hcv-attribute-property` (HashiCorp Vault), `asm-config-missing`, `asm-attribute-property`, `asm-key-extra` (AWS Secrets Manager), `secrets-provider` (the team's `mule-conventions.yaml` names a source of secrets that the project does not configure, while it configures another one), and an `artifact` warning for the Java version.
 
 Fix every error. Treat each `env-parity` warning about a key you added or changed as an error. For other keys, the platform may set the value (for example as a Runtime Manager property); leave those as they are and mention them.
 
@@ -117,4 +117,11 @@ For a topic that this skill and its references do not cover, read the official M
 
 ## When you finish
 
-Report the files you changed per environment, the result of `project_check.py` (and of each `--start`), the environments you could not start and why, and the result of the checks.
+Before you hand over:
+
+- The last run of each check comes after your last change to the project's code, configuration or tests. If you made such a change after that run, run the checks again.
+- Remove what you made only to check your work, inside the project folder or outside it: a scratch script or file, a log outside `target/`. Keep the tests and the test data of the project.
+- Keep the project's `target/` folder, unless the task or the team allows no build output in the delivered project. Then remove `target/` as the very last step, after the last check, because the checks write to it.
+- When you cannot remove a file, for example because the delete is refused, say which file and where it is.
+
+Report the files you changed per environment, the result of `project_check.py` (and of each `--start`), the environments you could not start and why, the result of the checks, and what the task asked for that you did not do.

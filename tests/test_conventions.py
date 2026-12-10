@@ -24,6 +24,7 @@ def test_default_profile_is_valid_and_typed():
     assert default["testing"]["coverage-application"] == 80
     assert default["testing"]["coverage-fail-build"] is True
     assert default["testing"]["secrets"] == "test-properties"
+    assert default["configuration"]["secrets-provider"] == "secure-configuration-properties"
     assert default["messaging"]["vm-queues"] is False
     assert default["naming"]["layer-tokens"]["process"] == "prc"
 
@@ -102,6 +103,7 @@ def test_merge_does_not_change_the_default():
         ("version: 1\nmessaging:\n  vm-queues: yes\n", "true or false"),
         ("version: 1\nlogging:\n  correlation-id-outbound: sometimes\n", "expected one of"),
         ("version: 1\ntesting:\n  secrets: vault\n", "expected one of test-properties, provider"),
+        ("version: 1\nconfiguration:\n  secrets-provider: azure-keyvault\n", "one of secure-configuration-properties"),
         ("version: 1\nextends: base\n", "expected one of default, none"),
         ("version: 1\nerrors:\n  rules:\n    - id: bad\n      severity: must\n      text: x\n", "must look like"),
         ("version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: never\n      text: x\n", "expected one of"),
@@ -187,3 +189,11 @@ def test_default_rules_with_severity_off_are_disabled_without_a_team_file(tmp_pa
     result = conventions.effective(project, default_file=default_file)
     assert result["conventions"]["errors"]["rules"] == []
     assert result["disabled_rules"] == ["ERR-09"]
+
+
+@pytest.mark.parametrize("value", ["azure-key-vault", "hashicorp-vault", "aws-secrets-manager", "other"])
+def test_secrets_provider_accepts_the_named_sources_and_other(tmp_path, value):
+    write_team_file(tmp_path, f"version: 1\nconfiguration:\n  secrets-provider: {value}\n")
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["configuration"]["secrets-provider"] == value
+    assert "configuration.secrets-provider" in result["team_keys"]

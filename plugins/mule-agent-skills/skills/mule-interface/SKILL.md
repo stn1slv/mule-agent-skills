@@ -55,10 +55,18 @@ Run the checks of each skill you used, as that skill describes them, with `--pro
 
 ## Step 5: Report
 
+Before the report, in each application:
+
+- The last run of each check comes after your last change to the project's code, configuration or tests. If you made such a change after that run, run the checks again.
+- Remove what you made only to check your work, inside the project folder or outside it: a copy of a project, a scratch script or file, an output folder of `dw_run.py --output-dir`, a log outside `target/`. Keep the tests and the test data of the project.
+- Keep the project's `target/` folder, unless the task or the team allows no build output in the delivered project. Then remove `target/` as the very last step, after the last check, because the checks write to it.
+- When you cannot remove a file, for example because the delete is refused, say which file and where it is.
+
 End with:
 
 - what you built or changed in each application;
 - a table with one row per requirement: the requirement, the flow or element, and the test;
 - the final status of each check, per application;
+- what the specification asks for that you did not build, and why;
 - the assumptions you made and the questions that are still open;
 - the properties and secrets that each environment must supply.

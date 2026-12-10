@@ -85,6 +85,11 @@ keys for every environment and is never an environment itself. It reports:
 - asm-config-missing (warning): AWS Secrets Manager reads without a configuration.
 - asm-attribute-property (warning): a provider setting read from a property that
   only a property file defines (measured: the start fails).
+- secrets-provider (warning): the team's mule-conventions.yaml names a source
+  of secrets (configuration.secrets-provider) that the project does not
+  configure, while it configures another one. Not reported for the default
+  value, for "other", or when a configuration file is imported from outside
+  the project.
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
@@ -128,6 +133,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import conventions
 from mule_lint import _local_file, read_property_keys
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
@@ -151,6 +157,13 @@ ASM_ATTRIBUTES = {
     ASM + "role-connection": ("roleARN", "externalId", "stsEndpoint"),
 }
 ASM_SECRETS = ("accessKey", "secretKey")
+# The configuration element of each secret source that conventions.py names.
+SECRET_SOURCES = {
+    "secure-configuration-properties": SECURE + "config",
+    "azure-key-vault": AKV + "config",
+    "hashicorp-vault": HCV + "config",
+    "aws-secrets-manager": ASM + "config",
+}
 POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
@@ -1178,6 +1191,39 @@ def munit_runtime(project: Path) -> str | None:
     return value if _numbers(value) else None
 
 
+def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
+    """The source of secrets that the team file names, against the sources that the project configures."""
+    if not (project / conventions.TEAM_FILE).is_file():
+        return []
+    try:
+        result = conventions.effective(project)
+    except conventions.ConventionsError:
+        return []  # conventions.py reports an invalid team file
+    if "configuration.secrets-provider" not in result["team_keys"]:
+        return []  # the default gives way to the project's own pattern
+    chosen = result["conventions"].get("configuration", {}).get("secrets-provider")
+    if chosen not in SECRET_SOURCES or _external_imports(project, configs):
+        return []  # "other", or a library may configure the chosen source
+    used: dict[str, str] = {}
+    for path, root in configs:
+        for name, tag in SECRET_SOURCES.items():
+            if next(root.iter(tag), None) is not None:
+                used.setdefault(name, path.relative_to(project).as_posix())
+    if not used or chosen in used:
+        return []
+    others = sorted(used)
+    return [
+        Finding(
+            "warning",
+            "secrets-provider",
+            f"The team's {conventions.TEAM_FILE} names {chosen} as the source of secrets, but the project "
+            f"configures {', '.join(others)} and not {chosen}. Use {chosen} for new secrets, or ask whether "
+            "this project is an exception.",
+            used[others[0]],
+        )
+    ]
+
+
 def check_artifact(project: Path) -> list[Finding]:
     path = project / "mule-artifact.json"
     if not path.is_file():
@@ -1337,6 +1383,7 @@ def check(
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)
     findings += check_aws_secrets_manager(project, configs, refs, settings)
+    findings += check_secrets_provider(project, configs)
     findings += check_artifact(project)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]
