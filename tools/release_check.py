@@ -8,7 +8,6 @@ It changes nothing in the repository: the plugin is built into a temporary folde
 and compared with plugins/mule-agent-skills/. It checks:
 
 - the version in pyproject.toml, in uv.lock and in the plugin manifest;
-- the status line of README.md ("Version VERSION has ...");
 - the committed plugin copy against a fresh build;
 - that no local tag vVERSION exists (tags on GitHub are not checked: run git fetch --tags first);
 - that the working tree has no uncommitted changes.
@@ -32,7 +31,6 @@ import build
 
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 SKIPPED = {"__pycache__", ".DS_Store"}
-STATUS = re.compile(r"^> \*\*Status:\*\*.*?\bVersion (\S+) has", re.MULTILINE)
 
 
 def _files(root: Path) -> dict[str, bytes]:
@@ -75,9 +73,6 @@ def check(root: Path, version: str, built_plugin: Path) -> list[str]:
     shown = json.loads(manifest.read_text(encoding="utf-8")).get("version") if manifest.is_file() else None
     if shown != version:
         problems.append(f"The plugin manifest has version {shown}, not {version}: run make build.")
-    status = STATUS.search((root / "README.md").read_text(encoding="utf-8"))
-    if not status or status.group(1) != version:
-        problems.append(f'The README status line does not say "Version {version} has".')
     committed, fresh = _files(root / "plugins" / build.PLUGIN_NAME), _files(built_plugin)
     differ = sorted(name for name in committed.keys() | fresh.keys() if committed.get(name) != fresh.get(name))
     if differ:

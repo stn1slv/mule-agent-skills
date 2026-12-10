@@ -27,7 +27,6 @@ def repo(tmp_path: Path) -> Path:
     files = {
         "pyproject.toml": '[project]\nname = "mule-agent-skills"\nversion = "0.5.1"\n',
         "uv.lock": 'version = 1\n\n[[package]]\nname = "mule-agent-skills"\nversion = "0.5.1"\n',
-        "README.md": "> **Status:** early development. Version 0.5.1 has five skills.\n",
         f"{PLUGIN}/.claude-plugin/plugin.json": json.dumps({"name": "mule-agent-skills", "version": "0.5.1"}),
         f"{PLUGIN}/skills/mule-flows/SKILL.md": "---\nname: mule-flows\n---\n",
     }
@@ -54,9 +53,8 @@ def test_a_ready_repository_has_no_problem(repo, built):
 
 def test_the_versions_that_were_not_raised_are_named(repo, built):
     problems = release_check.check(repo, "0.5.2", built)
-    assert [p.split(" ")[0] for p in problems] == ["pyproject.toml", "uv.lock", "The", "The"]
+    assert [p.split(" ")[0] for p in problems] == ["pyproject.toml", "uv.lock", "The"]
     assert "plugin manifest" in problems[2]
-    assert "README" in problems[3]
 
 
 def test_a_plugin_copy_older_than_the_build_is_a_problem(repo, built):
@@ -92,15 +90,6 @@ def test_a_folder_that_git_cannot_read_is_not_ready(repo, built, monkeypatch):
         "Git could not list the tags, so an existing tag cannot be ruled out.",
         "Git could not read the working tree, so uncommitted changes cannot be ruled out.",
     ]
-
-
-def test_only_the_status_line_of_the_readme_counts(repo, built):
-    text = (
-        "> **Status:** early development. Version 0.5.0 has five skills.\n\nOld note: Version 0.5.1 has five skills.\n"
-    )
-    (repo / "README.md").write_text(text, encoding="utf-8")
-    git(repo, "commit", "-q", "-am", "readme")
-    assert release_check.check(repo, "0.5.1", built) == ['The README status line does not say "Version 0.5.1 has".']
 
 
 def test_the_make_target_never_updates_the_lockfile():
