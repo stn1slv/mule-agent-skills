@@ -41,6 +41,26 @@ keys for every environment and is never an environment itself. It reports:
 - secure-key (error): the encryption key written in the configuration instead
   of read from a property such as ${mule.key}, or that property set by a
   global-property or a plain property file of the project.
+- akv-config-name (error): an Azure Key Vault properties provider configuration
+  named "secret" or "certificate", or with "::" in its name. The provider
+  stops the start (measured with provider 2.2.4 for "secret" and "::"; its code
+  rejects "certificate" too).
+- akv-legacy (error): a read in the legacy form
+  ${azure-key-vault-properties-provider::secret::name} while the application
+  has more than one provider configuration. The provider rejects it; write
+  azure-key-vault-properties-provider::<config-name>::secret::name.
+- akv-config-unknown (error): a read that names a provider configuration that
+  the application does not define. Not reported when a configuration file is
+  imported from outside the project (a library), which may define it.
+- akv-config-missing (warning): a provider read without any provider
+  configuration in the project's files.
+- akv-credentials (error): clientSecret written in the configuration, or read
+  from a property that a global-property or a plain property file of the project
+  sets. Empty values and ${...} values in those files are not reported.
+- akv-attribute-property (warning): a provider attribute such as keyVaultName
+  read from a property that only a property file defines. The provider cannot
+  read property files (measured: "Couldn't find configuration property value");
+  a system property or a global-property works.
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
@@ -89,6 +109,9 @@ from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
 CHECK = "project-check"
 CORE = "{http://www.mulesoft.org/schema/mule/core}"
 SECURE = "{http://www.mulesoft.org/schema/mule/secure-properties}"
+AKV = "{http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider}"
+AKV_PREFIX = "azure-key-vault-properties-provider"
+AKV_ASSETS = ("secret", "certificate")  # the asset types of provider 2.2.4
 POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
@@ -713,6 +736,158 @@ def check_sources(
     return findings
 
 
+def _external_imports(project: Path, configs: list[tuple[Path, ET.Element]]) -> bool:
+    """True when a configuration file imports a file that is not in the project, such as one from a library."""
+    folders = (project / "src" / "main" / "resources", project / "src" / "main" / "mule")
+    return any(
+        not name or "${" in name or _local_file(project, folders, name) is None
+        for _, root in configs
+        for name in (e.get("file", "") for e in root.iter(CORE + "import"))
+    )
+
+
+def check_key_vault(
+    project: Path,
+    configs: list[tuple[Path, ET.Element]],
+    sources: list[Source],
+    refs: list[tuple[str, str, int]],
+) -> list[Finding]:
+    """Azure Key Vault properties provider: configuration names, the read forms, and secrets kept in the project."""
+    # Every place of the project that sets a property: (name, value, file). A name can be set in several places.
+    settings = [
+        (e.get("name", ""), e.get("value", ""), path.relative_to(project).as_posix())
+        for path, root in configs
+        for e in root.iter(CORE + "global-property")
+    ]
+    global_names = {name for name, _, _ in settings}
+    providers = [(path.relative_to(project).as_posix(), e) for path, root in configs for e in root.iter(AKV + "config")]
+    reads = [(key, file, line) for key, file, line in refs if key.startswith(AKV_PREFIX + "::")]
+    plain_files = [(s, f) for s in sources if not s.secure for f in s.files.values()]
+    settings += [
+        (name, value, f.path.relative_to(project).as_posix())
+        for _, f in plain_files
+        for name, value in f.values.items()
+    ]
+    for _, prop in plain_files:
+        relative = prop.path.relative_to(project).as_posix()
+        for name, value in prop.values.items():
+            reads.extend(
+                (m.group(1).strip(), relative, prop.keys.get(name, 1))
+                for m in PLACEHOLDER.finditer(value)
+                if m.group(1).strip().startswith(AKV_PREFIX + "::")
+            )
+    if not providers and not reads:
+        return []
+    findings: list[Finding] = []
+    names = {e.get("name", "") for _, e in providers}
+    for file, element in providers:
+        name = element.get("name", "")
+        if name.lower() in AKV_ASSETS or "::" in name:
+            findings.append(
+                Finding(
+                    "error",
+                    "akv-config-name",
+                    f"The provider configuration name '{name}' is reserved or contains '::'; the application does "
+                    "not start. Choose another name.",
+                    file,
+                )
+            )
+    external = _external_imports(project, configs)
+    if reads and not providers:
+        file, line = reads[0][1], reads[0][2]
+        findings.append(
+            Finding(
+                "warning",
+                "akv-config-missing",
+                "Azure Key Vault values are read, but no azure-key-vault-properties-provider:config is in the "
+                "project's files. Unless a library or domain defines it, the application does not start.",
+                file,
+                line,
+            )
+        )
+    reported: set[str] = set()
+    for key, file, line in reads:
+        parts = key.split("::")
+        if len(parts) >= 3 and parts[1].lower() in AKV_ASSETS:
+            if len(names) > 1 and key not in reported:
+                reported.add(key)
+                findings.append(
+                    Finding(
+                        "error",
+                        "akv-legacy",
+                        f"'{key}' does not name a configuration, but the application has {len(names)} provider "
+                        "configurations; the provider rejects the read. Write "
+                        f"'{AKV_PREFIX}::<config-name>::{'::'.join(parts[1:])}'.",
+                        file,
+                        line,
+                    )
+                )
+        elif (
+            len(parts) >= 4
+            and parts[2].lower() in AKV_ASSETS
+            and parts[1] not in names
+            and not external
+            and providers
+            and key not in reported
+        ):
+            reported.add(key)
+            findings.append(
+                Finding(
+                    "error",
+                    "akv-config-unknown",
+                    f"'{key}' names the provider configuration '{parts[1]}', which the application does not "
+                    f"define (defined: {', '.join(sorted(names))}).",
+                    file,
+                    line,
+                )
+            )
+    plain_keys = {k for _, f in plain_files for k in f.keys}
+    for file, element in providers:
+        for attribute in ("keyVaultName", "tenantId", "clientId", "clientSecret", "uriOverride"):
+            value = (element.get(attribute) or "").strip()
+            if not value:
+                continue  # empty means "not set": the provider uses the environment
+            placeholder = PLACEHOLDER.fullmatch(value)
+            if attribute == "clientSecret" and not PLACEHOLDER.search(value):
+                findings.append(
+                    Finding(
+                        "error",
+                        "akv-credentials",
+                        "clientSecret is written in the configuration. Leave it out and let the platform pass "
+                        "AZURE_CLIENT_SECRET, or read it from a property that the platform sets.",
+                        file,
+                    )
+                )
+                continue
+            if not placeholder:
+                continue
+            name = placeholder.group(1).strip()
+            stored = [where for key, text, where in settings if key == name and text.strip() and "${" not in text]
+            if attribute == "clientSecret" and stored:
+                findings.append(
+                    Finding(
+                        "error",
+                        "akv-credentials",
+                        f"clientSecret reads '{name}', which {', '.join(sorted(set(stored)))} of the project sets, "
+                        "so the secret is stored in the application. Remove it: the platform passes the value.",
+                        file,
+                    )
+                )
+            elif name in plain_keys and name not in global_names:
+                findings.append(
+                    Finding(
+                        "warning",
+                        "akv-attribute-property",
+                        f"{attribute} reads '{name}', which only a property file defines. The provider cannot read "
+                        "property files: unless the platform sets it as a system property, the application does not "
+                        'start ("Couldn\'t find configuration property value"). Use a system property or a '
+                        "global-property.",
+                        file,
+                    )
+                )
+    return findings
+
+
 def _line(project: Path, file: str, line: int) -> str:
     try:
         return (project / file).read_text(encoding="utf-8").splitlines()[line - 1]
@@ -892,7 +1067,9 @@ def check(
     if starts and env_property in (properties or {}):
         raise UsageError(f"--property cannot set {env_property} (use --start)")
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
-    findings += check_sources(project, sources, _references(project, configs), keys, global_properties(configs))
+    refs = _references(project, configs)
+    findings += check_sources(project, sources, refs, keys, global_properties(configs))
+    findings += check_key_vault(project, configs, sources, refs)  # after check_sources has read the files
     findings += check_artifact(project)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]

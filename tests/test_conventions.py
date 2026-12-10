@@ -23,6 +23,7 @@ def test_default_profile_is_valid_and_typed():
     assert default["runtime"] == {"mule": "4.9", "java": 17}
     assert default["testing"]["coverage-application"] == 80
     assert default["testing"]["coverage-fail-build"] is True
+    assert default["testing"]["secrets"] == "test-properties"
     assert default["messaging"]["vm-queues"] is False
     assert default["naming"]["layer-tokens"]["process"] == "prc"
 
@@ -100,6 +101,7 @@ def test_merge_does_not_change_the_default():
         ("version: 1\nruntime:\n  java: " + "9" * 5000 + "\n", "at most 9 digits"),
         ("version: 1\nmessaging:\n  vm-queues: yes\n", "true or false"),
         ("version: 1\nlogging:\n  correlation-id-outbound: sometimes\n", "expected one of"),
+        ("version: 1\ntesting:\n  secrets: vault\n", "expected one of test-properties, provider"),
         ("version: 1\nextends: base\n", "expected one of default, none"),
         ("version: 1\nerrors:\n  rules:\n    - id: bad\n      severity: must\n      text: x\n", "must look like"),
         ("version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: never\n      text: x\n", "expected one of"),

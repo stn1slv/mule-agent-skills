@@ -102,6 +102,7 @@ SCHEMA: dict[str, dict[str, Converter]] = {
         "coverage-application": _integer,
         "coverage-fail-build": _boolean,
         "tags": _text_map,
+        "secrets": _choice("test-properties", "provider"),
     },
 }
 
