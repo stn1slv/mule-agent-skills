@@ -54,8 +54,8 @@ The rules that break most often:
 - When you add or rename a key, do it in every environment's file. Keep one block per top-level key: a second `carrier:` block replaces the first one.
 - When a common file and an environment file define the same key, the file declared first wins: declare `${mule.env}.yaml` before the common file.
 - With Secure Configuration Properties, read a secure value as `${secure::key}` or `p('secure::key')`. Without the prefix, `${key}` stops the start and `p('key')` returns `null` without an error.
-- With Azure Key Vault, read secrets in the environment files (`key: "${azure-key-vault-properties-provider::secret::name}"`) and let the flows read `${key}`. Keep the credentials out of the project.
 - Never write the encryption key in the project. The configuration reads it from a property, such as `key="${mule.key}"`, that the platform sets.
+- With Azure Key Vault, read secrets in the environment files (`key: "${azure-key-vault-properties-provider::secret::name}"`) and let the flows read `${key}`. Keep the credentials out of the project.
 
 ## Step 3: Check every environment
 

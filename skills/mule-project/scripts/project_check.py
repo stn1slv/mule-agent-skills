@@ -43,7 +43,8 @@ keys for every environment and is never an environment itself. It reports:
   global-property or a plain property file of the project.
 - akv-config-name (error): an Azure Key Vault properties provider configuration
   named "secret" or "certificate", or with "::" in its name. The provider
-  stops the start (measured with provider 2.2.4).
+  stops the start (measured with provider 2.2.4 for "secret" and "::"; its code
+  rejects "certificate" too).
 - akv-legacy (error): a read in the legacy form
   ${azure-key-vault-properties-provider::secret::name} while the application
   has more than one provider configuration. The provider rejects it; write
