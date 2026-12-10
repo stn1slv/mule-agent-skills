@@ -969,3 +969,126 @@ def test_tls_settings_are_not_checked(tmp_path):
         hcv_project(tmp_path, providers + '<configuration-properties file="common.yaml"/>', files=files)
     )
     assert hcv_rules(result) == []
+
+
+# ---------------------------------------------------------------- AWS Secrets Manager properties provider
+
+ASM_NS = 'xmlns:aws-sm="http://www.mulesoft.org/schema/mule/aws-secrets-manager-properties-override"'
+ASM_READ = "${aws-secrets::orders-api-key}"
+
+
+def asm_config(name: str = "Orders_Secrets", basic: str = 'region="${aws.region}"', role: str = "") -> str:
+    role_xml = f"<aws-sm:role-connection {role}/>" if role else ""
+    return f'<aws-sm:config name="{name}"><aws-sm:basic-connection {basic}/>{role_xml}</aws-sm:config>'
+
+
+def asm_project(tmp_path: Path, providers: str, *, files: dict[str, str] | None = None, extra: str = "") -> Path:
+    envs = {
+        "src/main/resources/dev.yaml": f'carrier:\n  host: "dev.example.com"\n  apiKey: "{ASM_READ}"\n',
+        "src/main/resources/prod.yaml": f'carrier:\n  host: "example.com"\n  apiKey: "{ASM_READ}"\n',
+        "src/main/resources/test.yaml": 'carrier:\n  host: "localhost"\n  apiKey: "test-only-value"\n',
+    }
+    root = project(tmp_path, {**envs, **(files or {})}, secure=providers, extra=extra)
+    path = root / "src/main/mule/global.xml"
+    path.write_text(path.read_text(encoding="utf-8").replace("<mule ", f"<mule {ASM_NS} ", 1), encoding="utf-8")
+    return root
+
+
+def asm_rules(result: dict[str, Any], severity: str | None = None) -> list[str]:
+    return [r for r in rules(result, severity) if r.startswith("asm")]
+
+
+def test_the_recommended_aws_layout_is_clean(tmp_path):
+    json_read = "<set-payload value=\"#[${aws-secrets::orders-json}.'myProject.demo.user']\"/>"
+    result = project_check.check(asm_project(tmp_path, asm_config(), extra=json_read))
+    assert result["status"] == "clean"
+    assert result["findings"] == []
+
+
+def test_two_aws_configurations_are_an_error(tmp_path):
+    result = project_check.check(asm_project(tmp_path, asm_config() + asm_config("Billing_Secrets")))
+    assert asm_rules(result, "error") == ["asm-config-count"]
+
+
+@pytest.mark.parametrize(
+    ("read", "expected"),
+    [
+        ("orders-api-key", []),
+        ("prod/orders/api-key", []),
+        ("arn:aws:secretsmanager:us-east-1:123456789012:secret:orders-AbCdEf", []),
+        ("", ["asm-key"]),
+        ("::orders-api-key", ["asm-key"]),
+        ("secret::orders-api-key", ["asm-key-extra"]),
+        ("orders-api-key::extra", ["asm-key-extra"]),
+    ],
+)
+def test_the_aws_read_form(tmp_path, read, expected):
+    files = {
+        f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "${{aws-secrets::{read}}}"\n'
+        for env in ("dev", "prod")
+    }
+    result = project_check.check(asm_project(tmp_path, asm_config(), files=files))
+    assert asm_rules(result) == expected
+
+
+def test_aws_reads_without_a_configuration_warn(tmp_path):
+    result = project_check.check(
+        asm_project(tmp_path, "", extra=f'<set-variable variableName="k" value="{ASM_READ}"/>')
+    )
+    assert asm_rules(result, "warning") == ["asm-config-missing"]
+
+
+@pytest.mark.parametrize(
+    ("basic", "extra_xml", "files", "expected"),
+    [
+        (
+            'region="us-east-1" accessKey="AKIANOTAREALKEY" secretKey="not-a-real-secret"',
+            "",
+            {},
+            ["asm-credentials"] * 2,
+        ),
+        (
+            'region="us-east-1" secretKey="${aws.secret}"',
+            '<global-property name="aws.secret" value="not-a-real-secret"/>',
+            {},
+            ["asm-credentials"],
+        ),
+        (
+            'region="us-east-1" secretKey="${aws.secret}"',
+            "",
+            {"src/main/resources/common.yaml": 'aws:\n  secret: "not-a-real-secret"\n'},
+            ["asm-credentials"],
+        ),
+        ('region="us-east-1" accessKey="" secretKey=""', "", {}, []),
+        ('region="us-east-1" accessKey="${aws.key}" secretKey="${aws.secret}"', "", {}, []),
+    ],
+)
+def test_aws_access_keys_stored_in_the_project_are_an_error(tmp_path, basic, extra_xml, files, expected):
+    providers = asm_config(basic=basic) + extra_xml
+    if files:
+        providers += '<configuration-properties file="common.yaml"/>'
+    result = project_check.check(asm_project(tmp_path, providers, files=files))
+    assert asm_rules(result, "error") == expected
+    assert all("not-a-real" not in f["message"] and "AKIANOTAREALKEY" not in f["message"] for f in result["findings"])
+
+
+def test_an_external_id_written_in_the_configuration_is_not_a_secret(tmp_path):
+    role = 'roleARN="arn:aws:iam::123456789012:role/orders-reader" externalId="orders-external-id"'
+    result = project_check.check(asm_project(tmp_path, asm_config(role=role)))
+    assert asm_rules(result) == []
+
+
+def test_aws_settings_from_a_property_file_warn(tmp_path):
+    files = {
+        f"src/main/resources/{env}.yaml": f'carrier:\n  host: "h"\n  apiKey: "{ASM_READ}"\naws:\n  endpoint: "https://vpce.example.com"\n'
+        for env in ("dev", "prod")
+    }
+    basic = 'region="us-east-1" endpoint="${aws.endpoint}"'
+    result = project_check.check(asm_project(tmp_path, asm_config(basic=basic), files=files))
+    assert asm_rules(result, "warning") == ["asm-attribute-property"]
+
+
+def test_the_aws_provider_cannot_read_its_own_settings(tmp_path):
+    role = 'roleARN="${aws-secrets::infra-role}"'
+    result = project_check.check(asm_project(tmp_path, asm_config(role=role)))
+    assert "asm-self-read" in asm_rules(result, "error")

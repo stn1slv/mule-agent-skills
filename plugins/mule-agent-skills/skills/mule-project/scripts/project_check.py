@@ -73,6 +73,18 @@ keys for every environment and is never an environment itself. It reports:
 - hcv-config-missing (warning): HashiCorp Vault reads without a configuration.
 - hcv-attribute-property (warning): a provider setting read from a property that
   only a property file defines (measured: the start fails).
+- asm-config-count (error): more than one AWS Secrets Manager properties
+  provider configuration. Every ${aws-secrets::...} read goes to the first one
+  that Mule loads (measured with provider 1.2.2).
+- asm-key (error): an ${aws-secrets::...} read without a secret name.
+- asm-key-extra (warning): '::' after the secret name, which the provider
+  ignores (measured), such as aws-secrets::secret::name.
+- asm-credentials (error): accessKey or secretKey written in the configuration,
+  or set by a global-property or a plain property file.
+- asm-self-read (error): a provider setting that reads ${aws-secrets::...}.
+- asm-config-missing (warning): AWS Secrets Manager reads without a configuration.
+- asm-attribute-property (warning): a provider setting read from a property that
+  only a property file defines (measured: the start fails).
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
@@ -129,6 +141,14 @@ HCV_PREFIX = "hashicorp"
 HCV_AUTHENTICATION = {HCV + name for name in ("token-authentication", "approle-authentication", "ldap-authentication")}
 HCV_CONFIG_ATTRIBUTES = ("address", "mount", "namespace")
 HCV_SECRETS = ("token", "secretId", "ldapPassword")
+ASM = "{http://www.mulesoft.org/schema/mule/aws-secrets-manager-properties-override}"
+ASM_PREFIX = "aws-secrets"
+# The settings of each connection element; only the access keys are secrets (an external ID is not, AWS says).
+ASM_ATTRIBUTES = {
+    ASM + "basic-connection": ("region", "accessKey", "secretKey", "endpoint"),
+    ASM + "role-connection": ("roleARN", "externalId", "stsEndpoint"),
+}
+ASM_SECRETS = ("accessKey", "secretKey")
 POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
@@ -1034,6 +1054,102 @@ def check_hashicorp_vault(
     return findings
 
 
+def check_aws_secrets_manager(
+    project: Path,
+    configs: list[tuple[Path, ET.Element]],
+    refs: list[tuple[str, str, int]],
+    settings: ProjectSettings,
+) -> list[Finding]:
+    """AWS Secrets Manager properties provider: one configuration, the read form, and keys kept in the project."""
+    providers = [(path.relative_to(project).as_posix(), e) for path, root in configs for e in root.iter(ASM + "config")]
+    reads = _provider_reads(ASM_PREFIX, project, refs, settings.plain_files)
+    if not providers and not reads:
+        return []
+    findings: list[Finding] = []
+    if len(providers) > 1:
+        findings.append(
+            Finding(
+                "error",
+                "asm-config-count",
+                f"The application has {len(providers)} AWS Secrets Manager provider configurations. Every "
+                "${aws-secrets::...} read goes to the first one that Mule loads, and the others are never used. Keep "
+                "one.",
+                providers[1][0],
+            )
+        )
+    if reads and not providers:
+        findings.append(
+            Finding(
+                "warning",
+                "asm-config-missing",
+                "AWS Secrets Manager values are read, but no aws-secrets-manager-properties-override:config is in "
+                "the project's files. Unless a library or domain defines it, the application does not start.",
+                reads[0][1],
+                reads[0][2],
+            )
+        )
+    reported: set[str] = set()
+    for key, file, line in reads:
+        name, separator, rest = key[len(ASM_PREFIX) + 2 :].partition("::")
+        if key in reported or (name and not separator):
+            continue
+        reported.add(key)
+        if not name:
+            findings.append(
+                Finding(
+                    "error",
+                    "asm-key",
+                    f"'{key}' has no secret name. Write aws-secrets::<secret-name>.",
+                    file,
+                    line,
+                )
+            )
+        else:
+            findings.append(
+                Finding(
+                    "warning",
+                    "asm-key-extra",
+                    f"'{key}' reads the secret '{name}': the provider ignores '::{rest}'. AWS secret names never "
+                    "contain '::'. Write aws-secrets::<secret-name>, and read a JSON field with #[${...}.field].",
+                    file,
+                    line,
+                )
+            )
+    hint = (
+        "Leave the access keys out and let the AWS default credential chain find them (for example the "
+        "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY that the platform sets), or read them from properties that the "
+        "platform sets."
+    )
+    for file, config in providers:
+        for element in config.iter():
+            for attribute, value in element.attrib.items():
+                if "${" + ASM_PREFIX + "::" in value:
+                    findings.append(
+                        Finding(
+                            "error",
+                            "asm-self-read",
+                            f"{attribute} of the provider configuration reads AWS Secrets Manager itself. The "
+                            "provider's own settings must come from system properties or the deployment.",
+                            file,
+                        )
+                    )
+                    continue
+                if attribute not in ASM_ATTRIBUTES.get(element.tag, ()):
+                    continue
+                finding = _check_provider_attribute(
+                    "asm",
+                    attribute,
+                    value,
+                    file,
+                    secret=attribute in ASM_SECRETS,
+                    hint=hint,
+                    project=settings,
+                )
+                if finding:
+                    findings.append(finding)
+    return findings
+
+
 def _line(project: Path, file: str, line: int) -> str:
     try:
         return (project / file).read_text(encoding="utf-8").splitlines()[line - 1]
@@ -1218,6 +1334,7 @@ def check(
     settings = _project_settings(project, configs, sources)  # after check_sources has read the files
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)
+    findings += check_aws_secrets_manager(project, configs, refs, settings)
     findings += check_artifact(project)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]

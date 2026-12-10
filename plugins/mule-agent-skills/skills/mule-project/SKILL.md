@@ -1,6 +1,6 @@
 ---
 name: mule-project
-description: Set up and change the project configuration of a Mule 4 application - property files per environment (${mule.env}.yaml), secrets (Secure Configuration Properties, or the Azure Key Vault or HashiCorp Vault properties provider), pom.xml (Mule Maven plugin, MUnit plugin, connector dependencies) and mule-artifact.json - then check every environment with project_check.py, not only the one the tests use. Use when you add or change a property, an environment, a secret or a dependency, or when the application does not start or behaves differently in one environment. Targets Mule 4.9.
+description: Set up and change the project configuration of a Mule 4 application - property files per environment (${mule.env}.yaml), secrets (Secure Configuration Properties, or the Azure Key Vault, HashiCorp Vault or AWS Secrets Manager properties provider), pom.xml (Mule Maven plugin, MUnit plugin, connector dependencies) and mule-artifact.json - then check every environment with project_check.py, not only the one the tests use. Use when you add or change a property, an environment, a secret or a dependency, or when the application does not start or behaves differently in one environment. Targets Mule 4.9.
 license: Apache-2.0
 compatibility: Python 3.9 or later (standard library only), JDK 17, Maven 3.9.x
 ---
@@ -29,11 +29,11 @@ A task often spans more than one part of a Mule project. When the task reaches o
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The output holds the effective conventions: the defaults of this skill, changed by the project's `mule-conventions.yaml` if it has one. Two settings matter here: `configuration.secrets-provider` (where secrets come from: `secure-configuration-properties`, `azure-key-vault` or `hashicorp-vault`) and `testing.secrets` (with an external secret manager such as `azure-key-vault` or `hashicorp-vault`: whether tests use plain test values or reach the secret manager; encrypted property files keep their own test file). `team_keys` lists what the team file set: those choices win over the patterns of the project, and the patterns win over the defaults. Exit code 3 means the team file is invalid: report the error and stop.
+The output holds the effective conventions: the defaults of this skill, changed by the project's `mule-conventions.yaml` if it has one. Two settings matter here: `configuration.secrets-provider` (where secrets come from: `secure-configuration-properties`, `azure-key-vault`, `hashicorp-vault` or `aws-secrets-manager`) and `testing.secrets` (with an external secret manager: whether tests use plain test values or reach the secret manager; encrypted property files keep their own test file). `team_keys` lists what the team file set: those choices win over the patterns of the project, and the patterns win over the defaults. Exit code 3 means the team file is invalid: report the error and stop.
 
 Then read:
 
-- The `<configuration-properties>`, `<secure-properties:config>`, `<azure-key-vault-properties-provider:config>` and `<hashicorp-vault-properties:config>` elements (often in `src/main/mule/global-config.xml`): which files they load, and the default `mule.env` in a `<global-property>`.
+- The `<configuration-properties>`, `<secure-properties:config>`, `<azure-key-vault-properties-provider:config>`, `<hashicorp-vault-properties:config>` and `<aws-secrets-manager-properties-override:config>` elements (often in `src/main/mule/global-config.xml`): which files they load, and the default `mule.env` in a `<global-property>`.
 - Every environment's files in `src/main/resources`, not only the one you are told about: their keys, their nesting and their quoting.
 - In `pom.xml`, the MUnit plugin's `systemPropertyVariables` (which environment the tests use) and `dynamicPorts`.
 
@@ -47,6 +47,7 @@ Load only the reference you need:
 | Secrets with Secure Configuration Properties, encrypted values, the encryption key | [secure-properties.md](references/secure-properties.md) |
 | Secrets from Azure Key Vault, the provider configuration, its credentials, tests without a vault | [azure-key-vault.md](references/azure-key-vault.md) |
 | Secrets from HashiCorp Vault, the provider configuration, token, AppRole or LDAP login, tests without Vault | [hashicorp-vault.md](references/hashicorp-vault.md) |
+| Secrets from AWS Secrets Manager, the provider configuration, credentials and region, JSON secrets, tests without AWS | [aws-secrets-manager.md](references/aws-secrets-manager.md) |
 | `pom.xml`, dependencies, `mule-artifact.json`, build errors with misleading messages | [pom-and-artifact.md](references/pom-and-artifact.md) |
 
 The rules that break most often:
@@ -56,7 +57,7 @@ The rules that break most often:
 - When a common file and an environment file define the same key, the file declared first wins: declare `${mule.env}.yaml` before the common file.
 - With Secure Configuration Properties, read a secure value as `${secure::key}` or `p('secure::key')`. Without the prefix, `${key}` stops the start and `p('key')` returns `null` without an error.
 - Never write the encryption key in the project. The configuration reads it from a property, such as `key="${mule.key}"`, that the platform sets.
-- With Azure Key Vault or HashiCorp Vault, read secrets in the environment files (`key: "${azure-key-vault-properties-provider::secret::name}"` or `key: "${hashicorp::path#field}"`) and let the flows read `${key}`. Keep the credentials out of the project. A HashiCorp Vault application has one provider configuration.
+- With Azure Key Vault, HashiCorp Vault or AWS Secrets Manager, read secrets in the environment files (`key: "${azure-key-vault-properties-provider::secret::name}"`, `key: "${hashicorp::path#field}"` or `key: "${aws-secrets::name}"`) and let the flows read `${key}`. Keep the credentials out of the project. A HashiCorp Vault or AWS Secrets Manager application has one provider configuration.
 
 ## Step 3: Check every environment
 
@@ -66,8 +67,8 @@ python3 <skill-dir>/scripts/project_check.py --project .
 
 It finds every environment from the file names (`dev.yaml`, `prod.yaml`, `secure-prod.yaml`, ...) and the property that chooses them (`environment_property`: `mule.env`, or the one the project uses, such as `env`), and reports, with file and line:
 
-- errors: `yaml-type` (a value without quotes that stops the start), `yaml-tab`, `yaml-syntax`, `yaml-duplicate` (a key written twice under the same parent), `secure-prefix`, `secure-missing`, `secure-key` (the encryption key in the configuration), `akv-config-name`, `akv-legacy`, `akv-config-unknown`, `akv-credentials` (Azure Key Vault), `hcv-config-count`, `hcv-key`, `hcv-credentials`, `hcv-self-read` (HashiCorp Vault), and `artifact` problems that stop the start;
-- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), `akv-config-missing`, `akv-attribute-property` (Azure Key Vault), `hcv-config-missing`, `hcv-attribute-property` (HashiCorp Vault), and an `artifact` warning for the Java version.
+- errors: `yaml-type` (a value without quotes that stops the start), `yaml-tab`, `yaml-syntax`, `yaml-duplicate` (a key written twice under the same parent), `secure-prefix`, `secure-missing`, `secure-key` (the encryption key in the configuration), `akv-config-name`, `akv-legacy`, `akv-config-unknown`, `akv-credentials` (Azure Key Vault), `hcv-config-count`, `hcv-key`, `hcv-credentials`, `hcv-self-read` (HashiCorp Vault), `asm-config-count`, `asm-key`, `asm-credentials`, `asm-self-read` (AWS Secrets Manager), and `artifact` problems that stop the start;
+- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), `akv-config-missing`, `akv-attribute-property` (Azure Key Vault), `hcv-config-missing`, `hcv-attribute-property` (HashiCorp Vault), `asm-config-missing`, `asm-attribute-property`, `asm-key-extra` (AWS Secrets Manager), and an `artifact` warning for the Java version.
 
 Fix every error. Treat each `env-parity` warning about a key you added or changed as an error. For other keys, the platform may set the value (for example as a Runtime Manager property); leave those as they are and mention them.
 
@@ -79,7 +80,7 @@ Then start the application in each environment whose settings you may use from t
 python3 <skill-dir>/scripts/project_check.py --project . --start dev --start prod
 ```
 
-The start runs in a throwaway copy under `target/` with an empty test, so the project's own tests do not run. Every flow is created, but listeners and schedulers do not start. Global configurations are created too, and some connectors may open connections to the environment's systems at that moment (database pools, brokers, token providers). For an environment with secure properties, pass its key with `--property mule.key=<key>`, but only a key you were given for local work or tests; an environment whose key you do not have cannot start here, so rely on the static check for it. The same holds for an environment that reads Azure Key Vault or HashiCorp Vault: start it only from a machine that may reach that vault. The start gets the system properties of the MUnit plugin, such as a test vault name; pass another with `--property`. `starts[].status` is `started`, `failed` (with the error that stopped the start) or `environment` (Maven or the machine).
+The start runs in a throwaway copy under `target/` with an empty test, so the project's own tests do not run. Every flow is created, but listeners and schedulers do not start. Global configurations are created too, and some connectors may open connections to the environment's systems at that moment (database pools, brokers, token providers). For an environment with secure properties, pass its key with `--property mule.key=<key>`, but only a key you were given for local work or tests; an environment whose key you do not have cannot start here, so rely on the static check for it. The same holds for an environment that reads Azure Key Vault, HashiCorp Vault or AWS Secrets Manager: start it only from a machine that may reach that secret manager. The start gets the system properties of the MUnit plugin, such as a test vault name; pass another with `--property`. `starts[].status` is `started`, `failed` (with the error that stopped the start) or `environment` (Maven or the machine).
 
 A start proves that the configuration loads, not that a value is right. It resolves the `${...}` placeholders, but a value read with `p()` in an expression is read only when that expression runs: a `p('secure::...')` that cannot be decrypted with the given key still starts. So: never change a value only to make a start or a test pass, unless the task gives you that value.
 
