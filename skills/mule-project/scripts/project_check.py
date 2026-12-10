@@ -61,6 +61,18 @@ keys for every environment and is never an environment itself. It reports:
   read from a property that only a property file defines. The provider cannot
   read property files (measured: "Couldn't find configuration property value");
   a system property or a global-property works.
+- hcv-config-count (error): more than one HashiCorp Vault properties provider
+  configuration. Every ${hashicorp::...} read goes to the first one that Mule
+  loads (measured with provider 1.0.0); the documentation allows one.
+- hcv-key (error): a ${hashicorp::...} read that is not path#field as the
+  provider parses it (one '#', a path without leading, trailing or empty
+  segments, '.' or '..'; '~0' or '~1' in a JSON Pointer field).
+- hcv-credentials (error): the token, AppRole secretId or LDAP password written
+  in the configuration, or set by a global-property or a plain property file.
+- hcv-self-read (error): a provider setting that reads ${hashicorp::...}.
+- hcv-config-missing (warning): HashiCorp Vault reads without a configuration.
+- hcv-attribute-property (warning): a provider setting read from a property that
+  only a property file defines (measured: the start fails).
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
@@ -112,6 +124,11 @@ SECURE = "{http://www.mulesoft.org/schema/mule/secure-properties}"
 AKV = "{http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider}"
 AKV_PREFIX = "azure-key-vault-properties-provider"
 AKV_ASSETS = ("secret", "certificate")  # the asset types of provider 2.2.4
+HCV = "{http://www.mulesoft.org/schema/mule/hashicorp-vault-properties}"
+HCV_PREFIX = "hashicorp"
+HCV_AUTHENTICATION = {HCV + name for name in ("token-authentication", "approle-authentication", "ldap-authentication")}
+HCV_CONFIG_ATTRIBUTES = ("address", "mount", "namespace")
+HCV_SECRETS = ("token", "secretId", "ldapPassword")
 POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
@@ -746,36 +763,92 @@ def _external_imports(project: Path, configs: list[tuple[Path, ET.Element]]) -> 
     )
 
 
-def check_key_vault(
-    project: Path,
-    configs: list[tuple[Path, ET.Element]],
-    sources: list[Source],
-    refs: list[tuple[str, str, int]],
-) -> list[Finding]:
-    """Azure Key Vault properties provider: configuration names, the read forms, and secrets kept in the project."""
-    # Every place of the project that sets a property: (name, value, file). A name can be set in several places.
+@dataclass
+class ProjectSettings:
+    """The places of the project that set a property, read once for the secret manager checks."""
+
+    settings: list[tuple[str, str, str]]  # (name, value, file) of every global-property and plain property value
+    global_names: set[str]
+    plain_keys: set[str]
+    plain_files: list[PropertyFile]
+
+
+def _project_settings(project: Path, configs: list[tuple[Path, ET.Element]], sources: list[Source]) -> ProjectSettings:
     settings = [
         (e.get("name", ""), e.get("value", ""), path.relative_to(project).as_posix())
         for path, root in configs
         for e in root.iter(CORE + "global-property")
     ]
     global_names = {name for name, _, _ in settings}
-    providers = [(path.relative_to(project).as_posix(), e) for path, root in configs for e in root.iter(AKV + "config")]
-    reads = [(key, file, line) for key, file, line in refs if key.startswith(AKV_PREFIX + "::")]
-    plain_files = [(s, f) for s in sources if not s.secure for f in s.files.values()]
+    plain_files = [f for s in sources if not s.secure for f in s.files.values()]
     settings += [
-        (name, value, f.path.relative_to(project).as_posix())
-        for _, f in plain_files
-        for name, value in f.values.items()
+        (name, value, f.path.relative_to(project).as_posix()) for f in plain_files for name, value in f.values.items()
     ]
-    for _, prop in plain_files:
+    return ProjectSettings(settings, global_names, {k for f in plain_files for k in f.keys}, plain_files)
+
+
+def _provider_reads(
+    prefix: str, project: Path, refs: list[tuple[str, str, int]], plain_files: list[PropertyFile]
+) -> list[tuple[str, str, int]]:
+    """Reads of a properties provider (prefix::...) in the XML and DataWeave files and in plain property values."""
+    reads = [(key, file, line) for key, file, line in refs if key.startswith(prefix + "::")]
+    for prop in plain_files:
         relative = prop.path.relative_to(project).as_posix()
         for name, value in prop.values.items():
             reads.extend(
                 (m.group(1).strip(), relative, prop.keys.get(name, 1))
                 for m in PLACEHOLDER.finditer(value)
-                if m.group(1).strip().startswith(AKV_PREFIX + "::")
+                if m.group(1).strip().startswith(prefix + "::")
             )
+    return reads
+
+
+def _check_provider_attribute(
+    rule: str, attribute: str, value: str, file: str, *, secret: bool, hint: str, project: ProjectSettings
+) -> Finding | None:
+    """A provider attribute: a secret kept in the project (error), or a value only a property file sets (warning)."""
+    value = value.strip()
+    if not value:
+        return None  # empty means "not set"
+    if secret and not PLACEHOLDER.search(value):
+        return Finding("error", f"{rule}-credentials", f"{attribute} is written in the configuration. {hint}", file)
+    placeholder = PLACEHOLDER.fullmatch(value)
+    if not placeholder:
+        return None
+    name = placeholder.group(1).strip()
+    stored = sorted(
+        {where for key, text, where in project.settings if key == name and text.strip() and "${" not in text}
+    )
+    if secret and stored:
+        return Finding(
+            "error",
+            f"{rule}-credentials",
+            f"{attribute} reads '{name}', which {', '.join(stored)} of the project sets, so the secret is stored in "
+            f"the application. {hint}",
+            file,
+        )
+    if name in project.plain_keys and name not in project.global_names:
+        where = "a system property" if secret else "a system property or a global-property"
+        return Finding(
+            "warning",
+            f"{rule}-attribute-property",
+            f"{attribute} reads '{name}', which only a property file defines. The provider cannot read property "
+            "files: unless the platform sets it as a system property, the application does not start "
+            f'("Couldn\'t find configuration property value"). Use {where}.',
+            file,
+        )
+    return None
+
+
+def check_key_vault(
+    project: Path,
+    configs: list[tuple[Path, ET.Element]],
+    refs: list[tuple[str, str, int]],
+    settings: ProjectSettings,
+) -> list[Finding]:
+    """Azure Key Vault properties provider: configuration names, the read forms, and secrets kept in the project."""
+    providers = [(path.relative_to(project).as_posix(), e) for path, root in configs for e in root.iter(AKV + "config")]
+    reads = _provider_reads(AKV_PREFIX, project, refs, settings.plain_files)
     if not providers and not reads:
         return []
     findings: list[Finding] = []
@@ -841,50 +914,123 @@ def check_key_vault(
                     line,
                 )
             )
-    plain_keys = {k for _, f in plain_files for k in f.keys}
+    hint = (
+        "Leave clientSecret out and let the platform pass AZURE_CLIENT_SECRET, or read it from a property that the "
+        "platform sets."
+    )
     for file, element in providers:
         for attribute in ("keyVaultName", "tenantId", "clientId", "clientSecret", "uriOverride"):
-            value = (element.get(attribute) or "").strip()
-            if not value:
-                continue  # empty means "not set": the provider uses the environment
-            placeholder = PLACEHOLDER.fullmatch(value)
-            if attribute == "clientSecret" and not PLACEHOLDER.search(value):
-                findings.append(
-                    Finding(
-                        "error",
-                        "akv-credentials",
-                        "clientSecret is written in the configuration. Leave it out and let the platform pass "
-                        "AZURE_CLIENT_SECRET, or read it from a property that the platform sets.",
-                        file,
-                    )
+            finding = _check_provider_attribute(
+                "akv",
+                attribute,
+                element.get(attribute) or "",
+                file,
+                secret=attribute == "clientSecret",
+                hint=hint,
+                project=settings,
+            )
+            if finding:
+                findings.append(finding)
+    return findings
+
+
+def _hcv_key_problem(key: str) -> str | None:
+    """Why a ${hashicorp::path#field} read is malformed, following the provider's own parser; None when it is valid."""
+    rest = key[len(HCV_PREFIX) + 2 :]
+    if rest.count("#") != 1:
+        return "it must contain exactly one '#' between the path and the field"
+    path, field = rest.split("#")
+    if not path or not field:
+        return "the path and the field must not be empty"
+    if any(segment in ("", ".", "..") for segment in path.split("/")):
+        return "the path must not start or end with '/', or contain '//', '.' or '..' segments"
+    if field.startswith("/") and re.search(r"~(?![01])", field):
+        return "in a JSON Pointer field, '~' must be followed by 0 or 1"
+    return None
+
+
+def check_hashicorp_vault(
+    project: Path,
+    configs: list[tuple[Path, ET.Element]],
+    refs: list[tuple[str, str, int]],
+    settings: ProjectSettings,
+) -> list[Finding]:
+    """HashiCorp Vault properties provider: one configuration, the read form, and secrets kept in the project."""
+    providers = [(path.relative_to(project).as_posix(), e) for path, root in configs for e in root.iter(HCV + "config")]
+    reads = _provider_reads(HCV_PREFIX, project, refs, settings.plain_files)
+    if not providers and not reads:
+        return []
+    findings: list[Finding] = []
+    if len(providers) > 1:
+        findings.append(
+            Finding(
+                "error",
+                "hcv-config-count",
+                f"The application has {len(providers)} HashiCorp Vault provider configurations. Every "
+                "${hashicorp::...} read goes to the first one that Mule loads, and the others are never used. Keep "
+                "one.",
+                providers[1][0],
+            )
+        )
+    if reads and not providers:
+        findings.append(
+            Finding(
+                "warning",
+                "hcv-config-missing",
+                "HashiCorp Vault values are read, but no hashicorp-vault-properties:config is in the project's "
+                "files. Unless a library or domain defines it, the application does not start.",
+                reads[0][1],
+                reads[0][2],
+            )
+        )
+    reported: set[str] = set()
+    for key, file, line in reads:
+        problem = _hcv_key_problem(key)
+        if problem and key not in reported:
+            reported.add(key)
+            findings.append(
+                Finding(
+                    "error",
+                    "hcv-key",
+                    f"'{key}' is not a valid read: {problem}. The provider stops the start. Write "
+                    "hashicorp::path#field.",
+                    file,
+                    line,
                 )
-                continue
-            if not placeholder:
-                continue
-            name = placeholder.group(1).strip()
-            stored = [where for key, text, where in settings if key == name and text.strip() and "${" not in text]
-            if attribute == "clientSecret" and stored:
-                findings.append(
-                    Finding(
-                        "error",
-                        "akv-credentials",
-                        f"clientSecret reads '{name}', which {', '.join(sorted(set(stored)))} of the project sets, "
-                        "so the secret is stored in the application. Remove it: the platform passes the value.",
-                        file,
+            )
+    hint = (
+        'Read it from a property that the platform sets, such as token="${vault.token}", and keep its value out of '
+        "the project."
+    )
+    for file, config in providers:
+        for element in config.iter():
+            for attribute, value in element.attrib.items():
+                if "${" + HCV_PREFIX + "::" in value:
+                    findings.append(
+                        Finding(
+                            "error",
+                            "hcv-self-read",
+                            f"{attribute} of the provider configuration reads HashiCorp Vault itself. The provider's "
+                            "own settings must come from system properties or the deployment.",
+                            file,
+                        )
                     )
+                    continue
+                if element is not config and element.tag not in HCV_AUTHENTICATION:
+                    continue  # TLS and proxy settings: not measured
+                if element is config and attribute not in HCV_CONFIG_ATTRIBUTES:
+                    continue
+                finding = _check_provider_attribute(
+                    "hcv",
+                    attribute,
+                    value,
+                    file,
+                    secret=attribute in HCV_SECRETS,
+                    hint=hint,
+                    project=settings,
                 )
-            elif name in plain_keys and name not in global_names:
-                findings.append(
-                    Finding(
-                        "warning",
-                        "akv-attribute-property",
-                        f"{attribute} reads '{name}', which only a property file defines. The provider cannot read "
-                        "property files: unless the platform sets it as a system property, the application does not "
-                        'start ("Couldn\'t find configuration property value"). Use a system property or a '
-                        "global-property.",
-                        file,
-                    )
-                )
+                if finding:
+                    findings.append(finding)
     return findings
 
 
@@ -1069,7 +1215,9 @@ def check(
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
     refs = _references(project, configs)
     findings += check_sources(project, sources, refs, keys, global_properties(configs))
-    findings += check_key_vault(project, configs, sources, refs)  # after check_sources has read the files
+    settings = _project_settings(project, configs, sources)  # after check_sources has read the files
+    findings += check_key_vault(project, configs, refs, settings)
+    findings += check_hashicorp_vault(project, configs, refs, settings)
     findings += check_artifact(project)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]
