@@ -74,6 +74,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
+
 CHECK = "mule-validate"
 # Where select_maven() looks for a Maven 3.9 when mvn on PATH is missing or too new.
 MAVEN_SEARCH = [Path.home() / ".m2" / "wrapper" / "dists", Path.home() / ".sdkman" / "candidates" / "maven"]

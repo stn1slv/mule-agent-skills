@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 import mini_yaml
 
 TEAM_FILE = "mule-conventions.yaml"

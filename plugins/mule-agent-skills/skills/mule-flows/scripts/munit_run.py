@@ -74,6 +74,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 from mule_validate import (
     FORCED_PROPERTIES,
     TIMEOUT_SECONDS,

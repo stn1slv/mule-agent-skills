@@ -86,7 +86,21 @@ For a smaller task, such as a bug fix or one flow, mapping or test, just describ
 | `mule-flows` | Available | Write flows and connector configuration |
 | `mule-munit` | Available | Write MUnit tests and raise coverage |
 | `mule-dataweave` | Available | Write DataWeave and run it on sample inputs through MUnit |
-| `mule-project` | Available | Set up property files per environment, secure properties, `pom.xml` and `mule-artifact.json`, and check every environment |
+| `mule-project` | Available | Set up property files per environment, secrets, `pom.xml` and `mule-artifact.json`, and check every environment |
+
+## Secrets
+
+`mule-project` supports four sources of secrets: Secure Configuration Properties (encrypted property files, the default) and the properties providers for Azure Key Vault, HashiCorp Vault and AWS Secrets Manager. A team chooses one in its `mule-conventions.yaml`, together with how tests get secret values:
+
+```yaml
+version: 1
+configuration:
+  secrets-provider: hashicorp-vault   # or secure-configuration-properties, azure-key-vault, aws-secrets-manager
+testing:
+  secrets: test-properties            # or provider: tests read a development secret manager
+```
+
+With `test-properties`, the test environment's property file holds plain test values, so MUnit runs without access to the secret manager. `project_check.py` checks the provider configuration, the form of each secret read and credentials kept in the project. The guidance was measured against a local HashiCorp Vault server and an AWS Secrets Manager emulator; for Azure Key Vault, reading a real secret was not measured. Each reference says which lines were measured.
 
 ## Evaluation
 
