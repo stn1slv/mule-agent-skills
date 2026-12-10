@@ -352,3 +352,76 @@ def test_a_property_file_in_test_resources_is_read(project):
     result = mule_lint.lint(project)
     assert result["complete"] is True
     assert [f for f in result["findings"] if f["rule"] == "property"] == []
+
+
+def handlers_flow(handlers: str) -> str:
+    return f'<flow name="orders"><raise-error type="APP:X"/><error-handler>\n{handlers}\n</error-handler></flow>'
+
+
+@pytest.mark.parametrize(
+    ("handlers", "lines"),
+    [
+        pytest.param('<on-error-continue type="ANY"/>\n<on-error-continue type="APP:X"/>', [4], id="ANY before a type"),
+        pytest.param('<on-error-propagate type="MULE:ANY"/>\n<on-error-continue type="APP:X"/>', [4], id="MULE:ANY"),
+        pytest.param('<on-error-continue/>\n<on-error-propagate type="APP:X"/>', [4], id="no type before a type"),
+        pytest.param(
+            '<on-error-continue type="APP:X"/>\n<on-error-continue type="APP:X"/>', [4], id="the same type twice"
+        ),
+        pytest.param(
+            '<on-error-continue type="APP:X, APP:Y"/>\n<on-error-continue type="APP:Y,APP:X"/>',
+            [4],
+            id="every type taken by a list",
+        ),
+        pytest.param(
+            '<on-error-continue type="ANY"/>\n<on-error-continue type="APP:X"/>\n<on-error-propagate/>',
+            [4, 5],
+            id="everything after ANY",
+        ),
+        pytest.param('<on-error-continue type="APP:X"/>\n<on-error-continue type="ANY"/>', [], id="ANY last"),
+        pytest.param(
+            '<on-error-continue type="ANY" when="#[vars.retry]"/>\n<on-error-continue type="APP:X"/>',
+            [],
+            id="a when condition on the earlier handler",
+        ),
+        pytest.param(
+            '<on-error-continue type="APP:X"/>\n<on-error-continue type="APP:X, APP:Y"/>', [], id="a type still free"
+        ),
+        pytest.param(
+            '<on-error-continue type="MULE:CONNECTIVITY"/>\n<on-error-continue type="HTTP:CONNECTIVITY"/>',
+            [],
+            id="the type hierarchy is not judged",
+        ),
+        pytest.param('<on-error-continue type="APP:*"/>\n<on-error-continue type="APP:X"/>', [], id="a wildcard"),
+        pytest.param(
+            '<on-error-continue type="${handled.type}"/>\n<on-error-continue type="APP:X"/>', [], id="a placeholder"
+        ),
+        pytest.param('<on-error ref="shared-handler"/>\n<on-error-continue type="APP:X"/>', [], id="a shared handler"),
+    ],
+)
+def test_a_handler_after_one_that_takes_its_errors_never_runs(project, handlers, lines):
+    config(project, handlers_flow(handlers))
+    found = findings(project, "unreachable-handler")
+    assert [f["line"] for f in found] == lines
+    assert all(f["severity"] == "error" and f["file"] == "src/main/mule/extra.xml" for f in found)
+
+
+def test_handlers_of_a_try_and_of_a_global_error_handler_are_checked(project):
+    body = (
+        '<error-handler name="global">\n<on-error-propagate type="ANY"/>\n<on-error-propagate type="APP:X"/>\n'
+        "</error-handler>\n"
+        '<flow name="orders"><try><raise-error type="APP:X"/><error-handler>\n'
+        '<on-error-continue type="APP:X"/>\n<on-error-continue type="APP:X"/>\n</error-handler></try></flow>'
+    )
+    config(project, body)
+    assert [f["line"] for f in findings(project, "unreachable-handler")] == [4, 8]
+
+
+def test_handlers_in_separate_error_handlers_do_not_shadow_each_other(project):
+    body = (
+        '<flow name="a"><raise-error type="APP:X"/><error-handler><on-error-continue type="ANY"/></error-handler>'
+        "</flow>\n"
+        '<flow name="b"><raise-error type="APP:X"/><error-handler><on-error-continue type="APP:X"/></error-handler>'
+        "</flow>"
+    )
+    config(project, body)
+    assert findings(project, "unreachable-handler") == []
