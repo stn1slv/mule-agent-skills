@@ -30,7 +30,7 @@ def test_a_current_python_passes():
 
 
 @pytest.mark.parametrize("script", ENTRY_SCRIPTS, ids=lambda path: path.name)
-def test_every_check_script_imports_the_check_before_its_own_modules(script):
+def test_every_check_script_imports_the_check_before_anything_else(script):
     imports = [
         node
         for node in ast.parse(script.read_text(encoding="utf-8")).body
@@ -42,7 +42,7 @@ def test_every_check_script_imports_the_check_before_its_own_modules(script):
     }
     own = [name for name in names if name in local]
     assert own, f"{script.name} imports no own module"
-    assert own[0] == "_python_check"
+    assert names[:2] == ["__future__", "_python_check"]  # nothing, not even the standard library, runs before it
 
 
 def test_the_entry_scripts_are_found():

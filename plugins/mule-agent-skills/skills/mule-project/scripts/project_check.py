@@ -115,6 +115,8 @@ Exit codes: 0 clean, 1 errors, 2 usage error, 3 environment problem.
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import json
 import re
@@ -126,7 +128,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 from mule_lint import _local_file, read_property_keys
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests

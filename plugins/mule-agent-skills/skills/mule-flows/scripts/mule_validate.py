@@ -56,6 +56,8 @@ Exit codes: 0 clean, 1 application errors, 2 usage error, 3 partial or environme
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import contextlib
 import difflib
@@ -73,8 +75,6 @@ import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
-
-import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 
 CHECK = "mule-validate"
 # Where select_maven() looks for a Maven 3.9 when mvn on PATH is missing or too new.

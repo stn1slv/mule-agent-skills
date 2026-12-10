@@ -15,6 +15,8 @@ Exit codes: 0 success, 2 usage error (including a missing project directory),
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import json
 import re
@@ -22,7 +24,6 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 import mini_yaml
 
 TEAM_FILE = "mule-conventions.yaml"

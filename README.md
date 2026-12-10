@@ -100,7 +100,7 @@ testing:
   secrets: test-properties            # or provider: tests read a development secret manager
 ```
 
-With `test-properties`, the test environment's property file holds plain test values, so MUnit runs without access to the secret manager. `project_check.py` checks the provider configuration, the form of each secret read and credentials kept in the project. The guidance was measured against a local HashiCorp Vault server and an AWS Secrets Manager emulator; for Azure Key Vault, reading a real secret was not measured. Each reference says which lines were measured.
+With `test-properties` and one of the three providers, the test environment's property file holds plain test values, so MUnit runs without access to the secret manager. `project_check.py` checks the provider configuration, the form of each secret read and credentials kept in the project. The guidance was measured against a local HashiCorp Vault server and an AWS Secrets Manager emulator; for Azure Key Vault, reading a real secret was not measured. Each reference says which lines were measured.
 
 ## Evaluation
 

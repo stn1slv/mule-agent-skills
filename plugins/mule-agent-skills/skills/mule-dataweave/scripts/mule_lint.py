@@ -55,6 +55,8 @@ Exit codes: 0 clean (warnings allowed), 1 errors, 2 usage error.
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import json
 import re
@@ -64,7 +66,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-import _python_check  # noqa: F401  # first: a clear message on Python older than 3.9
 import mini_yaml
 
 CHECK = "mule-lint"
@@ -214,9 +215,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         if uri == CORE and local == "error-handler":
             handlers.append([])
         elif handlers and parent == CORE + SEPARATOR + "error-handler":
-            if local in ("on-error-propagate", "on-error-continue"):
+            if uri == CORE and local in ("on-error-propagate", "on-error-continue"):
                 handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
-            elif local == "on-error":
+            elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
         starts.append(None)
         bodies.append([])
