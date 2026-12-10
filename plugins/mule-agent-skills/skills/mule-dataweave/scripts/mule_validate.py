@@ -56,6 +56,8 @@ Exit codes: 0 clean, 1 application errors, 2 usage error, 3 partial or environme
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import contextlib
 import difflib

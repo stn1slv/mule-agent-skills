@@ -15,6 +15,8 @@ Exit codes: 0 success, 2 usage error (including a missing project directory),
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import json
 import re

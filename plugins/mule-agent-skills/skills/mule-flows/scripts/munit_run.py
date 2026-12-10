@@ -64,6 +64,8 @@ Exit codes: 0 passed, 1 failed, 2 usage error, 3 environment problem.
 
 from __future__ import annotations
 
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+
 import argparse
 import json
 import re

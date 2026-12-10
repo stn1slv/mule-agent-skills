@@ -28,6 +28,15 @@ cheap to find before Maven runs:
   DataWeave 2.9, the version in Mule 4.9: on an older Mule 4 runtime a module
   added after its DataWeave version is not reported.
 
+- ``unreachable-handler``: an on-error-propagate or on-error-continue that can
+  never run, because an earlier handler of the same error-handler has no
+  ``when`` condition and takes every error (``type="ANY"`` or no type) or every
+  type of this one. Error: the handler is dead code, and the error goes to the
+  earlier handler instead. Types are compared as written; a type with ``*`` or
+  a property placeholder, an ``on-error ref``, and the error type hierarchy
+  (for example ``MULE:CONNECTIVITY`` before ``HTTP:CONNECTIVITY``) are not
+  judged.
+
 Output: {"check", "status", "complete", "findings"}. Each finding has the fields
 of the other check scripts plus ``rule``, the name of the check that found it. status is "errors" when a
 finding has severity error, otherwise "clean"; warnings do not change it.
@@ -45,6 +54,8 @@ Exit codes: 0 clean (warnings allowed), 1 errors, 2 usage error.
 """
 
 from __future__ import annotations
+
+import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
 
 import argparse
 import json
@@ -155,6 +166,9 @@ class ConfigFile:
     global_properties: set[str] = field(default_factory=set)
     imports: list[str] = field(default_factory=list)
     scripts: list[tuple[str, int]] = field(default_factory=list)  # (DataWeave text, first line)
+    # Per error-handler element, its on-error-propagate and on-error-continue children in order:
+    # (element name, type or None, has a when condition, line). An <on-error ref=...> is (on-error, None, True, line).
+    error_handlers: list[list[tuple[str, str | None, bool, int]]] = field(default_factory=list)
 
 
 class _UnsupportedError(Exception):
@@ -184,6 +198,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
     depth = 0
     starts: list[int | None] = []  # per open element: the line where its text starts
+    tags: list[str] = []  # the open elements, as "uri local"
+    handlers: list[list[tuple[str, str | None, bool, int]]] = []  # the open error-handler elements
     bodies: list[list[str]] = []  # per open element: its text
 
     def doctype(*_: object) -> None:
@@ -193,7 +209,16 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         nonlocal depth
         line = parser.CurrentLineNumber
         uri, _, local = tag.rpartition(SEPARATOR)
+        parent = tags[-1] if tags else ""
+        tags.append(tag)
         depth += 1
+        if uri == CORE and local == "error-handler":
+            handlers.append([])
+        elif handlers and parent == CORE + SEPARATOR + "error-handler":
+            if uri == CORE and local in ("on-error-propagate", "on-error-continue"):
+                handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
+            elif uri == CORE and local == "on-error":
+                handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
         starts.append(None)
         bodies.append([])
         if depth == 2 and "name" in attributes:
@@ -225,6 +250,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     def end(tag: str) -> None:
         nonlocal depth
         depth -= 1
+        tags.pop()
+        if tag == CORE + SEPARATOR + "error-handler":
+            config.error_handlers.append(handlers.pop())
         first, body = starts.pop(), "".join(bodies.pop())
         if first is None or not body.strip():
             return
@@ -605,6 +633,47 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
     return findings, read_all
 
 
+ANY_TYPES = frozenset({"ANY", "MULE:ANY"})
+
+
+def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
+    """Handlers that can never run because an earlier handler without a condition takes all of their errors."""
+    findings = []
+    for config in configs:
+        for handlers in config.error_handlers:
+            covered: set[str] = set()  # exact types of earlier handlers without a when condition
+            catch_all: tuple[str, int, bool] | None = None  # earlier handler for every error: name, line, untyped
+            for local, type_, conditional, line in handlers:
+                types = {t.strip() for t in (type_ or "").split(",") if t.strip()}
+                judged = local != "on-error" and not any("*" in t or "${" in t for t in types)
+                if judged and catch_all is not None:
+                    reason = f"the {catch_all[0]} on line {catch_all[1]} has no condition and takes every error"
+                    if catch_all[2]:
+                        reason += " (Mule also stops the build: every handler but the last needs a type or a when)"
+                elif judged and types and types <= covered:
+                    reason = "earlier handlers without a condition already take " + ", ".join(sorted(types))
+                else:
+                    reason = ""
+                if reason:
+                    findings.append(
+                        Finding(
+                            CHECK,
+                            "error",
+                            f"This {local} never runs: {reason}. A handler runs only for the first match from the "
+                            "top. Move it above, give the earlier handler a when condition, or remove it.",
+                            config.path,
+                            line,
+                            rule="unreachable-handler",
+                        )
+                    )
+                if not judged or conditional:
+                    continue
+                if not types or types & ANY_TYPES:
+                    catch_all = catch_all or (local, line, not types)
+                covered |= types
+    return findings
+
+
 def lint(project: Path) -> dict[str, Any]:
     """Run every check on the project and return the result as a JSON-ready dictionary."""
     root = project / "src" / "main" / "mule"
@@ -643,6 +712,7 @@ def lint(project: Path) -> dict[str, Any]:
         findings += check_config_refs(configs, external)
         property_findings, complete = check_properties(configs, project)
         findings += property_findings
+    findings += check_error_handlers(configs)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read
