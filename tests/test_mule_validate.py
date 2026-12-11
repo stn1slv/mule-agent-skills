@@ -813,6 +813,25 @@ def test_offline_with_no_local_version_says_to_check_the_coordinates(tmp_path, m
     assert "has no version of org.mule.modules:mule-json-module; check its group and name" in finding.message
 
 
+def test_offline_with_the_wanted_version_names_the_recorded_repository(tmp_path, monkeypatch):
+    folder = tmp_path / "org" / "mule" / "modules" / "mule-json-module" / "2.5.3"
+    folder.mkdir(parents=True)
+    (folder / "mule-json-module-2.5.3-mule-plugin.jar").write_bytes(b"")
+    (folder / "_remote.repositories").write_text(
+        "#NOTE: This is a Maven Resolver internal implementation file\n"
+        "mule-json-module-2.5.3.pom>anypoint-exchange-v2=\n"
+        "mule-json-module-2.5.3-mule-plugin.jar>anypoint-exchange-v2=\n"
+    )
+    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
+    assert (
+        "The local repository has org.mule.modules:mule-json-module:2.5.3, downloaded through the repository "
+        "'anypoint-exchange-v2'. Offline Maven uses it only when pom.xml or settings.xml declares a repository "
+        "with that id"
+    ) in finding.message
+    assert "use one of them" not in finding.message
+
+
 def test_a_release_sorts_after_its_snapshot():
     versions = ["2.5.4-SNAPSHOT", "2.5.11", "2.5.4", "2.10.0-rc1"]
     assert sorted(versions, key=mule_validate._version_key, reverse=True) == [

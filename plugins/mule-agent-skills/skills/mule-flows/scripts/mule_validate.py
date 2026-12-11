@@ -380,6 +380,18 @@ def _version_key(version: str) -> tuple[tuple[int, ...], int, str]:
     return numbers, 0 if qualifier else 1, qualifier
 
 
+def _recorded_repositories(group: str, artifact: str, version: str, file: str) -> list[str]:
+    """The repository ids that Maven recorded for a file in _remote.repositories ("file>id=" lines)."""
+    path = _local_repository().joinpath(*group.split("."), artifact, version, "_remote.repositories")
+    ids: list[str] = []
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            name, _, rest = line.partition(">")
+            if name == file and rest.endswith("=") and rest[:-1]:
+                ids.append(rest[:-1])
+    return list(dict.fromkeys(ids))
+
+
 def _local_versions_hint(output: str) -> str:
     """Name the versions the local repository has of each artifact that offline Maven could not find."""
     hints = []
@@ -387,7 +399,20 @@ def _local_versions_hint(output: str) -> str:
         parts = coordinates.split(":")
         group, artifact, extension, wanted = parts[0], parts[1], parts[2], parts[-1]
         classifier = parts[3] if len(parts) == 5 else None
-        versions = [found for found in _local_versions(group, artifact, extension, classifier) if found != wanted]
+        local = _local_versions(group, artifact, extension, classifier)
+        if wanted in local:
+            file = f"{artifact}-{wanted}" + (f"-{classifier}" if classifier else "") + f".{extension}"
+            ids = _recorded_repositories(group, artifact, wanted, file)
+            source = (
+                f"through the repository {', '.join(repr(i) for i in ids)}" if ids else "through another repository"
+            )
+            hints.append(
+                f" The local repository has {group}:{artifact}:{wanted}, downloaded {source}. Offline Maven uses it "
+                "only when pom.xml or settings.xml declares a repository with that id: add a <repository> (or a "
+                "<pluginRepository> for a Maven plugin) with that <id> to pom.xml, or run once without --offline."
+            )
+            continue
+        versions = [found for found in local if found != wanted]
         if versions:
             hints.append(
                 f" The local repository has {group}:{artifact} in versions {', '.join(versions[:10])}, "
