@@ -484,3 +484,27 @@ def test_status_code_comparisons_are_read_in_attributes_and_dwl_files(project):
         ("src/main/mule/extra.xml", 3),
         ("src/main/resources/dw/check.dwl", 4),
     ]
+
+
+def test_an_error_mapping_without_source_type_is_a_warning(project):
+    body = (
+        '<http:request-config name="c"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'
+        '<error-mapping targetType="APP:MAPPED"/>\n'
+        '<error-mapping sourceType=" " targetType="APP:BLANK"/>\n'
+        '<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:NOT_FOUND"/>\n'
+        '<error-mapping sourceType="ANY" targetType="APP:ALL"/>\n'
+        '<error-mapping sourceType="${source.type}" targetType="APP:CONFIGURED"/>\n'
+        "</http:request>\n</flow>"
+    )
+    config(project, body)
+    found = findings(project, "error-mapping-any")
+    assert [(f["line"], f["severity"]) for f in found] == [(5, "warning"), (6, "warning")]
+    assert "becomes APP:MAPPED" in found[0]["message"]
+    assert 'sourceType="ANY"' in found[0]["message"]
+    assert mule_lint.lint(project)["status"] == "clean"
+
+
+def test_an_error_mapping_outside_the_core_namespace_is_not_read(project):
+    config(project, '<flow name="f"><x:error-mapping xmlns:x="urn:other" targetType="APP:X"/></flow>')
+    assert findings(project, "error-mapping-any") == []

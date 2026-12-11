@@ -25,7 +25,13 @@ When one of these skills is not installed or cannot be loaded, do not write the 
 
 ## Step 1: Read
 
-Read the whole specification. Then read each application it touches that already exists: `pom.xml`, `src/main/mule`, the API specification, the property files, `mule-conventions.yaml` if there is one, and the tests. When the interface spans more than one application, also read [multi-app.md](references/multi-app.md).
+Read the whole specification, to its end. When a read stops before the end of a file, read the rest. In a file with very long lines, search it with a pattern instead.
+
+Then find the machine-readable contracts in the specification's folder and its attachments. Search them by content, not by file name, for `wsdl:definitions`, `soapui-project` (a SoapUI project can contain the WSDL of the service), `openapi:`, `swagger:`, `#%RAML` and `xs:schema`. Open the contracts of the systems that this interface exposes or calls, and take the operations, the SOAP actions, the paths and the schemas from them, not from the examples in the text. A SoapUI project is large and often holds test credentials: search it for `soapAction`, `wsdl:operation` and `xsd:element` instead of reading it whole, and never copy a credential from it.
+
+When the specification links to pages that set rules for the build, such as security, logging, the error format or a shared service the interface must call, read them before the plan. Skip the other links. List a rule page you could not open as an open question.
+
+Then read each application it touches that already exists: `pom.xml`, `src/main/mule`, the API specification, the property files, `mule-conventions.yaml` if there is one, and the tests. When the interface spans more than one application, also read [multi-app.md](references/multi-app.md).
 
 ## Step 2: Plan
 
@@ -64,6 +70,7 @@ Before the report, in each application:
 
 End with:
 
+- first, each team convention from `mule-conventions.yaml` that you could not meet: the key, the cause, and what it takes to meet it before deployment (see `mule-project`);
 - what you built or changed in each application;
 - a table with one row per requirement: the requirement, the flow or element, and the test;
 - the final status of each check, per application;

@@ -49,6 +49,17 @@ Use the first form for a JSON reply and the second for a binary source. Do not m
 
 When a test fails only with the mock, fix the mock, not the application. A mock that returns something the real processor never returns, such as an attribute or an error type you assumed, makes a wrong flow pass: check error types and attributes in the connector documentation or schema.
 
+Give the mock the attributes that the flow reads after the call. Measured on Mule 4.9.9 with MUnit 3.4.0, with a flow that reads `attributes` right after a mocked `http:request`:
+
+| Mock | `attributes` after the call |
+|---|---|
+| none (a real request) | `HttpResponseAttributes`, with `statusCode` 200 |
+| `then-return` with `payload` only | `null`, also when the flow had the attributes of an incoming HTTP request |
+| `then-return` with `<munit-tools:attributes value="#[{statusCode: 201}]"/>` | a map with `statusCode` 201 |
+| `then-call`, whose flow sets only the payload | the attributes from before the call, such as the listener's request attributes, with no `statusCode` |
+
+So a flow that branches on `attributes.statusCode` or reads a response header gets `null` from a mock without attributes. After a `then-call` mock whose flow sets only the payload, it reads the attributes of the incoming request instead. When the flow under test reads response attributes after the call, use `then-return` with `attributes`, or a stub flow when each call needs a different answer and response attributes.
+
 ### A flow-ref or operation with target
 
 When the processor you mock writes its result to a variable (`target="order"`), the mock must return that variable. A mocked payload never reaches it. Measured on `<flow-ref name="fetch-order" target="order"/>`:
@@ -70,7 +81,7 @@ With `munit-tools:payload` instead, `vars.order` stayed `null`. The same holds f
 
 ### A different answer for each call
 
-A `then-return` expression does not see the variables of the flow under test. Measured on Mule 4.9.9 with MUnit 3.4.0: in a `foreach` that set `vars.pageCounter` to 1, 2 and 3 before each mocked `http:request`, `then-return` with `#[vars.pageCounter default 'none']` gave `none` three times. `then-call` runs a flow of the test suite instead, and that flow sees the variables: the same three calls returned 1, 2 and 3 as their payload (the attributes were not measured).
+A `then-return` expression does not see the variables of the flow under test. Measured on Mule 4.9.9 with MUnit 3.4.0: in a `foreach` that set `vars.pageCounter` to 1, 2 and 3 before each mocked `http:request`, `then-return` with `#[vars.pageCounter default 'none']` gave `none` three times. `then-call` runs a flow of the test suite instead, and that flow sees the variables: the same three calls returned 1, 2 and 3 as their payload. For the attributes after `then-call`, see "What then-return can return".
 
 ```xml
 <munit-tools:mock-when processor="http:request">
@@ -132,6 +143,8 @@ A spy runs assertions right before or after a processor, without changing it. Us
 
 `munit-tools:after-call` checks the state after the processor ran.
 
+A spy sees the event, not the parameters of the processor. In the `before-call` of an `http:request`, it cannot see the headers or the body that the request builds in `http:headers` and `http:body`. Check those with a stub (see "One test without a mock").
+
 Put a spy where the checked property could still break. A check that the payload holds no secret, placed before a logging step in an error handler, cannot fail when the handler first replaces the payload with an error body. Put it in the `before-call` of the outbound request instead, where the payload could still hold the secret.
 
 ## verify-call
@@ -152,7 +165,7 @@ Put a spy where the checked property could still break. A check that the payload
 
 ## One test without a mock
 
-A mocked `http:request` never sends anything, so a test with a mock does not prove the request itself: the path that the configuration's `basePath` and the operation's `path` make together, a URL built by an expression, a header read from a secure property, or the headers that must not be sent. For an outbound HTTP connection, when the task allows changes to `pom.xml` and to the test properties, you can add one test that sends the real request to a stub flow in the suite. Keep the mocked tests: the stub test is an extra test, not a replacement.
+A mocked `http:request` never sends anything, so a test with a mock does not prove the request itself: the path that the configuration's `basePath` and the operation's `path` make together, a URL built by an expression, a header read from a secure property, or the headers that must not be sent. For an outbound HTTP connection, when the task allows changes to `pom.xml` and to the test properties, you can add one test per operation that sends the real request to a stub flow in the suite. Keep the mocked tests: the stub test is an extra test, not a replacement.
 
 ```xml
 <http:listener-config name="orders-sys-stub-listener">
@@ -172,6 +185,8 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
 - The stub answers an error unless the request is right, so a passing test proves the path, the headers and the body that the stub checks.
 - Point the application's request configuration at the stub in the test environment's property file: host `localhost`, the stub's port, and protocol `HTTP` (the stub listener has no TLS, so a request configuration that uses `HTTPS` must read its protocol from a property). Add the stub's port to the dynamic ports in `pom.xml` (`<dynamicPort>orders.sys.port</dynamicPort>`).
 - Enable the stub flow in the test with `munit:enable-flow-source`, next to the flows under test.
+- One stub flow can serve several operations: route on the path or on the header that selects the operation. Header names arrive in lower case, such as `attributes.headers.soapaction` (measured; `attributes.headers.SOAPAction` matched too).
+- To fail one operation while the others succeed, let the stub answer an error status for that operation only. Measured: two operations went through one shared `http:request` in a sub-flow, and the stub answered 500 only for the second one. The first operation succeeded. The second one, inside `until-successful` with `maxRetries="1"`, ended with `MULE:RETRY_EXHAUSTED` after 2 attempts (`verify-call` counted 3 calls). A mock cannot do this: every call of the shared `http:request` matches the same `mock-when`, and an error from a `then-call` flow arrives as `MULE:UNKNOWN`. The other way is to call the flow that holds that one call, or its retry scope, directly with `flow-ref`, with the shared request mocked to return the error. Calling only the shared sub-flow skips the retry scope of the caller.
 - The status expression starts with `output application/java ---`, as above. Without it, an expression that reads `attributes` and a JSON body fails with "Unable to infer a output media type", so the stub does not answer as planned.
 - Compute the stub's status in its own step, as above. Inside one `ee:transform`, a variable script reads the incoming payload, not the payload the transform builds.
 - As for any test you are not sure about, you can check that it fails for a wrong request: in a copy of the project outside it, change one value the stub expects and run the test alone there with `--project` set to the copy. Never make that change in the project itself (see the skill's step on tests that can fail).

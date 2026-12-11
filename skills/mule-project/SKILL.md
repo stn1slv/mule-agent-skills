@@ -31,6 +31,12 @@ python3 <skill-dir>/scripts/conventions.py --project .
 
 The output holds the effective conventions: the defaults of this skill, changed by the project's `mule-conventions.yaml` if it has one. Two settings matter here: `configuration.secrets-provider` (where secrets come from: `secure-configuration-properties`, `azure-key-vault`, `hashicorp-vault`, `aws-secrets-manager`, or `other` for a source this skill has no guidance for, such as values that the platform or the pipeline injects: then follow the project's existing pattern) and `testing.secrets` (with an external secret manager: whether tests use plain test values or reach the secret manager; encrypted property files keep their own test file). `team_keys` lists what the team file set: those choices win over the patterns of the project, and the patterns win over the defaults. Exit code 3 means the team file is invalid: report the error and stop.
 
+When you cannot meet a choice of the team file, for example because Maven cannot resolve the provider that `configuration.secrets-provider` names, first fix the cause. Check dependency resolution with `mule_validate.py` (Step 4), not by running Maven yourself: its message names the cause, such as the repository that offline Maven needs for an artifact in the local repository. If the convention still cannot be met, continue without it, but never silently:
+
+- Keep the parts of the convention that you can: the flows read property keys, never values written in the flow; test values are in the test property file; real secret values stay out of the project.
+- Do not leave configuration that fails the checks, such as a provider element whose dependency is missing. This is about a provider that cannot be built. A provider that works stays, also when a test cannot reach the secret manager: see the tests without a vault in the provider's reference and in `mule-munit`.
+- Put the deviation at the top of your answer, as work to do before deployment: the convention key, why you could not meet it, and what it takes to meet it.
+
 Then read:
 
 - The `<configuration-properties>`, `<secure-properties:config>`, `<azure-key-vault-properties-provider:config>`, `<hashicorp-vault-properties:config>` and `<aws-secrets-manager-properties-override:config>` elements (often in `src/main/mule/global-config.xml`): which files they load, and the default `mule.env` in a `<global-property>`.

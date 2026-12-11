@@ -10,6 +10,9 @@ No Maven, so it is fast. Output: `check`, `status` (`clean` or `errors`), `compl
 - `config-ref` (warning): a literal `config-ref` names no global element in the project's files. It can be right when the element comes from a plugin; `mule_validate.py` gives the certain answer.
 - `property` (warning): a `${key}` has no definition in the property files the configuration loads, in a `global-property` or among the built-in properties. It is expected for a value that `pom.xml` sets for tests (for example a dynamic port or `mule.env`) or that the deployment supplies; otherwise it is usually a missing definition.
 - `dw-module` (warning): a DataWeave script imports a module that is neither in the DataWeave 2.9 library nor a `.dwl` file of the project.
+- `unreachable-handler` (error): an `on-error-propagate` or `on-error-continue` can never run, because an earlier handler of the same error handler has no `when` and takes all of its errors.
+- `status-code-text` (error): `attributes.statusCode` is compared with `==` or `!=` to a string, such as `'401'`. The status code is a Number, so the condition is always false (`!=`: always true).
+- `error-mapping-any` (warning): an `error-mapping` has no `sourceType`, so it maps every error of the operation, connectivity and timeout errors too. Set the type you mean; write `sourceType="ANY"` when mapping every error is intended.
 
 `complete: false` means a file could not be analysed; the findings say which.
 
