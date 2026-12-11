@@ -43,7 +43,7 @@ Change files in `src/main/mule`, `pom.xml` and existing tests only when the task
 
 ## Step 3: Plan the tests
 
-Write one test per behaviour: the main path, each branch, each error the flow raises or maps, and each handler that changes the response. For each test, decide:
+Write one test per behaviour: the main path, each branch, each error the flow raises or maps, and each handler that changes the response. Include the inputs at the edges: a missing or `null` required field, an empty list, a value of the wrong form, and a reply from a mocked system that is readable but lacks a field. When the flow handles several items, add one test where some items fail and the others succeed. For each test, decide:
 
 - **The entry.** Call the flow with `flow-ref` by default: it is fast and needs no port. Test through HTTP when the behaviour lives in the listener or the APIkit router: status codes, response headers, error responses, routing.
 - **What to mock.** Mock each outbound connector call (HTTP requests, databases, queues). Do not mock the flow under test or the sub-flows whose logic you test: a mocked `flow-ref` hides that logic from the test and from coverage.

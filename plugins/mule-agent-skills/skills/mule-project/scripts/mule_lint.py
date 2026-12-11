@@ -37,6 +37,13 @@ cheap to find before Maven runs:
   (for example ``MULE:CONNECTIVITY`` before ``HTTP:CONNECTIVITY``) are not
   judged.
 
+- ``status-code-text``: ``attributes.statusCode`` (also through ``message.``
+  or ``error.errorMessage.``) compared with ``==`` or ``!=`` to a string, such
+  as ``attributes.statusCode == '401'``. Error: the status code is a Number,
+  and a Number never equals a string (measured on Mule 4.9.9), so the
+  condition is always false (``!=``: always true). ``~=``, ``as String`` and
+  other paths, such as ``payload.statusCode``, are not reported.
+
 Output: {"check", "status", "complete", "findings"}. Each finding has the fields
 of the other check scripts plus ``rule``, the name of the check that found it. status is "errors" when a
 finding has severity error, otherwise "clean"; warnings do not change it.
@@ -633,6 +640,45 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
     return findings, read_all
 
 
+# The HTTP status code of the message attributes, a Number. Not a longer path such as payload.attributes.statusCode.
+_STATUS_PATH = r"(?<![\w.?$])(?:message\??\.)?(?:error\??\.errorMessage\??\.)?attributes\??\.statusCode\b"
+_TEXT = r"(?P<q>[\"'])[^\"'\n]*(?P=q)"
+STATUS_TEXT = (
+    re.compile(rf"(?P<path>{_STATUS_PATH})(?:\s+default\s+\d+)?\s*\)?\s*(?P<op>==|!=)\s*{_TEXT}"),
+    re.compile(
+        rf"{_TEXT}\s*(?P<op>==|!=)\s*(?P<open>\()?\s*(?P<path>{_STATUS_PATH})"
+        r"(?(open)(?:\s+default\s+\d+)?\s*\))(?!\s*(?:as\b|default\b|\.))"
+    ),
+)
+
+
+def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """A status code of the message attributes, a Number, compared with == or != to a string."""
+    resources = project / "src" / "main" / "resources"
+    sources = [(c.path, text, line) for c in configs for text, line in c.scripts]
+    for path in sorted(resources.rglob("*.dwl")) if resources.is_dir() else []:
+        text = _read_text(path)
+        if text is not None:  # check_dataweave_modules reports a file it cannot read
+            sources.append((_relative(project, path), text, 1))
+    findings = []
+    for file, text, first in sources:
+        masked = _mask(text)
+        for pattern in STATUS_TEXT:
+            for match in pattern.finditer(text):
+                start, quote = match.start("path"), match.start("q")
+                if masked[start] == " " or masked[quote] != " ":
+                    continue  # the path is inside a string or comment, or the quote does not start a string
+                outcome = "always false" if match.group("op") == "==" else "always true"
+                message = (
+                    f"'{match.group(0).strip()}' compares the HTTP status code, a Number, with a string, so it is "
+                    f'{outcome} (measured on Mule 4.9.9: 401 == "401" is false). Compare with a number, such as '
+                    "attributes.statusCode == 401."
+                )
+                line = first + text.count("\n", 0, match.start())
+                findings.append(Finding(CHECK, "error", message, file, line, rule="status-code-text"))
+    return findings
+
+
 ANY_TYPES = frozenset({"ANY", "MULE:ANY"})
 
 
@@ -713,6 +759,7 @@ def lint(project: Path) -> dict[str, Any]:
         property_findings, complete = check_properties(configs, project)
         findings += property_findings
     findings += check_error_handlers(configs)
+    findings += check_status_code_text(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read

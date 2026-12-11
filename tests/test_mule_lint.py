@@ -425,3 +425,62 @@ def test_handlers_in_separate_error_handlers_do_not_shadow_each_other(project):
     )
     config(project, body)
     assert findings(project, "unreachable-handler") == []
+
+
+@pytest.mark.parametrize(
+    ("expression", "reported"),
+    [
+        pytest.param("attributes.statusCode == '401'", True, id="single quotes"),
+        pytest.param('attributes.statusCode != "200"', True, id="double quotes, not equal"),
+        pytest.param("'404' == attributes.statusCode", True, id="string first"),
+        pytest.param("message.attributes.statusCode == '401'", True, id="through message"),
+        pytest.param("error.errorMessage.attributes.statusCode == '503'", True, id="error message"),
+        pytest.param("error.errorMessage.attributes?.statusCode == '503'", True, id="null-safe"),
+        pytest.param("(error.errorMessage.attributes.statusCode default 0) == '412'", True, id="with default"),
+        pytest.param("attributes.statusCode == 401", False, id="a number"),
+        pytest.param("attributes.statusCode ~= '401'", False, id="coercing comparison"),
+        pytest.param("(attributes.statusCode as String) == '401'", False, id="as String in parentheses"),
+        pytest.param("attributes.statusCode as String == '401'", False, id="as String"),
+        pytest.param("'401' == attributes.statusCode as String", False, id="string first, as String"),
+        pytest.param("payload.statusCode == '00'", False, id="a payload field"),
+        pytest.param("payload.attributes.statusCode == '00'", False, id="attributes inside the payload"),
+        pytest.param("vars.reply.statusCode == '200'", False, id="a variable"),
+        pytest.param("'attributes.statusCode == \"401\"'", False, id="inside a string"),
+        pytest.param("'404' == (error.errorMessage.attributes.statusCode default 0)", True, id="string first, default"),
+        pytest.param("'401' == attributes.statusCodeText", False, id="a longer name"),
+        pytest.param("'401' == (attributes.statusCode) as String", False, id="string first, parentheses, as String"),
+        pytest.param(
+            "'401' == (attributes.statusCode default 0) as String", False, id="string first, default, as String"
+        ),
+        pytest.param("'NONE' == (attributes.statusCode default 'NONE')", False, id="string default in parentheses"),
+        pytest.param("'NONE' == attributes.statusCode default 'NONE'", False, id="string default"),
+        pytest.param("'401' == attributes.statusCode.toString", False, id="a selector after it"),
+    ],
+)
+def test_a_status_code_compared_with_a_string_is_an_error(project, expression, reported):
+    config(project, f'<flow name="f"><logger message="#[{expression.replace(chr(34), "&quot;")}]"/></flow>')
+    found = findings(project, "status-code-text")
+    assert len(found) == (1 if reported else 0)
+    if reported:
+        assert found[0]["severity"] == "error"
+        assert found[0]["line"] == 2
+        assert ("always false" if "==" in expression else "always true") in found[0]["message"]
+
+
+def test_status_code_comparisons_are_read_in_attributes_and_dwl_files(project):
+    config(
+        project,
+        '<http:request-config name="c"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f"><choice><when expression="#[attributes.statusCode == \'201\']"><logger/></when>'
+        "</choice></flow>",
+    )
+    write(
+        project,
+        "src/main/resources/dw/check.dwl",
+        "%dw 2.0\n// attributes.statusCode == '1'\n---\nattributes.statusCode != '204'\n",
+    )
+    found = findings(project, "status-code-text")
+    assert [(f["file"], f["line"]) for f in found] == [
+        ("src/main/mule/extra.xml", 3),
+        ("src/main/resources/dw/check.dwl", 4),
+    ]
