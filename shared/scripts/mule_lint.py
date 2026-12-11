@@ -44,6 +44,12 @@ cheap to find before Maven runs:
   condition is always false (``!=``: always true). ``~=``, ``as String`` and
   other paths, such as ``payload.statusCode``, are not reported.
 
+- ``error-mapping-any``: an ``error-mapping`` without ``sourceType`` (or with
+  an empty one). Warning: the mapping then takes every error of the operation
+  (the schema default is ``ANY``), so connectivity and timeout errors also
+  become the target type (measured on Mule 4.9.9). Mapping every error can be
+  intended: ``sourceType="ANY"`` says so and is not reported.
+
 Output: {"check", "status", "complete", "findings"}. Each finding has the fields
 of the other check scripts plus ``rule``, the name of the check that found it. status is "errors" when a
 finding has severity error, otherwise "clean"; warnings do not change it.
@@ -176,6 +182,7 @@ class ConfigFile:
     # Per error-handler element, its on-error-propagate and on-error-continue children in order:
     # (element name, type or None, has a when condition, line). An <on-error ref=...> is (on-error, None, True, line).
     error_handlers: list[list[tuple[str, str | None, bool, int]]] = field(default_factory=list)
+    error_mappings: list[tuple[str | None, str | None, int]] = field(default_factory=list)  # (source, target, line)
 
 
 class _UnsupportedError(Exception):
@@ -226,6 +233,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
+        if uri == CORE and local == "error-mapping":
+            config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line))
         starts.append(None)
         bodies.append([])
         if depth == 2 and "name" in attributes:
@@ -720,6 +729,24 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
+    """An error-mapping without sourceType, which maps every error of the operation."""
+    findings = []
+    for config in configs:
+        for source, target, line in config.error_mappings:
+            if source is not None and source.strip():
+                continue
+            mapped = target or "its target type"
+            message = (
+                f"This error-mapping has no sourceType, so every error of the operation becomes {mapped}, "
+                "including connectivity and timeout errors (measured on Mule 4.9.9: mocked HTTP:CONNECTIVITY and "
+                "HTTP:TIMEOUT both arrived as the target type). Set sourceType to the error you mean, such as "
+                'HTTP:NOT_FOUND, or write sourceType="ANY" when every error should be mapped.'
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-mapping-any"))
+    return findings
+
+
 def lint(project: Path) -> dict[str, Any]:
     """Run every check on the project and return the result as a JSON-ready dictionary."""
     root = project / "src" / "main" / "mule"
@@ -759,6 +786,7 @@ def lint(project: Path) -> dict[str, Any]:
         property_findings, complete = check_properties(configs, project)
         findings += property_findings
     findings += check_error_handlers(configs)
+    findings += check_error_mappings(configs)
     findings += check_status_code_text(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings

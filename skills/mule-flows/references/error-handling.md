@@ -28,7 +28,7 @@ Use the namespace from the conventions (`APP` by default), never a connector nam
   </http:request>
   ```
 
-Always set `sourceType`. Without it the mapping takes every error of the operation (the schema default is `ANY`). Measured on Mule 4.9.9: with `<error-mapping targetType="APP:MAPPED"/>` on an `http:request`, a mocked `HTTP:CONNECTIVITY` and a mocked `HTTP:TIMEOUT` both arrived as `APP:MAPPED`, so the handlers for those two types never ran.
+Always set `sourceType`. Without it the mapping takes every error of the operation (the schema default is `ANY`). Measured on Mule 4.9.9: with `<error-mapping targetType="APP:MAPPED"/>` on an `http:request`, a mocked `HTTP:CONNECTIVITY` and a mocked `HTTP:TIMEOUT` both arrived as `APP:MAPPED`, so the handlers for those two types never ran. `mule_lint.py` warns about such a mapping (`error-mapping-any`); write `sourceType="ANY"` when you mean every error.
 
 If you remove the last `raise-error` or `error-mapping` that produces a type, every handler that names it fails validation with `Could not find error 'APP:...'`. Remove or change those handlers too.
 
