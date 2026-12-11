@@ -51,9 +51,9 @@ Load only the reference you need:
 
 | You are working on | Read |
 |---|---|
-| HTTP listener or request, OAuth client credentials on a request and token errors, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, a request body that allows more than one type, encoded characters in the path, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
+| HTTP listener or request, OAuth client credentials on a request and token errors, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, a request body that allows more than one type, encoded characters in the path, special characters in path parameters (`http:uri-params`), redirects, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
 | Write or change a RAML or OAS contract: who may change it, what decides its content, optional, null, open types and patterns | [api-contracts.md](references/api-contracts.md) |
-| Error handlers, error mappings, raised errors, retries with `until-successful`, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read | [error-handling.md](references/error-handling.md) |
+| Error handlers, error mappings, raised errors, retries with `until-successful`, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read, a reply or an input without the fields the flow needs | [error-handling.md](references/error-handling.md) |
 | Flows, sub-flows, loops over pages (use `foreach`, not a flow that calls itself), variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
 | SOAP services: Web Service Consumer or HTTP, RPC WSDLs, the envelope and WS-Security, reading replies and faults | [soap.md](references/soap.md) |
 | Kafka listener, batch listener, publish, consume: ack modes and redelivery, retry and dead-letter publish, defaults that can lose records, binary headers | [kafka.md](references/kafka.md) |
@@ -75,7 +75,7 @@ A refused script, pipe or combined command does not mean that the check commands
    python3 <skill-dir>/scripts/mule_lint.py --project .
    ```
 
-   Exit 1 (`"status": "errors"`): a file is not well-formed XML or uses an undeclared namespace prefix, or an error handler can never run (`unreachable-handler`: an earlier handler without `when` takes all of its errors, such as `type="ANY"` above a specific type). Fix it before you run Maven. Warnings (`config-ref`, `property`, `dw-module`) do not fail the check. Fix each one that is a typo or a missing definition. A `property` warning is expected for a value that `pom.xml` sets for tests (for example a dynamic port or `mule.env`) or that the deployment supplies. If `"complete"` is `false`, a file could not be read: the findings say which, and that file is unchecked.
+   Exit 1 (`"status": "errors"`): a file is not well-formed XML or uses an undeclared namespace prefix, or an error handler can never run (`unreachable-handler`: an earlier handler without `when` takes all of its errors, such as `type="ANY"` above a specific type), or a status code is compared with a string (`status-code-text`: `attributes.statusCode == '401'` is always false, because the status code is a Number; write `== 401`). Fix it before you run Maven. Warnings (`config-ref`, `property`, `dw-module`) do not fail the check. Fix each one that is a typo or a missing definition. A `property` warning is expected for a value that `pom.xml` sets for tests (for example a dynamic port or `mule.env`) or that the deployment supplies. If `"complete"` is `false`, a file could not be read: the findings say which, and that file is unchecked.
 
 2. **Maven validation** (a few seconds):
 

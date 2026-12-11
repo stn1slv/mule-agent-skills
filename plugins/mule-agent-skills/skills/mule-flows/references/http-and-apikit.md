@@ -28,7 +28,18 @@ On an operation the reconnection strategy is a bare `reconnect`. On a connection
 </http:request>
 ```
 
-`http:query-params` encodes each value once, so give it the decoded value. Measured on Mule 4.9.9 against a local listener, reading the decoded `queryParams` on the server: the value `a+b&c=d e` arrived as `a+b&c=d e`, but the already encoded value `a%2Bb%26c%3D` (a skip token copied from a next-page link) arrived as `a%2Bb%26c%3D` instead of `a+b&c=`, because its `%` was encoded again. To follow a next-page link, decode the token first, or pass the full absolute link unchanged as `url` (a `url` ignores the host, port and base path of the configuration): the `url` kept its encoding, and the server read `a+b&c=`. This was measured for `http:query-params` and for a `url` without `config-ref`, not for `http:uri-params` or the `path`.
+`http:query-params` encodes each value once, so give it the decoded value. Measured on Mule 4.9.9 against a local listener, reading the decoded `queryParams` on the server: the value `a+b&c=d e` arrived as `a+b&c=d e`, but the already encoded value `a%2Bb%26c%3D` (a skip token copied from a next-page link) arrived as `a%2Bb%26c%3D` instead of `a+b&c=`, because its `%` was encoded again. To follow a next-page link, decode the token first, or pass the full absolute link unchanged as `url` (a `url` ignores the host, port and base path of the configuration): the `url` kept its encoding, and the server read `a+b&c=`. This was measured for `http:query-params` and for a `url` without `config-ref`, not for the `path`; `http:uri-params` follows below.
+
+`http:uri-params` encodes only spaces, so wrap each value in `encodeURIComponent` (from `dw::core::URL`). Measured on Mule 4.9.9 with HTTP connector 1.11.1 against a local listener with the path `/items/{id}`. Without `encodeURIComponent`, `a b` arrived as `a b`, but `a+b` arrived as `a b`, `a?b#c` arrived as `a` (the rest became the query and the fragment), `50%` failed with `MULE:UNKNOWN` ("Malformed escape pair"), and `a/b` and `ä` gave 404. With `encodeURIComponent`, `a b`, `a+b`, `a?b#c`, `50%` and `ä` all arrived unchanged. A `/` in a value did not reach the listener in either form (404, also as `%2F`), so send such a value as a query parameter or in the body. A value that is already encoded, such as `a%2Fb`, is sent unchanged without `encodeURIComponent` and encoded again with it, so encode the decoded value once:
+
+```xml
+<http:uri-params><![CDATA[#[import encodeURIComponent from dw::core::URL
+output application/java
+---
+{id: encodeURIComponent(vars.orderId)}]]]></http:uri-params>
+```
+
+`http:request` follows redirects by default: measured, a `302` with a `Location` header was followed, and the flow received the `200` of the new location. With `followRedirects="false"`, the flow received the `302` itself, also without a response validator: the default validator did not fail the request on a `302`. The redirected request keeps its headers: measured, a `302` from `localhost` to `127.0.0.1` sent `Authorization: Bearer ...` to the new host. So set `followRedirects="false"` on every request that carries credentials, such as an `Authorization` header or an API key, and when the redirect itself is the answer; then handle a `3xx` status like any other unexpected status.
 
 ## Element order inside `http:listener`
 

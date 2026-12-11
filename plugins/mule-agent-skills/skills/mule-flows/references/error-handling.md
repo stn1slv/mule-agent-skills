@@ -113,6 +113,35 @@ if (reply.success) reply.result else { unreadable: true }]]></ee:set-payload>
 
 `as Object` accepts a JSON object; when the system answers with a JSON array, use `as Array` instead.
 
+## A reply or an input without the fields you need
+
+A readable body that lacks a field the flow needs fails nothing at first. DataWeave gives `null` for a missing field, a field inside it, `null map ...` and `upper(null)`, so the `null` travels on: into a request, a database or a reply. Some later step may fail with an unclear error: `"id-" ++ null` fails, and `null as Number` fails with `Cannot coerce Null (null) to Number`. Measured on Mule 4.9.9. The `mule-dataweave` skill lists the `null` rules.
+
+Check the fields you need where the data enters the application:
+
+- a `2xx` reply from another system, once the body can be read (see the section above);
+- every input that APIkit does not validate against the API specification: Kafka, JMS and VM messages, files, data that a scheduler reads, a listener without APIkit, and a query parameter or header that the specification does not declare.
+
+Raise one error that names every missing field, such as `APP:INVALID_REPLY` for a reply or `APP:BAD_REQUEST` for an input, and map it to the response the specification asks for. Measured on Mule 4.9.9: this check raised `APP:INVALID_REPLY` with the description `The reply has no amount` for `{"orderId": "o1", "amount": null}`, and passed `{"orderId": "o1", "amount": 0}`.
+
+```xml
+<ee:transform doc:name="Find missing fields">
+  <ee:variables>
+    <ee:set-variable variableName="missing"><![CDATA[%dw 2.0
+output application/java
+---
+["orderId", "amount"] filter (field) -> payload[field] == null]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<choice doc:name="Fields missing?">
+  <when expression="#[!isEmpty(vars.missing)]">
+    <raise-error type="APP:INVALID_REPLY" description="#['The reply has no ' ++ (vars.missing joinBy ', ')]"/>
+  </when>
+</choice>
+```
+
+Check a value's form too when the flow depends on it, such as a number, a date or one of a few allowed values: `as Number` and `as Date` fail on text that does not match, with a `MULE:EXPRESSION` error and a message such as `Cannot coerce String (abc) to Number`.
+
 ## Error responses
 
 With the `problem-details` convention, the error response body has `type`, `title`, `status`, `detail` and `correlationId`. `type` is a reserved word in DataWeave, so quote it as a key:
