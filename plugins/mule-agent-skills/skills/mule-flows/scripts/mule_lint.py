@@ -791,14 +791,14 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
 # Infix calls that take everything up to the end of the expression as their right operand, "and" and "or" too.
 _INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=\s)")
 # What can end the left operand of an infix call: a name, a number, a closing bracket or a string or regex.
-_OPERAND_END = re.compile(r"[\w)\]}\"'`/]")
+_OPERAND_END = re.compile(r"[\w$)\]}\"'`/]")
 _NOT_OPERANDS = frozenset(
     {"and", "or", "not", "if", "else", "do", "var", "fun", "case", "match", "unless", "otherwise"}
 )
-_ENDS = re.compile(r",|;|->|---|\b(?:else|var|fun|case|type|ns|import|output|using)\b")
+_ENDS = re.compile(r",|;|->|---|(?<![.$#@*&])\b(?:else|var|fun|case|type|ns|import|output|using)\b")
 _LOGICAL = re.compile(r"\b(?P<op>and|or)\b(?!\s*:)")
 # After the name of an infix call: a key (contains: ...) or a comparison (matches > 0) means a field or a variable.
-_NOT_INFIX_AFTER = re.compile(r"\s*[:<>=!~]")
+_NOT_INFIX_AFTER = re.compile(r"\s*(?:!=|~=|[<>=:])")
 
 
 def _infix_logical(text: str) -> list[tuple[int, str, str]]:
@@ -810,7 +810,7 @@ def _infix_logical(text: str) -> list[tuple[int, str, str]]:
         previous = re.search(r"(\w+)$", before)
         if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
             continue  # a prefix call such as contains(a, b), or the start of an expression
-        if _NOT_INFIX_AFTER.match(masked, match.end()):
+        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
             continue
         depth, index = 0, match.end()
         while index < len(masked):
