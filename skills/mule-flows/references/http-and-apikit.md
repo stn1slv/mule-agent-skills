@@ -73,7 +73,7 @@ Inside `http:response` and `http:error-response`, `http:body` comes before `http
 ```
 
 - `basePath` on the configuration is the prefix of every request that uses it. The `path` of `http:request` is the rest of the path: do not repeat the base path in it.
-- `responseTimeout` is in milliseconds. It exists on the configuration and on `http:request`. Read it from a property.
+- `responseTimeout` is in milliseconds. It exists on the configuration and on `http:request`. Read it from a property. When the called application retries, the caller's timeout must cover those retries: see `multi-app.md` of `mule-interface`.
 - `sendCorrelationId` is `AUTO`, `ALWAYS` or `NEVER`; the configuration default is `AUTO`. With `AUTO` the request already sends the `x-correlation-id` header; you do not need to add it yourself.
 - Every `${...}` needs a definition in each environment's property file.
 

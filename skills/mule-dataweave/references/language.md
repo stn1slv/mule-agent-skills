@@ -59,9 +59,12 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
   | Expression | Result |
   |---|---|
   | `["a", "b"] contains "a" and false` | fails: "Cannot coerce String (a) to Boolean" (`contains` takes `"a" and false`) |
+  | `vars.flags contains vars.flag or true`, with `flags` `[false]` and `flag` `false` | `false`, without an error: `contains` takes `vars.flag or true`. `(vars.flags contains vars.flag) or true` is `true` |
   | `"ab" == "a" ++ "b"` | `"falseb"`, without an error: `("ab" == "a") ++ "b"` |
   | `[1, 2, 3] map (n) -> {v: n} filter ($.v > 1)` | fails: "You called the function 'filter' with these arguments: 1: Object" (the `filter` is inside the lambda) |
   | `([1, 2, 3] map (n) -> {v: n}) filter ($.v > 1)` | `[{"v": 2}, {"v": 3}]` |
+
+  `startsWith`, `endsWith` and `matches` between two operands behave like `contains`: measured, each one failed with an `and` or `or` after its right operand, also when that operand was a call such as `trim(vars.t)`. `mule_lint.py` reports these (`infix-precedence`).
 
 ## Objects
 
