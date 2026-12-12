@@ -403,7 +403,7 @@ wheels = [
 
 [[package]]
 name = "mule-agent-skills"
-version = "0.6.4"
+version = "0.6.5"
 source = { virtual = "." }
 
 [package.dev-dependencies]
