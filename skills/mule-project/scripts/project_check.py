@@ -1363,6 +1363,26 @@ def start(
 # ---------------------------------------------------------------- main
 
 
+# The reference of this skill that explains a group of rules, named at the first finding of each rule.
+RULE_REFERENCES = (
+    (("akv-",), "azure-key-vault.md"),
+    (("hcv-",), "hashicorp-vault.md"),
+    (("asm-",), "aws-secrets-manager.md"),
+    (("secure-",), "secure-properties.md"),
+    (("env-", "yaml-"), "properties-and-environments.md"),
+    (("artifact",), "pom-and-artifact.md"),
+)
+
+
+def _point_to_references(findings: list[Finding]) -> None:
+    named: set[str] = set()
+    for finding in findings:
+        page = next((page for prefixes, page in RULE_REFERENCES if finding.rule.startswith(prefixes)), None)
+        if page and finding.rule not in named:
+            named.add(finding.rule)
+            finding.message += f" See references/{page}."
+
+
 def check(
     project: Path,
     *,
@@ -1385,6 +1405,7 @@ def check(
     findings += check_aws_secrets_manager(project, configs, refs, settings)
     findings += check_secrets_provider(project, configs)
     findings += check_artifact(project)
+    _point_to_references(findings)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]
     else:

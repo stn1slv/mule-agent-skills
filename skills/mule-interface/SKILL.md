@@ -23,15 +23,29 @@ Before you write each kind of file, load its skill and follow its steps and chec
 
 When one of these skills is not installed or cannot be loaded, do not write the files it covers from memory: stop before you change them, and say which skill to install.
 
+A refused command is not a reason to stop. Before you conclude anything:
+
+- A refused shell command, such as `ls`, `cat` or a combined command, does not mean that the skills' check scripts are refused.
+- A refused read or write of a path outside the folder you work in, such as a temporary folder or a path that misses a folder level, does not mean that reads or writes are refused. Compare the path with the folder you work in, write scratch files under `target/dw-scratch/` of the project, and try again inside that folder.
+- Before you conclude that the checks cannot run, run one check script as a single call in the exact form its skill shows: the full absolute path of the script (on macOS and Linux it starts with `/`; never a relative path), no `cd`, no variables, no pipes, and no quotes around a path that has no spaces. Compare every refused check call with that form, also late in the work, and check that its path starts with the base directory shown when that skill was loaded: a guessed path, such as a default plugin folder, is refused where the real one is allowed.
+- Load each build skill even when the checks cannot run: the skills hold the Mule, DataWeave and MUnit rules, not only the checks.
+- When that exact call is refused too, and someone can answer, stop and show the refused command so that it can be allowed. When no one can answer, or the task asks you to build anyway, build the interface and say at the top of your answer that no checks ran and which command was refused.
+
+## Step 0: Start with a check
+
+Load `mule-flows` now. Make its conventions command your first shell command: a single call in exactly the form the skill shows, with `--project` set to the absolute path of the folder you work in. It shows the team's choices, and it proves that the check commands run here. Some environments allow only these check commands: a refused `ls`, `cat`, `find`, pipe or combined command later on does not change that, so read and search files with your file tools. Do not list or search the local Maven repository (`~/.m2`) either: it is often outside what you may read. Take versions from the existing projects and from `pom-and-artifact.md` of `mule-project`, write the `pom.xml`, and run `mule_validate.py`: when an artifact or version is missing, its message names the versions the local repository has. A refused look into `~/.m2` says nothing about the checks.
+
 ## Step 1: Read
 
 Read the whole specification, to its end. When a read stops before the end of a file, read the rest. In a file with very long lines, search it with a pattern instead.
 
 Then find the machine-readable contracts in the specification's folder and its attachments. Search them by content, not by file name, for `wsdl:definitions`, `soapui-project` (a SoapUI project can contain the WSDL of the service), `openapi:`, `swagger:`, `#%RAML` and `xs:schema`. Open the contracts of the systems that this interface exposes or calls, and take the operations, the SOAP actions, the paths and the schemas from them, not from the examples in the text. A SoapUI project is large and often holds test credentials: search it for `soapAction`, `wsdl:operation` and `xsd:element` instead of reading it whole, and never copy a credential from it.
 
-When the specification links to pages that set rules for the build, such as security, logging, the error format or a shared service the interface must call, read them before the plan. Skip the other links. List a rule page you could not open as an open question.
+When the specification links to pages that set rules for the build, such as security, logging, the error format, an implementation pattern or a shared service the interface must call, read them before the plan. Look for these links also in the header and property tables at the top of the specification, not only in its text. Skip the other links. List a rule page you could not open as an open question.
 
 Then read each application it touches that already exists: `pom.xml`, `src/main/mule`, the API specification, the property files, `mule-conventions.yaml` if there is one, and the tests. When the interface spans more than one application, also read [multi-app.md](references/multi-app.md).
+
+Existing code shows the project's layout and naming, not always the current rules. Before you copy a pattern from it, check that pattern against the skills, for example how it sends secrets, follows redirects, sets timeouts and maps errors. Report a defect you find in existing code instead of repeating it in new flows.
 
 ## Step 2: Plan
 
@@ -41,6 +55,7 @@ Write a short plan in your answer before you change any file:
 - the contract of each API the interface exposes or calls: an existing contract used unchanged, a new one the task asks for or allows, a revision the task asks for, or no machine-readable contract; read the API contracts reference of `mule-flows` to choose;
 - for each requirement of the specification: the flow or element that implements it, and the test that will cover it; keep the specification's own requirement IDs when it has them;
 - the mappings, the errors (which ones, and the status, retry or handling for each), and the properties and secrets per environment;
+- the environments of each application: take them, and the hosts you know, from the specification's deployment and system pages, and plan one property file for each;
 - assumptions: where the specification is silent, the choice you make;
 - open questions: only those whose answer would change the design.
 
@@ -57,7 +72,7 @@ Work one application at a time, callee before caller. In each one:
 
 ## Step 4: Check every application
 
-Run the checks of each skill you used, as that skill describes them, with `--project` set to the application: the lint and the validation of `mule-flows`, the MUnit run and the coverage check of `mule-munit`, `dw_run.py` of `mule-dataweave` for the scripts you wrote, and `project_check.py` of `mule-project` for every environment. Fix what they report and run them again until they pass. Do not finish with a failing check. When a check cannot run, say which one and why.
+Run the checks of each skill you used, as that skill describes them, with `--project` set to the application: the lint and the validation of `mule-flows`, the MUnit run and the coverage check of `mule-munit`, `dw_run.py` of `mule-dataweave` for the scripts you wrote, and `project_check.py` of `mule-project` for every environment. Fix what they report and run them again until they pass. Do not finish with a failing check. When a check cannot run, say which one and why. A check cannot run only when its own call, in the exact form of Step 0, was refused or failed: quote that call. A refused `ls`, `cd`, `find`, loop or file search is not such a reason. Before you write that no checks ran, call the lint of `mule-flows` on each application now, in that form.
 
 ## Step 5: Report
 
@@ -76,4 +91,5 @@ End with:
 - the final status of each check, per application;
 - what the specification asks for that you did not build, and why;
 - the assumptions you made and the questions that are still open;
-- the properties and secrets that each environment must supply.
+- the properties and secrets that each environment must supply;
+- one line per rule area of the pages from Step 1 (security between the layers and to the systems, API registration, logging, the error format, the implementation pattern): met, not met, or left to a platform policy, and why. Name a rule you did not build even when the existing code does not build it either.

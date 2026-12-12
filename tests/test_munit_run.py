@@ -835,7 +835,7 @@ def test_coverage_lists_the_flows_no_test_ran(project, monkeypatch):
         "uncovered_truncated": False,
         "selected_tests_only": False,
     }
-    assert 'See "coverage" for details.' in result["findings"][0]["message"]
+    assert 'See "coverage" for details, and references/coverage.md' in result["findings"][0]["message"]
 
 
 def test_coverage_data_from_an_earlier_run_is_not_used(project, monkeypatch):

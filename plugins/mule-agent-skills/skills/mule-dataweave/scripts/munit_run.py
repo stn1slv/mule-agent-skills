@@ -775,7 +775,8 @@ def _run_once(
                 subset = " Only the tests selected with --test ran, which lowers coverage." if test else ""
                 message = (
                     f"All {executed} tests passed, but the project fails the build on coverage: "
-                    f'{"; ".join(below)}.{subset} See "coverage" for details.'
+                    f'{"; ".join(below)}.{subset} See "coverage" for details, and references/coverage.md of the '
+                    "mule-munit skill for what counts."
                 )
                 findings = [Finding(CHECK, "error", message)]
             else:

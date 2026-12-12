@@ -122,7 +122,7 @@ Check the fields you need where the data enters the application:
 - a `2xx` reply from another system, once the body can be read (see the section above);
 - every input that APIkit does not validate against the API specification: Kafka, JMS and VM messages, files, data that a scheduler reads, a listener without APIkit, and a query parameter or header that the specification does not declare.
 
-Raise one error that names every missing field, such as `APP:INVALID_REPLY` for a reply or `APP:BAD_REQUEST` for an input, and map it to the response the specification asks for. Measured on Mule 4.9.9: this check raised `APP:INVALID_REPLY` with the description `The reply has no amount` for `{"orderId": "o1", "amount": null}`, and passed `{"orderId": "o1", "amount": 0}`.
+Raise one error that names every missing field, such as `APP:INVALID_REPLY` for a reply or `APP:BAD_REQUEST` for an input, and map it to the response the specification asks for. Measured on Mule 4.9.9: this check raised `APP:INVALID_REPLY` with the description `The reply has no amount` for `{"orderId": "o1", "amount": null}`, and passed `{"orderId": "o1", "amount": 0}`. Check only the fields that the system's contract marks as required and that your mapping needs: a field that the contract marks as optional can be absent from a valid reply, so map it with a default instead of raising an error.
 
 ```xml
 <ee:transform doc:name="Find missing fields">

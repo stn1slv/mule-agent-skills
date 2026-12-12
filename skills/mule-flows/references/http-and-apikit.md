@@ -39,7 +39,7 @@ output application/java
 {id: encodeURIComponent(vars.orderId)}]]]></http:uri-params>
 ```
 
-`http:request` follows redirects by default: measured, a `302` with a `Location` header was followed, and the flow received the `200` of the new location. With `followRedirects="false"`, the flow received the `302` itself, also without a response validator: the default validator did not fail the request on a `302`. The redirected request keeps its headers: measured, a `302` from `localhost` to `127.0.0.1` sent `Authorization: Bearer ...` to the new host. So set `followRedirects="false"` on every request that carries credentials, such as an `Authorization` header or an API key, and when the redirect itself is the answer; then handle a `3xx` status like any other unexpected status.
+`http:request` follows redirects by default: measured, a `302` with a `Location` header was followed, and the flow received the `200` of the new location. With `followRedirects="false"`, the flow received the `302` itself, also without a response validator: the default validator did not fail the request on a `302`. The redirected request keeps its headers: measured, a `302` from `localhost` to `127.0.0.1` sent `Authorization: Bearer ...` to the new host. Credentials from the configuration go along too: measured on Mule 4.9.9 with HTTP connector 1.11.1 and OAuth module 1.1.26, the new host received the header of a `default-header`, of `basic-authentication` with `preemptive="true"` and the token of an OAuth `client-credentials-grant-type`. So set `followRedirects="false"` on every request that carries credentials, such as an `Authorization` header or an API key, and when the redirect itself is the answer; then handle a `3xx` status like any other unexpected status. `followRedirects="false"` on the `http:request-config` applies to its requests (measured), and `followRedirects` on a request overrides it. `mule_lint.py` warns about such a request (`credentials-redirect`).
 
 ## Element order inside `http:listener`
 
@@ -95,7 +95,7 @@ A backend that needs an OAuth 2.0 token (client credentials) gets it from the OA
 </http:request-config>
 ```
 
-Scopes go in the `scopes` attribute of `oauth:client-credentials-grant-type`. The OAuth module schema (1.1.30) has no `oauth:scopes` child element.
+Scopes go in the `scopes` attribute of `oauth:client-credentials-grant-type`. The OAuth module schema (1.1.30) has no `oauth:scopes` child element. Do not take 1.1.30 for a project on Mule 4.9.9 with Mule Maven plugin 4.3.0: measured, `process-classes` fails with "EnumConstantNotPresentException: org.mule.sdk.api.meta.JavaVersion.JAVA_25"; 1.1.26 works.
 
 Measured on Mule 4.9.9 with OAuth module 1.1.24, in MUnit tests with lazy and with eager start: a token endpoint that answered 503, one that answered 401 and one that refused the connection all gave `HTTP:SECURITY` on the first request ("Error response when calling token URL ..." for the two answers). The application started in all three cases; the token was fetched with the first request. A retry rule that treats `HTTP:SECURITY` as temporary therefore also retries wrong credentials. In the probe each request configuration had its own token manager; whether a token from an earlier test is reused in a shared one was not measured.
 

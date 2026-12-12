@@ -13,6 +13,8 @@ No Maven, so it is fast. Output: `check`, `status` (`clean` or `errors`), `compl
 - `unreachable-handler` (error): an `on-error-propagate` or `on-error-continue` can never run, because an earlier handler of the same error handler has no `when` and takes all of its errors.
 - `status-code-text` (error): `attributes.statusCode` is compared with `==` or `!=` to a string, such as `'401'`. The status code is a Number, so the condition is always false (`!=`: always true).
 - `error-mapping-any` (warning): an `error-mapping` has no `sourceType`, so it maps every error of the operation, connectivity and timeout errors too. Set the type you mean; write `sourceType="ANY"` when mapping every error is intended.
+- `kafka-attribute` (error): a Kafka connection has a `bootstrapServers` or `topicPatterns` attribute. The schema accepts it, but Mule reads a fixed or `${...}` value as the name of another element and refuses a `#[...]` value, so the application does not start. Use the child elements `kafka:bootstrap-servers` and `kafka:topic-patterns` ([kafka.md](kafka.md)).
+- `credentials-redirect` (warning): an `http:request` sends credentials (an `Authorization`, API key or client secret header, or authentication or such a default header in its configuration) and follows redirects, so a redirect to another host receives them. Set `followRedirects="false"` on the request or on its `http:request-config`. Headers taken from a variable (`#[vars.headers]`) count when the project sets that variable to a map with such a header.
 
 `complete: false` means a file could not be analysed; the findings say which.
 

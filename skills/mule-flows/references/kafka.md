@@ -13,6 +13,40 @@ This page lists what was read from the Kafka connector 4.12.2 (its schema, which
 </kafka:publish>
 ```
 
+## Connection configuration
+
+Give the bootstrap servers and the topics of a consumer as child elements. Measured on Mule 4.9.9 with connector 4.12.2, without a broker: this form passed `mule_validate.py`, and the application started in MUnit, also with `--check-all-flows`.
+
+```xml
+<kafka:consumer-config name="kafka-consumer-config">
+  <kafka:consumer-sasl-plain-connection groupId="${kafka.groupId}" username="${kafka.username}" password="${kafka.password}">
+    <tls:context>
+      <tls:trust-store insecure="false"/>
+    </tls:context>
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="${kafka.bootstrapServers}"/>
+    </kafka:bootstrap-servers>
+    <kafka:topic-patterns>
+      <kafka:topic-pattern value="${kafka.topic.in}"/>
+    </kafka:topic-patterns>
+  </kafka:consumer-sasl-plain-connection>
+</kafka:consumer-config>
+
+<kafka:producer-config name="kafka-producer-config">
+  <kafka:producer-sasl-plain-connection username="${kafka.username}" password="${kafka.password}" producerAck="ALL" idempotence="true">
+    <tls:context>
+      <tls:trust-store insecure="false"/>
+    </tls:context>
+    <kafka:bootstrap-servers>
+      <kafka:bootstrap-server value="${kafka.bootstrapServers}"/>
+    </kafka:bootstrap-servers>
+  </kafka:producer-sasl-plain-connection>
+</kafka:producer-config>
+```
+
+- The schema also accepts a `bootstrapServers` attribute, but Mule reads its value as the name of another element. Measured: `bootstrapServers="localhost:1"` passed `mule_validate.py` and the default (lazy) MUnit run, and the application did not start with `--check-all-flows` ("Element 'localhost:1' is not defined in the Mule Registry"). A `topicPatterns` attribute fails in the same way ("Element 'probe.in' is not defined in the Mule Registry"). An expression such as `bootstrapServers="#[['localhost:1']]"` or `topicPatterns="#[['probe.in']]"` fails even in the default MUnit run ("An expression value was given for parameter ... but it doesn't support expressions"). Use the child elements for both. `mule_lint.py` reports both attributes (`kafka-attribute`).
+- `topic` and `topics` attributes on the connection or on a listener fail schema validation (`cvc-complex-type.3.2.2`).
+
 ## Connection defaults that can lose records
 
 - `producerAck` defaults to `NONE` (acks=0): `kafka:publish` returns before the broker stores the record, and a record the broker rejects is lost without an error. Measured: a publish of 600 bytes to a topic that accepts at most 200 bytes returned normally with `NONE`, and the topic stayed empty; with `producerAck="ALL"` the same publish raised `KAFKA:INPUT_TOO_LARGE`. When a publish must not be lost, for example a copy to a retry or dead-letter topic, set `producerAck="ALL"`, and `idempotence="true"` so a resent record is not stored twice.
@@ -73,6 +107,8 @@ Read from the connector classes (`KafkaRecordAttributes`) and measured:
 - the event's `attributes` hold only `consumerCommitKey`;
 - with `AUTO` and a propagated error, nothing was committed and the whole batch came again about every 0.5 seconds.
 
+So one record that cannot be read blocks the whole batch. Read each record inside `dw::Runtime::try`, and send a record that fails to the dead-letter topic with its raw value, then process the others. `read(...) default null` does not help: `default` does not catch a read error. Measured without a broker: a record value that is not JSON stopped the reading script (`ReadExecutionException`), a record without a key failed on `as String` ("Cannot coerce Null to String"), and in MUnit the `MULE:EXPRESSION` error left the batch flow. A tombstone (null payload, see above) needs the same check.
+
 Build the test data of a mocked batch in the same shape: an array of objects with a binary `payload` and record `attributes`.
 
 ## `kafka:consume`
@@ -85,6 +121,7 @@ Build the test data of a mocked batch in the same shape: an array of objects wit
 
 - `kafka:publish` with no reachable broker raised `KAFKA:CONNECTIVITY` only after 60 seconds, with a null `error.description`. Mock every publish in MUnit.
 - A `kafka:message-listener` with no reachable broker did not stop the application from starting, also with `--check-all-flows`.
+- A test that starts a Kafka listener with `munit:enable-flow-source` failed after 60 seconds with "Timeout expired while fetching topic metadata", for the single and the batch listener, with SASL and plain connections. Instead, call the listener flow itself with `flow-ref` and an event in the shape of the listener's output: the source does not start, the processors run, and the flow counts for coverage (measured with a batch listener flow and no broker).
 
 ## Verify in your environment
 

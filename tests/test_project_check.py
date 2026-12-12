@@ -1136,3 +1136,15 @@ def test_an_import_from_outside_the_project_hides_the_secrets_provider_finding(t
 def test_an_invalid_team_file_does_not_stop_project_check(tmp_path):
     root = team_file(akv_project(tmp_path, ONE), "azure-keyvault")
     assert "secrets-provider" not in rules(project_check.check(root))
+
+
+def test_the_first_finding_of_a_rule_names_its_reference():
+    findings = [
+        project_check.Finding("error", "akv-config-missing", "First."),
+        project_check.Finding("error", "akv-config-missing", "Second."),
+        project_check.Finding("warning", "secrets-provider", "Other."),
+    ]
+    project_check._point_to_references(findings)
+    assert findings[0].message == "First. See references/azure-key-vault.md."
+    assert findings[1].message == "Second."
+    assert findings[2].message == "Other."

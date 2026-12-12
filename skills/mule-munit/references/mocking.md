@@ -12,7 +12,7 @@ A mock replaces one processor: `processor` is the element name with its prefix, 
     <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
   </munit-tools:with-attributes>
   <munit-tools:then-return>
-    <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+    <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]" mediaType="application/json"/>
   </munit-tools:then-return>
 </munit-tools:mock-when>
 ```
@@ -26,7 +26,7 @@ A mock replaces one processor: `processor` is the element name with its prefix, 
 
 ```xml
 <munit-tools:then-return>
-  <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+  <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]" mediaType="application/json"/>
   <munit-tools:attributes value="#[{statusCode: 200}]"/>
   <munit-tools:variables>
     <munit-tools:variable key="etag" value="#['v1']"/>
@@ -34,7 +34,7 @@ A mock replaces one processor: `processor` is the element name with its prefix, 
 </munit-tools:then-return>
 ```
 
-Load files as [suites-and-events.md](suites-and-events.md) describes: `readUrl` without `mediaType`, or `getResourceAsString` with it.
+For the payload of a mock, load the file with `getResourceAsString` and give its `mediaType`, as above. Do not use `readUrl` there: a mock payload without `mediaType` keeps the media type of the payload before the call. Measured on Mule 4.9.9 with MUnit 3.4.0, with a JSON array returned by a mocked `http:request` and read with `payload map $.status`: `readUrl(...)` without `mediaType` failed when the payload before the request was JSON or text (`'application/json' requires a Stream Compatible content but found ... ArrayList`), and passed only when it was a Java value. `readUrl` with `mediaType="application/json"` failed too. [suites-and-events.md](suites-and-events.md) has the other places to load files.
 
 A mock must return what the real processor returns, in the same type. Measured with a mocked `http:request` and a flow that reads `payload.id` and `payload as String`:
 
