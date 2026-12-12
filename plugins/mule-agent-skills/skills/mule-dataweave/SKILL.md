@@ -88,7 +88,7 @@ python3 <skill-dir>/scripts/mule_validate.py --project .
 python3 <skill-dir>/scripts/munit_run.py --project . --check-all-flows
 ```
 
-The lint warns about a DataWeave module that does not exist (`dw-module`). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
+The lint warns about a DataWeave module that does not exist (`dw-module`), and reports `contains`, `startsWith`, `endsWith` or `matches` that runs into an `and` or `or` without parentheses (`infix-precedence`, an error). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
 
 A refused script, pipe or combined command does not mean that these commands are refused: run each one anyway, as a single call in the form shown. Do not finish without the results of `dw_run.py` and the checks, unless a command itself was refused, and then say which one.
 

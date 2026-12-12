@@ -32,10 +32,12 @@ cheap to find before Maven runs:
   never run, because an earlier handler of the same error-handler has no
   ``when`` condition and takes every error (``type="ANY"`` or no type) or every
   type of this one. Error: the handler is dead code, and the error goes to the
-  earlier handler instead. Types are compared as written; a type with ``*`` or
-  a property placeholder, an ``on-error ref``, and the error type hierarchy
-  (for example ``MULE:CONNECTIVITY`` before ``HTTP:CONNECTIVITY``) are not
-  judged.
+  earlier handler instead. A type without a namespace is a ``MULE:`` type, and
+  the measured parents count: ``HTTP:UNAUTHORIZED`` and ``HTTP:FORBIDDEN`` are
+  under ``HTTP:CLIENT_SECURITY``, ``MULE:CLIENT_SECURITY`` and
+  ``MULE:SECURITY``; ``HTTP:CONNECTIVITY`` is under ``MULE:CONNECTIVITY``
+  (Mule 4.9.9, HTTP connector 1.11.1). Other parents, a type with ``*`` or a
+  property placeholder, and an ``on-error ref`` are not judged.
 
 - ``status-code-text``: ``attributes.statusCode`` (also through ``message.``
   or ``error.errorMessage.``) compared with ``==`` or ``!=`` to a string, such
@@ -43,6 +45,13 @@ cheap to find before Maven runs:
   and a Number never equals a string (measured on Mule 4.9.9), so the
   condition is always false (``!=``: always true). ``~=``, ``as String`` and
   other paths, such as ``payload.statusCode``, are not reported.
+
+- ``infix-precedence``: ``contains``, ``startsWith``, ``endsWith`` or
+  ``matches`` written between two operands, whose right operand runs into an
+  ``and`` or ``or`` that is not inside parentheses, such as
+  ``payload.tags contains "a" and vars.ok``. Error: the call takes the
+  ``and`` and what follows as its operand, so the expression fails or, with a
+  Boolean operand, gives a wrong value (measured on Mule 4.9.9).
 
 - ``error-mapping-any``: an ``error-mapping`` without ``sourceType`` (or with
   an empty one). Warning: the mapping then takes every error of the operation
@@ -747,16 +756,21 @@ STATUS_TEXT = (
 )
 
 
-def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Finding]:
-    """A status code of the message attributes, a Number, compared with == or != to a string."""
+def _dataweave_sources(configs: list[ConfigFile], project: Path) -> list[tuple[str, str, int]]:
+    """(file, DataWeave text, its first line) for each script of the configuration files and each .dwl file."""
     resources = project / "src" / "main" / "resources"
     sources = [(c.path, text, line) for c in configs for text, line in c.scripts]
     for path in sorted(resources.rglob("*.dwl")) if resources.is_dir() else []:
         text = _read_text(path)
         if text is not None:  # check_dataweave_modules reports a file it cannot read
             sources.append((_relative(project, path), text, 1))
+    return sources
+
+
+def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """A status code of the message attributes, a Number, compared with == or != to a string."""
     findings = []
-    for file, text, first in sources:
+    for file, text, first in _dataweave_sources(configs, project):
         masked = _mask(text)
         for pattern in STATUS_TEXT:
             for match in pattern.finditer(text):
@@ -774,7 +788,92 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
     return findings
 
 
+# Infix calls that take everything up to the end of the expression as their right operand, "and" and "or" too.
+_INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=\s)")
+# What can end the left operand of an infix call: a name, a number, a closing bracket or a string or regex.
+_OPERAND_END = re.compile(r"[\w$)\]}\"'`/]")
+_NOT_OPERANDS = frozenset(
+    {"and", "or", "not", "if", "else", "do", "var", "fun", "case", "match", "unless", "otherwise"}
+)
+_ENDS = re.compile(r",|;|->|---|(?<![.$#@*&])\b(?:else|var|fun|case|type|ns|import|output|using)\b")
+_LOGICAL = re.compile(r"\b(?P<op>and|or)\b(?!\s*:)")
+# After the name of an infix call: a key (contains: ...) or a comparison (matches > 0) means a field or a variable.
+_NOT_INFIX_AFTER = re.compile(r"\s*(?:!=|~=|[<>=:])")
+
+
+def _infix_logical(text: str) -> list[tuple[int, str, str]]:
+    """(position, call name, operator) for each infix call whose right operand runs into an "and" or "or"."""
+    masked, with_strings = _mask(text), _mask(text, keep_strings=True)
+    found = []
+    for match in _INFIX.finditer(masked):
+        before = with_strings[: match.start()].rstrip()
+        previous = re.search(r"(\w+)$", before)
+        if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
+            continue  # a prefix call such as contains(a, b), or the start of an expression
+        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+            continue
+        depth, index = 0, match.end()
+        while index < len(masked):
+            char = masked[index]
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0:
+                if _ENDS.match(masked, index):
+                    break
+                logical = _LOGICAL.match(masked, index)
+                if logical and (index == 0 or not (masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&")):
+                    if text[match.end() : index].strip():  # a right operand stands before the and / or
+                        found.append((match.start(), match.group("name"), logical.group("op")))
+                    break
+            index += 1
+    return found
+
+
+def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """An infix call such as contains whose right operand runs into "and" or "or" without parentheses."""
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        for position, name, op in _infix_logical(text):
+            message = (
+                f"'{name} ... {op}': in DataWeave the right operand of {name} runs to the end of the expression, "
+                f'so it takes the \'{op}\' and what follows. Measured on Mule 4.9.9: \'["a"] contains "a" and '
+                'false\' fails ("Cannot coerce String (a) to Boolean"), and with a Boolean operand the result is '
+                f"wrong without an error. Put parentheses around the call: (a {name} b) {op} c."
+            )
+            line = first + text.count("\n", 0, position)
+            findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
+    return findings
+
+
 ANY_TYPES = frozenset({"ANY", "MULE:ANY"})
+# Parent error types, measured on Mule 4.9.9 with HTTP connector 1.11.1 (error.errorType.parentErrorType, and a
+# handler for the parent placed first took the child). Every other HTTP: type measured has MULE:ANY as its parent.
+ERROR_PARENTS = {
+    "HTTP:UNAUTHORIZED": "HTTP:CLIENT_SECURITY",
+    "HTTP:FORBIDDEN": "HTTP:CLIENT_SECURITY",
+    "HTTP:CLIENT_SECURITY": "MULE:CLIENT_SECURITY",
+    "MULE:CLIENT_SECURITY": "MULE:SECURITY",
+    "HTTP:CONNECTIVITY": "MULE:CONNECTIVITY",
+}
+
+
+def _qualified(error_type: str) -> str:
+    """A type without a namespace is a MULE: type (measured: CONNECTIVITY took HTTP:CONNECTIVITY)."""
+    return error_type if ":" in error_type else f"MULE:{error_type}"
+
+
+def _covering(error_type: str, covered: set[str]) -> str | None:
+    """The type in covered that takes error_type: the type itself or one of its measured parents."""
+    current: str | None = _qualified(error_type)
+    while current is not None:
+        if current in covered:
+            return current
+        current = ERROR_PARENTS.get(current)
+    return None
 
 
 def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
@@ -791,8 +890,12 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
                     reason = f"the {catch_all[0]} on line {catch_all[1]} has no condition and takes every error"
                     if catch_all[2]:
                         reason += " (Mule also stops the build: every handler but the last needs a type or a when)"
-                elif judged and types and types <= covered:
-                    reason = "earlier handlers without a condition already take " + ", ".join(sorted(types))
+                elif judged and types and all(_covering(t, covered) for t in types):
+                    takers = {t: _covering(t, covered) for t in sorted(types)}
+                    reason = "earlier handlers without a condition already take " + ", ".join(
+                        t if _qualified(t) == taker else f"{t} (through its parent {taker})"
+                        for t, taker in takers.items()
+                    )
                 else:
                     reason = ""
                 if reason:
@@ -811,7 +914,7 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
                     continue
                 if not types or types & ANY_TYPES:
                     catch_all = catch_all or (local, line, not types)
-                covered |= types
+                covered |= {_qualified(t) for t in types}
     return findings
 
 
@@ -891,6 +994,7 @@ RULE_REFERENCES = {
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "dw-module": ("mule-dataweave", "language.md"),
+    "infix-precedence": ("mule-dataweave", "language.md"),
 }
 
 
@@ -947,6 +1051,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_redirects(configs)
     findings += check_kafka_attributes(configs)
     findings += check_status_code_text(configs, project)
+    findings += check_infix_precedence(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read

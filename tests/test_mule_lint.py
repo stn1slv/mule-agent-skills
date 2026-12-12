@@ -388,8 +388,38 @@ def handlers_flow(handlers: str) -> str:
         ),
         pytest.param(
             '<on-error-continue type="MULE:CONNECTIVITY"/>\n<on-error-continue type="HTTP:CONNECTIVITY"/>',
+            [4],
+            id="a measured parent first",
+        ),
+        pytest.param(
+            '<on-error-continue type="CONNECTIVITY"/>\n<on-error-continue type="HTTP:CONNECTIVITY"/>',
+            [4],
+            id="a parent without a namespace",
+        ),
+        pytest.param(
+            '<on-error-continue type="SECURITY"/>\n<on-error-continue type="HTTP:FORBIDDEN, HTTP:UNAUTHORIZED"/>',
+            [4],
+            id="a grandparent takes every type of the list",
+        ),
+        pytest.param(
+            '<on-error-continue type="CONNECTIVITY"/>\n<on-error-continue type="MULE:CONNECTIVITY"/>',
+            [4],
+            id="the same type with and without a namespace",
+        ),
+        pytest.param(
+            '<on-error-continue type="HTTP:CLIENT_SECURITY"/>\n<on-error-continue type="HTTP:UNAUTHORIZED, APP:X"/>',
             [],
-            id="the type hierarchy is not judged",
+            id="a type of the list still free",
+        ),
+        pytest.param(
+            '<on-error-continue type="MULE:CONNECTIVITY"/>\n<on-error-continue type="HTTP:TIMEOUT"/>',
+            [],
+            id="not a measured parent",
+        ),
+        pytest.param(
+            '<on-error-continue type="HTTP:UNAUTHORIZED"/>\n<on-error-continue type="HTTP:CLIENT_SECURITY"/>',
+            [],
+            id="the child first",
         ),
         pytest.param('<on-error-continue type="APP:*"/>\n<on-error-continue type="APP:X"/>', [], id="a wildcard"),
         pytest.param(
@@ -403,6 +433,13 @@ def test_a_handler_after_one_that_takes_its_errors_never_runs(project, handlers,
     found = findings(project, "unreachable-handler")
     assert [f["line"] for f in found] == lines
     assert all(f["severity"] == "error" and f["file"] == "src/main/mule/extra.xml" for f in found)
+
+
+def test_a_handler_taken_through_a_parent_names_that_parent(project):
+    handlers = '<on-error-continue type="MULE:CLIENT_SECURITY"/>\n<on-error-continue type="HTTP:UNAUTHORIZED"/>'
+    config(project, handlers_flow(handlers))
+    [finding] = findings(project, "unreachable-handler")
+    assert "HTTP:UNAUTHORIZED (through its parent MULE:CLIENT_SECURITY)" in finding["message"]
 
 
 def test_handlers_of_a_try_and_of_a_global_error_handler_are_checked(project):
@@ -483,6 +520,86 @@ def test_status_code_comparisons_are_read_in_attributes_and_dwl_files(project):
     assert [(f["file"], f["line"]) for f in found] == [
         ("src/main/mule/extra.xml", 3),
         ("src/main/resources/dw/check.dwl", 4),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("expression", "reported"),
+    [
+        pytest.param("payload.tags contains 'a' and vars.ok", True, id="contains and"),
+        pytest.param("vars.name startsWith 'x' or vars.name startsWith 'y'", True, id="startsWith or"),
+        pytest.param("vars.name endsWith 'x' or true", True, id="endsWith"),
+        pytest.param("vars.code matches /[0-9]+/ and vars.ok", True, id="matches a regex"),
+        pytest.param("payload.tags contains trim(vars.t) and vars.ok", True, id="a call as the operand"),
+        pytest.param("vars.flags contains vars.flag or true", True, id="a Boolean operand"),
+        pytest.param("if (payload contains 'a' and vars.ok) 1 else 2", True, id="inside a condition"),
+        pytest.param("'abc' contains 'a' and true", True, id="a string on the left"),
+        pytest.param("(payload.tags contains 'a') and vars.ok", False, id="in parentheses"),
+        pytest.param("payload.tags contains ('a' and vars.ok)", False, id="the operator inside the operand"),
+        pytest.param("contains(payload.tags, 'a') and vars.ok", False, id="a prefix call"),
+        pytest.param("payload.contains and vars.ok", False, id="a field named contains"),
+        pytest.param("{ contains: vars.a and vars.b }", False, id="a key named contains"),
+        pytest.param("{ a: payload contains 'x', b: vars.c and vars.d }", False, id="ends at a comma"),
+        pytest.param("if (payload contains 'x') vars.a and vars.b else false", False, id="ends at a parenthesis"),
+        pytest.param("payload contains 'x' and_more", False, id="a longer name"),
+        pytest.param("'payload contains a and b'", False, id="inside a string"),
+        pytest.param("vars.flag default false and vars.ok", False, id="default"),
+        pytest.param("payload map ($ contains 'a') and true", False, id="mapped in parentheses"),
+        pytest.param("payload.items filter ($ contains 'a' and vars.ok)", True, id="dollar on the left"),
+        pytest.param("payload mapObject (v, k) -> ($$ contains 'a' and v)", True, id="double dollar on the left"),
+        pytest.param("vars.flags contains !vars.flag and vars.ok", True, id="a negated operand"),
+        pytest.param("payload contains 'x' == true and vars.ok", True, id="a comparison inside the operand"),
+        pytest.param("vars.a matches != null and vars.ok", False, id="not equal after the name"),
+        pytest.param("payload.ns0#contains and vars.ok", False, id="a namespaced field"),
+        pytest.param("payload.@contains and vars.ok", False, id="an attribute selector"),
+        pytest.param("if (matches and vars.ok) 1 else 2", False, id="a variable named matches"),
+        pytest.param("vars.a matches > 0 and vars.ok", False, id="a comparison after the name"),
+        pytest.param("{ contains : vars.a and vars.b }", False, id="a key with a space"),
+        pytest.param("payload.text contains payload.@and", False, id="an attribute named and"),
+        pytest.param("payload matches /^[0-9]+$/ and vars.ok", True, id="a regex with anchors"),
+    ],
+)
+def test_an_infix_call_that_takes_and_or_or_is_an_error(project, expression, reported):
+    config(project, f'<flow name="f"><logger message="#[{expression.replace(chr(34), "&quot;")}]"/></flow>')
+    found = findings(project, "infix-precedence")
+    assert len(found) == (1 if reported else 0)
+    if reported:
+        assert found[0]["severity"] == "error"
+        assert found[0]["line"] == 2
+        assert found[0]["message"].endswith("See references/language.md of the mule-dataweave skill.")
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param('var hasX = payload contains "x"\nvar ok = vars.a and vars.b\n---\nhasX', id="header lines"),
+        pytest.param('fun f(a) = a contains "x"\ntype T = String\n---\nvars.a or vars.b', id="a fun and a type"),
+        pytest.param(
+            'payload match {\n  case "a" -> payload contains "x"\n  case y if y.ok and y.ready -> true\n}',
+            id="match cases",
+        ),
+    ],
+)
+def test_an_infix_call_ends_at_the_next_declaration_or_case(project, script):
+    write(project, "src/main/resources/dw/check.dwl", f"%dw 2.0\n{script}\n")
+    assert findings(project, "infix-precedence") == []
+
+
+def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
+    config(
+        project,
+        '<flow name="f"><choice><when expression="#[attributes.headers.x contains \'a\' or false]"><logger/></when>'
+        "</choice></flow>",
+    )
+    write(
+        project,
+        "src/main/resources/dw/check.dwl",
+        "%dw 2.0\n// payload contains 'a' and true\n---\n{\n  ok: payload.tags contains 'a' and payload.ok\n}\n",
+    )
+    found = findings(project, "infix-precedence")
+    assert [(f["file"], f["line"]) for f in found] == [
+        ("src/main/mule/extra.xml", 2),
+        ("src/main/resources/dw/check.dwl", 5),
     ]
 
 
