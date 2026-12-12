@@ -1,6 +1,6 @@
 [project]
 name = "mule-agent-skills"
-version = "0.6.3"
+version = "0.6.4"
 description = "Agent Skills for MuleSoft development on Mule 4.9 LTS"
 readme = "README.md"
 license = "Apache-2.0"
