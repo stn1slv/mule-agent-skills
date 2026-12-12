@@ -795,8 +795,10 @@ _OPERAND_END = re.compile(r"[\w)\]}\"'`/]")
 _NOT_OPERANDS = frozenset(
     {"and", "or", "not", "if", "else", "do", "var", "fun", "case", "match", "unless", "otherwise"}
 )
-_ENDS = re.compile(r",|;|->|---|\b(?:else|var|fun|case)\b")
-_LOGICAL = re.compile(r"\b(?P<op>and|or)\b")
+_ENDS = re.compile(r",|;|->|---|\b(?:else|var|fun|case|type|ns|import|output|using)\b")
+_LOGICAL = re.compile(r"\b(?P<op>and|or)\b(?!\s*:)")
+# After the name of an infix call: a key (contains: ...) or a comparison (matches > 0) means a field or a variable.
+_NOT_INFIX_AFTER = re.compile(r"\s*[:<>=!~]")
 
 
 def _infix_logical(text: str) -> list[tuple[int, str, str]]:
@@ -808,6 +810,8 @@ def _infix_logical(text: str) -> list[tuple[int, str, str]]:
         previous = re.search(r"(\w+)$", before)
         if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
             continue  # a prefix call such as contains(a, b), or the start of an expression
+        if _NOT_INFIX_AFTER.match(masked, match.end()):
+            continue
         depth, index = 0, match.end()
         while index < len(masked):
             char = masked[index]
@@ -821,8 +825,9 @@ def _infix_logical(text: str) -> list[tuple[int, str, str]]:
                 if _ENDS.match(masked, index):
                     break
                 logical = _LOGICAL.match(masked, index)
-                if logical and (index == 0 or not (masked[index - 1].isalnum() or masked[index - 1] in "_$.")):
-                    found.append((match.start(), match.group("name"), logical.group("op")))
+                if logical and (index == 0 or not (masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&")):
+                    if text[match.end() : index].strip():  # a right operand stands before the and / or
+                        found.append((match.start(), match.group("name"), logical.group("op")))
                     break
             index += 1
     return found

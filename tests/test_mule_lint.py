@@ -545,6 +545,13 @@ def test_status_code_comparisons_are_read_in_attributes_and_dwl_files(project):
         pytest.param("'payload contains a and b'", False, id="inside a string"),
         pytest.param("vars.flag default false and vars.ok", False, id="default"),
         pytest.param("payload map ($ contains 'a') and true", False, id="mapped in parentheses"),
+        pytest.param("payload.ns0#contains and vars.ok", False, id="a namespaced field"),
+        pytest.param("payload.@contains and vars.ok", False, id="an attribute selector"),
+        pytest.param("if (matches and vars.ok) 1 else 2", False, id="a variable named matches"),
+        pytest.param("vars.a matches > 0 and vars.ok", False, id="a comparison after the name"),
+        pytest.param("{ contains : vars.a and vars.b }", False, id="a key with a space"),
+        pytest.param("payload.text contains payload.@and", False, id="an attribute named and"),
+        pytest.param("payload matches /^[0-9]+$/ and vars.ok", True, id="a regex with anchors"),
     ],
 )
 def test_an_infix_call_that_takes_and_or_or_is_an_error(project, expression, reported):
@@ -555,6 +562,22 @@ def test_an_infix_call_that_takes_and_or_or_is_an_error(project, expression, rep
         assert found[0]["severity"] == "error"
         assert found[0]["line"] == 2
         assert found[0]["message"].endswith("See references/language.md of the mule-dataweave skill.")
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param('var hasX = payload contains "x"\nvar ok = vars.a and vars.b\n---\nhasX', id="header lines"),
+        pytest.param('fun f(a) = a contains "x"\ntype T = String\n---\nvars.a or vars.b', id="a fun and a type"),
+        pytest.param(
+            'payload match {\n  case "a" -> payload contains "x"\n  case y if y.ok and y.ready -> true\n}',
+            id="match cases",
+        ),
+    ],
+)
+def test_an_infix_call_ends_at_the_next_declaration_or_case(project, script):
+    write(project, "src/main/resources/dw/check.dwl", f"%dw 2.0\n{script}\n")
+    assert findings(project, "infix-precedence") == []
 
 
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
