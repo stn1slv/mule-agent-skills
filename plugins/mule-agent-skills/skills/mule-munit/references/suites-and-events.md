@@ -87,7 +87,7 @@ A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a
         <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
       </munit-tools:with-attributes>
       <munit-tools:then-return>
-        <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+        <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]" mediaType="application/json"/>
       </munit-tools:then-return>
     </munit-tools:mock-when>
   </munit:behavior>
@@ -131,10 +131,10 @@ Keep payloads in files under the conventions' `testdata-dir` (by default `src/te
 
 | You need | Write |
 |---|---|
-| The parsed value (object, array) | `#[readUrl('classpath://testdata/get-order/order-open.json')]` with **no** `mediaType` |
-| The file as text with a media type, as a connector returns it | `#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]` with `mediaType="application/json"` |
+| The parsed value (object, array) for the event, a variable or an expected value | `#[readUrl('classpath://testdata/get-order/order-open.json')]` with **no** `mediaType` |
+| The payload of a mock: the file as text with a media type, as a connector returns it | `#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]` with `mediaType="application/json"` |
 
-Measured: `readUrl(...)` together with `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` without a `mediaType` is plain text, so `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`).
+Measured: `readUrl(...)` together with `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` without a `mediaType` is plain text, so `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`). In a mock payload, `readUrl(...)` without `mediaType` also fails when the payload before the mocked call is JSON or text, because the mock keeps that media type ([mocking.md](mocking.md)).
 
 ## Tests through HTTP
 
@@ -155,7 +155,7 @@ Test through the listener when the behaviour is in the listener or the router: s
         <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
       </munit-tools:with-attributes>
       <munit-tools:then-return>
-        <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-cancelled.json')]"/>
+        <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/get-order/order-cancelled.json')]" mediaType="application/json"/>
       </munit-tools:then-return>
     </munit-tools:mock-when>
   </munit:behavior>

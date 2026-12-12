@@ -11,7 +11,7 @@ Decide one of these for each API, and say which in your plan:
 - **Revise one.** The task asks for a change to an existing contract. Keep the version that callers use unchanged, change a copy for the next version, and list the questions about compatibility.
 - **No contract.** A specification in prose does not require RAML, OAS or APIkit. A plain HTTP listener is a valid choice; say in the plan that the API has no machine-readable contract.
 
-Treat a contract that comes in as a dependency, for example from Exchange, as an authoritative input. Make an allowed revision in its source or in a draft of its next version, never in a copy that Maven extracted or generated.
+Treat a contract that comes in as a dependency, for example from Exchange, as an authoritative input. Make an allowed revision in its source or in a draft of its next version, never in a copy that Maven extracted or generated. When you cannot open such a dependency, keep it as the contract: do not replace it with a smaller contract written by hand in the project, and report the missing contract as an open question that blocks the parts that need it.
 
 Adding something is not always compatible. A new required field in a request, a tighter pattern or length, or a new value in a response enum can break a caller that worked before. Name such changes as open questions instead of calling them additive.
 

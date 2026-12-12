@@ -32,8 +32,10 @@ mule-maven-plugin 4.3.0 and 4.10.3:
 - the plugin builds but never validates the model when the packaging or the
   classifier of its process-classes execution is mule-plugin. The script reads
   both from Maven's effective pom (``help:effective-pom``, which resolves
-  properties, profiles and parent poms) and refuses such projects; if the
-  effective pom cannot be read, the result is marked incomplete.
+  properties, profiles and parent poms) and refuses such projects. Without
+  --offline, a failed read is tried once more offline, because Maven cannot
+  update a read-only local repository; if the effective pom still cannot be
+  read, the result is marked incomplete.
 
 Known limits that no output shows: according to the plugin's bytecode, it
 ignores parameters whose value is a ``${property}`` and silently swallows one
@@ -98,6 +100,9 @@ SAX_ERROR = re.compile(r"^\[ERROR\] .*SAXParseException; lineNumber: (\d+); colu
 LOCATED = re.compile(r"^\[(ERROR|WARNING)\] \[([^\]:]+):(\d+)\]: (.+)$")
 # A schemaLocation URL that no dependency provides stops the plugin while it loads the file.
 UNRESOLVED_SCHEMA = re.compile(r"Error loading: ([^,]+), Can't resolve (\S+?), A dependency or plugin might be missing")
+# Any other error that stops the plugin while it loads a file, such as an unbound prefix (measured on 4.3.0).
+LOAD_ERROR = re.compile(r"Error loading: ([^,]+), (.+?)(?: -> \[Help \d+\])?$", re.MULTILINE)
+LOAD_ELEMENT = re.compile(r'element type "([^"]+)"')
 DOC_NAMESPACE = "http://www.mulesoft.org/schema/mule/documentation"
 # A <sharedLibrary> of the Mule Maven plugin without the matching <dependency>; Maven names them artifact:group.
 MISSING_SHARED = re.compile(r"The mule application does not contain the following shared libraries: \[([^\]]*)\]")
@@ -295,6 +300,14 @@ def parse_output(output: str, project: Path) -> list[Finding]:
     for name, url in dict.fromkeys(UNRESOLVED_SCHEMA.findall(output)):
         file = _resolve(project, name.strip())
         findings.append(Finding(CHECK, "error", _schema_advice(url), file, _line_of(project / file, url)))
+    for name, message in dict.fromkeys(LOAD_ERROR.findall(output)):
+        if UNRESOLVED_SCHEMA.match(f"Error loading: {name}, {message}"):
+            continue  # reported above, with advice
+        file = _resolve(project, name.strip())
+        element = LOAD_ELEMENT.search(message)
+        number = _line_of(project / file, f"<{element.group(1)}") if element else None
+        message = f"Mule could not load {name.strip()}: {message.strip()} The plugin stops at the first such error."
+        findings.append(Finding(CHECK, "error", _cap(message), file, number))
     return findings
 
 
@@ -392,6 +405,25 @@ def _recorded_repositories(group: str, artifact: str, version: str, file: str) -
     return list(dict.fromkeys(ids))
 
 
+# The groups Mule connectors and modules are published under; a model often takes one for another.
+MULE_GROUPS = (
+    "com.mulesoft.connectors",
+    "org.mule.connectors",
+    "com.mulesoft.modules",
+    "com.mulesoft.module",
+    "org.mule.modules",
+)
+
+
+def _other_groups(group: str, artifact: str, extension: str, classifier: str | None) -> list[tuple[str, list[str]]]:
+    """Other Mule groups whose folder in the local repository has this artifact, with their versions."""
+    return [
+        (other, versions)
+        for other in MULE_GROUPS
+        if other != group and (versions := _local_versions(other, artifact, extension, classifier))
+    ]
+
+
 def _local_versions_hint(output: str) -> str:
     """Name the versions the local repository has of each artifact that offline Maven could not find."""
     hints = []
@@ -417,6 +449,12 @@ def _local_versions_hint(output: str) -> str:
             hints.append(
                 f" The local repository has {group}:{artifact} in versions {', '.join(versions[:10])}, "
                 f"not {wanted}: use one of them."
+            )
+        elif others := _other_groups(group, artifact, extension, classifier):
+            found = "; ".join(f"{other}:{artifact} in versions {', '.join(found[:5])}" for other, found in others)
+            hints.append(
+                f" The local repository has no version of {group}:{artifact}, but it has {found}: the group is "
+                "probably wrong, use that group."
             )
         else:
             hints.append(f" The local repository has no version of {group}:{artifact}; check its group and name.")
@@ -529,6 +567,26 @@ def check_config_refs(model: Path, project: Path) -> list[Finding] | None:
 Dependency = tuple[str, str, str]  # groupId, artifactId, version of a mule-plugin dependency
 
 
+def _effective_pom(maven: list[str], project: Path, offline: bool) -> tuple[ET.Element | None, bool]:
+    """Run help:effective-pom: return the root of the pom it wrote (None when Maven could not write it) and
+    whether Maven ran, so that a second try can help. A timeout or a Maven that cannot start is not tried again.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        output = Path(folder, "effective-pom.xml")
+        options = [*(["-o"] if offline else []), *FORCED_PROPERTIES]
+        command = [*maven, "-B", "-q", *options, "help:effective-pom", f"-Doutput={output}"]
+        try:
+            completed = _run(command, project, timeout=TIMEOUT_SECONDS)
+        except MavenEnvironmentError:
+            return None, False
+        if completed.returncode != 0:
+            return None, True
+        try:
+            return ET.parse(output).getroot(), True  # noqa: S314  # written by Maven for this project
+        except (OSError, ET.ParseError):
+            return None, True
+
+
 def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tuple[str | None, bool, list[Dependency]]:
     """Read Maven's effective pom: return why the project is a mule-plugin (or None), whether the pom could be
     read, and the mule-plugin dependencies with their resolved versions.
@@ -537,16 +595,12 @@ def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tup
     the model, and the plugin skips the later ones. A classifier set for packaging alone does not count.
     A timeout or a failed command means the pom could not be read; it does not stop the check.
     """
-    with tempfile.TemporaryDirectory() as folder:
-        output = Path(folder, "effective-pom.xml")
-        options = [*(["-o"] if offline else []), *FORCED_PROPERTIES]
-        command = [*maven, "-B", "-q", *options, "help:effective-pom", f"-Doutput={output}"]
-        try:
-            completed = _run(command, project, timeout=TIMEOUT_SECONDS)
-            root = ET.parse(output).getroot()  # noqa: S314  # written by Maven for this project
-        except (MavenEnvironmentError, OSError, ET.ParseError):
-            return None, False, []
-    if completed.returncode != 0:
+    root, maven_ran = _effective_pom(maven, project, offline)
+    if root is None and maven_ran and not offline:
+        # Without -o, Maven writes resolver status files into the local repository before it runs help:;
+        # where that repository is read-only (measured in an agent sandbox), only an offline run can read the pom.
+        root, _ = _effective_pom(maven, project, offline=True)
+    if root is None:
         return None, False, []
     ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
     dependencies = [
@@ -727,7 +781,7 @@ def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = T
     # An unrecognised failure has no parsed errors, so it never counts as complete.
     # A schema that cannot be resolved, or a missing shared library, stops the plugin before the model checks.
     stopped_early = any(f.column is not None for f in errors) or bool(
-        UNRESOLVED_SCHEMA.search(output) or MISSING_SHARED.search(output)
+        UNRESOLVED_SCHEMA.search(output) or MISSING_SHARED.search(output) or LOAD_ERROR.search(output)
     )
     parsed_all = status == "errors" and bool(errors) and not stopped_early
     complete = goal_ran and not skipped and not unreadable and effective_pom_read and (status == "clean" or parsed_all)

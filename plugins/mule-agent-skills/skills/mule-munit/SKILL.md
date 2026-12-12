@@ -13,7 +13,7 @@ Models often write MUnit XML that looks right and does not work: a mock that nev
 
 `<skill-dir>` below is the base directory of this skill, which you were given when the skill loaded. Run every command from the root of the Mule project (the folder with `pom.xml`), with `--project .`. When your working directory is not that folder, pass its absolute path instead: `--project /path/to/app`.
 
-Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by the full path: no shell variables, `cd`, `;`, `&&` or pipes. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. The JSON output is short: read it as it is.
+Run each command below as a separate call, exactly as shown, with `<skill-dir>` replaced by its full absolute path (on macOS and Linux it starts with `/`), the base directory shown when this skill was loaded; never guess it: no shell variables, `cd`, `;`, `&&`, pipes, or quotes around a path that has no spaces. Some agents allow only these exact commands, so a combined command can be refused while each single command is allowed. If a command is refused, run it again in this form before you conclude that you cannot run it. The JSON output is short: read it as it is.
 
 ## Related skills
 
@@ -49,7 +49,7 @@ Write one test per behaviour: the main path, each branch, each error the flow ra
 - **What to mock.** Mock each outbound connector call (HTTP requests, databases, queues). Do not mock the flow under test or the sub-flows whose logic you test: a mocked `flow-ref` hides that logic from the test and from coverage. Do not mock a processor of the flow under test either, such as a `set-variable` or `set-payload` whose result the test asserts: the test then checks the mock, not the flow.
 - **The request that leaves.** For each operation of an external system, one test checks the request the application sends against the system's contract: the method, the path, the header that selects the operation (such as `SOAPAction`) and the root element of the body. A mocked request sends nothing, and a spy sees the event, not the headers and the body that `http:request` builds. Use a stub flow, as the mocking reference shows in "One test without a mock". One stub flow can serve every operation of a system.
 - **Errors one call at a time.** In an error test, fail one outbound call while the others succeed. Do this for each call whose error the flow handles, including the calls inside `until-successful`. When several operations share one `http:request`, a mock cannot fail only one of them; the mocking reference shows the two ways.
-- **What to assert.** The values the task cares about: the payload fields, the status code, the error type, the calls that must or must not happen. A test that asserts only `notNullValue()` proves little.
+- **What to assert.** The values the task cares about: the payload fields, the status code, the error type, the calls that must or must not happen. A test that asserts only `notNullValue()` proves little. Assert the exact expected value of a field the flow maps or passes through, not `startsWith` or `containsString`: a partial match lets a wrong value pass. Use a partial match only for a value the flow generates, such as an ID or a timestamp.
 
 ## Step 4: Write the tests
 

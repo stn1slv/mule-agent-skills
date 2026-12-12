@@ -41,6 +41,7 @@ Work from `uncovered`. Open the file at each line and find what the tests do not
 | An error handler or one of its `on-error-*` scopes | A test whose mock returns an error of that type (`then-return` with `munit-tools:error`) |
 | A processor after a call that fails in every test | A test with a successful mock for that call |
 | The listener or router flow | A test through HTTP ([suites-and-events.md](suites-and-events.md)) |
+| A flow that starts with a Kafka or other message listener | A test that calls that flow itself with `flow-ref` and an event shaped like the source's output. The source does not start. Measured with a Kafka batch listener flow and no broker: the flow counted 100%, also with `--check-all-flows` |
 
 - Each new test must assert the behaviour of the branch it reaches. A test that only runs code, without assertions about it, raises the number and tests nothing.
 - Do not mock the flows you want covered. Measured: when a test mocked `<flow-ref name="fetch-order">`, the sub-flow `fetch-order` counted as not run.

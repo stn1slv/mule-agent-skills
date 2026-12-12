@@ -508,3 +508,156 @@ def test_an_error_mapping_without_source_type_is_a_warning(project):
 def test_an_error_mapping_outside_the_core_namespace_is_not_read(project):
     config(project, '<flow name="f"><x:error-mapping xmlns:x="urn:other" targetType="APP:X"/></flow>')
     assert findings(project, "error-mapping-any") == []
+
+
+def test_a_request_with_credentials_that_follows_redirects_is_a_warning(project):
+    body = (
+        '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
+        '<http:request-config name="basic"><http:request-connection host="h">'
+        '<http:authentication><http:basic-authentication username="u" password="${p}"/></http:authentication>'
+        "</http:request-connection></http:request-config>\n"
+        '<http:request-config name="safe" followRedirects="false"><http:request-connection host="h">'
+        '<http:authentication><http:basic-authentication username="u" password="${p}"/></http:authentication>'
+        "</http:request-connection></http:request-config>\n"
+        '<http:request-config name="keyed"><http:request-connection host="h"/>'
+        '<http:default-headers><http:default-header key="x-gateway" value="Bearer ${k}"/></http:default-headers>'
+        "</http:request-config>\n"
+        '<flow name="f">\n'
+        '<http:request config-ref="plain" method="GET" path="/a">\n'
+        "<http:headers>#[{ 'Authorization': 'Bearer ' ++ p('token') }]</http:headers>\n"
+        "</http:request>\n"
+        '<http:request config-ref="basic" method="GET" path="/b"/>\n'
+        '<http:request config-ref="keyed" method="GET" path="/c"/>\n'
+        '<http:request config-ref="safe" method="GET" path="/d"/>\n'
+        '<http:request config-ref="safe" method="GET" path="/e" followRedirects="true"/>\n'
+        '<http:request config-ref="basic" method="GET" path="/f" followRedirects="false"/>\n'
+        '<http:request config-ref="basic" method="GET" path="/g" followRedirects="${follow}"/>\n'
+        "</flow>"
+    )
+    config(project, body)
+    found = findings(project, "credentials-redirect")
+    assert [(f["line"], f["severity"]) for f in found] == [(line, "warning") for line in (7, 10, 11, 13)]
+    assert "from its headers" in found[0]["message"]
+    assert "from its configuration basic" in found[1]["message"]
+    assert "(the default)" in found[0]["message"]
+    assert "(the default)" not in found[3]["message"]
+    assert 'followRedirects="false"' in found[0]["message"]
+    assert mule_lint.lint(project)["status"] == "clean"
+
+
+def test_a_request_without_credentials_or_with_paging_tokens_is_not_reported(project):
+    body = (
+        '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f">\n'
+        '<http:request config-ref="plain" method="GET" path="/a">\n'
+        "<http:headers>#[{ 'x-page-token': vars.next, 'Accept': 'application/json' }]</http:headers>\n"
+        "</http:request>\n"
+        '<http:request config-ref="plain" method="GET" path="/b">\n'
+        "<http:headers>#[{\n// 'Authorization' is set by the gateway\n'Accept': 'application/json' }]</http:headers>\n"
+        "</http:request>\n"
+        "</flow>"
+    )
+    config(project, body)
+    assert findings(project, "credentials-redirect") == []
+
+
+def test_a_request_config_in_another_file_counts(project):
+    config(
+        project,
+        '<http:request-config name="oauth"><http:request-connection host="h"><http:authentication>'
+        '<x:client-credentials-grant-type xmlns:x="urn:oauth" clientId="c" clientSecret="${s}" tokenUrl="u"/>'
+        "</http:authentication></http:request-connection></http:request-config>",
+        name="global.xml",
+    )
+    config(project, '<flow name="f"><http:request config-ref="oauth" method="GET" path="/a"/></flow>')
+    [finding] = findings(project, "credentials-redirect")
+    assert finding["file"] == "src/main/mule/extra.xml"
+
+
+def test_headers_taken_from_a_credential_variable_count(project):
+    body = (
+        '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f">\n'
+        '<ee:transform><ee:variables><ee:set-variable variableName="pspHeaders">'
+        "%dw 2.0 output application/java --- { 'Authorization': 'Bearer ' ++ p('key') }"
+        "</ee:set-variable></ee:variables></ee:transform>\n"
+        '<ee:transform><ee:variables><ee:set-variable variableName="plainHeaders">'
+        "%dw 2.0 output application/java --- { 'Accept': 'application/json' }"
+        "</ee:set-variable></ee:variables></ee:transform>\n"
+        '<http:request config-ref="plain" method="GET" path="/a">'
+        "<http:headers>#[vars.pspHeaders]</http:headers></http:request>\n"
+        '<http:request config-ref="plain" method="GET" path="/b">'
+        "<http:headers>#[vars.plainHeaders]</http:headers></http:request>\n"
+        "</flow>"
+    )
+    config(project, body)
+    [finding] = findings(project, "credentials-redirect")
+    assert finding["line"] == 6
+    assert "the variable pspHeaders in its headers" in finding["message"]
+
+
+def test_a_core_set_variable_counts_only_outside_comments(project):
+    body = (
+        '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f">\n'
+        "<set-variable variableName=\"auth\" value=\"#[{ 'Authorization': p('key') }]\"/>\n"
+        "<set-variable variableName=\"other\" value=\"#[{ 'Accept': 'x' } // no Authorization here]\"/>\n"
+        '<http:request config-ref="plain" method="GET" path="/a">'
+        "<http:headers>#[vars.auth]</http:headers></http:request>\n"
+        '<http:request config-ref="plain" method="GET" path="/b">'
+        "<http:headers>#[vars.other]</http:headers></http:request>\n"
+        "</flow>"
+    )
+    config(project, body)
+    [finding] = findings(project, "credentials-redirect")
+    assert finding["line"] == 6
+
+
+KAFKA_NAMESPACE = 'xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"'
+
+
+def test_kafka_attributes_read_as_element_names_are_errors(project):
+    body = (
+        f'<kafka:consumer-config name="in" {KAFKA_NAMESPACE}>\n'
+        '<kafka:consumer-sasl-plain-connection bootstrapServers="${kafka.servers}" topicPatterns="orders"'
+        ' groupId="g"/>\n'
+        "</kafka:consumer-config>\n"
+        f'<kafka:producer-config name="out" {KAFKA_NAMESPACE}>\n'
+        "<kafka:producer-plaintext-connection><kafka:bootstrap-servers>"
+        '<kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers>'
+        "</kafka:producer-plaintext-connection>\n"
+        "</kafka:producer-config>"
+    )
+    config(project, body)
+    result = mule_lint.lint(project)
+    found = [finding for finding in result["findings"] if finding["rule"] == "kafka-attribute"]
+    assert result["status"] == "errors"
+    assert [(finding["line"], finding["message"].split(" ")[0]) for finding in found] == [
+        (3, "bootstrapServers"),
+        (3, "topicPatterns"),
+    ]
+    assert found[0]["message"].endswith("See references/kafka.md of the mule-flows skill.")
+
+
+def test_kafka_attribute_with_an_expression_is_an_error_too(project):
+    body = (
+        f'<kafka:consumer-config name="in" {KAFKA_NAMESPACE}>\n'
+        '<kafka:consumer-plaintext-connection bootstrapServers="#[[\'localhost:1\']]" groupId="g"/>\n'
+        "</kafka:consumer-config>"
+    )
+    config(project, body)
+    [finding] = findings(project, "kafka-attribute")
+    assert finding["severity"] == "error"
+    assert "#[...]" in finding["message"]
+
+
+def test_the_first_finding_of_a_rule_names_its_reference(project):
+    body = (
+        '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'
+        '<error-mapping targetType="APP:ONE"/>\n<error-mapping targetType="APP:TWO"/>\n'
+        "</http:request>\n</flow>"
+    )
+    config(project, body)
+    first, second = findings(project, "error-mapping-any")
+    assert first["message"].endswith("See references/error-handling.md of the mule-flows skill.")
+    assert "See references/" not in second["message"]

@@ -145,6 +145,28 @@ def test_a_schema_without_its_dependency_is_located_and_explained(project, monke
     assert "provides the namespace http://www.mulesoft.org/schema/mule/os" in finding["message"]
 
 
+def test_a_load_error_is_located(project, monkeypatch):
+    config = (
+        '<mule xmlns="http://www.mulesoft.org/schema/mule/core">\n'
+        '  <configuration-properties doc:name="Properties" file="config.yaml"/>\n</mule>\n'
+    )
+    (project / "src" / "main" / "mule" / "global-config.xml").write_text(config, encoding="utf-8")
+    fake_maven(monkeypatch, fixture("load-error"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert result["complete"] is False
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/global-config.xml", 2)
+    assert 'The prefix "doc" for attribute "doc:name"' in finding["message"]
+    assert "-> [Help" not in finding["message"]
+
+
+def test_a_schema_load_error_is_reported_once(project, monkeypatch):
+    (project / "src" / "main" / "mule" / "app.xml").write_text(SCHEMA_HEADER, encoding="utf-8")
+    fake_maven(monkeypatch, fixture("unresolved-schema"), 1)
+    assert len(validate(project)["findings"]) == 1
+
+
 def test_a_doc_schema_location_is_explained(project, monkeypatch):
     (project / "src" / "main" / "mule" / "app.xml").write_text(SCHEMA_HEADER, encoding="utf-8")
     doc = "http://www.mulesoft.org/schema/mule/documentation/current/mule-documentation.xsd"
@@ -407,6 +429,70 @@ def test_an_unreadable_effective_pom_makes_the_result_incomplete(project, monkey
     assert result["status"] == "clean"
     assert result["complete"] is False
     assert "effective pom could not be read" in result["findings"][-1]["message"]
+
+
+def test_a_failed_effective_pom_is_read_again_offline(project, monkeypatch):
+    effective = []
+
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            effective.append(command)
+            if "-o" not in command:
+                refused = "[ERROR] resolver-status.properties: Operation not permitted"
+                return subprocess.CompletedProcess(command, 1, refused, "")
+            return write_effective_pom(command, project)
+        model = project / mule_validate.MODEL_FILE
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(EMPTY_MODEL, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    result = validate(project)
+    assert result["status"] == "clean"
+    assert result["complete"] is True
+    assert ["-o" in command for command in effective] == [False, True]
+    build = result["maven"]["command"].split()
+    assert "-o" not in build
+
+
+def test_an_effective_pom_timeout_is_not_tried_again(project, monkeypatch):
+    effective = []
+
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            effective.append(command)
+            raise mule_validate.MavenEnvironmentError("did not finish within 900 seconds")
+        model = project / mule_validate.MODEL_FILE
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(EMPTY_MODEL, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    assert validate(project)["complete"] is False
+    assert len(effective) == 1
+
+
+def test_an_offline_run_reads_the_effective_pom_once(project, monkeypatch):
+    effective = []
+
+    def run(command, project, timeout):
+        if command[-1] == "-v":
+            return subprocess.CompletedProcess(command, 0, MAVEN_VERSION_OUTPUT, "")
+        if "help:effective-pom" in command:
+            effective.append(command)
+            return subprocess.CompletedProcess(command, 1, "[ERROR] No plugin found for prefix 'help'", "")
+        model = project / mule_validate.MODEL_FILE
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text(EMPTY_MODEL, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, fixture("clean"), "")
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    assert mule_validate.validate(project, ["mvn"], offline=True)["complete"] is False
+    assert len(effective) == 1
 
 
 def test_a_dependency_classifier_is_not_a_plugin_project(project, monkeypatch):
@@ -811,6 +897,18 @@ def test_offline_with_no_local_version_says_to_check_the_coordinates(tmp_path, m
     monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert "has no version of org.mule.modules:mule-json-module; check its group and name" in finding.message
+
+
+def test_offline_with_the_artifact_in_another_group_names_that_group(tmp_path, monkeypatch):
+    folder = tmp_path / "com" / "mulesoft" / "modules" / "mule-json-module" / "2.5.4"
+    folder.mkdir(parents=True)
+    (folder / "mule-json-module-2.5.4-mule-plugin.jar").write_bytes(b"")
+    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
+    assert (
+        "has no version of org.mule.modules:mule-json-module, but it has com.mulesoft.modules:mule-json-module in "
+        "versions 2.5.4: the group is probably wrong, use that group." in finding.message
+    )
 
 
 def test_offline_with_the_wanted_version_names_the_recorded_repository(tmp_path, monkeypatch):

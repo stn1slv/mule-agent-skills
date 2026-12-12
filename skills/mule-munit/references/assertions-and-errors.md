@@ -46,7 +46,7 @@ When the flow under test ends with an error, set `expectedErrorType` on the test
         <munit-tools:with-attribute attributeName="doc:name" whereValue="Get order from system"/>
       </munit-tools:with-attributes>
       <munit-tools:then-return>
-        <munit-tools:payload value="#[readUrl('classpath://testdata/get-order/order-cancelled.json')]"/>
+        <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/get-order/order-cancelled.json')]" mediaType="application/json"/>
       </munit-tools:then-return>
     </munit-tools:mock-when>
   </munit:behavior>

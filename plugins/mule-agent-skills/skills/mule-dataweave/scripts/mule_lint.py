@@ -50,8 +50,28 @@ cheap to find before Maven runs:
   become the target type (measured on Mule 4.9.9). Mapping every error can be
   intended: ``sourceType="ANY"`` says so and is not reported.
 
+- ``credentials-redirect``: an ``http:request`` that carries credentials and
+  follows redirects. Credentials are a header in its ``http:headers`` whose
+  name or value names them (Authorization, an API key, a client secret, a
+  Bearer value), or an ``http:authentication`` or such a default-header in its
+  ``http:request-config``. Warning: a redirect to another host receives the
+  same credentials (measured on Mule 4.9.9). ``followRedirects="false"`` on the
+  request, or on its configuration when the request does not set it, is not
+  reported; neither is a value with a placeholder or an expression. Headers
+  taken from a variable (``#[vars.name]``) count when the project sets that
+  variable, with ``set-variable`` or ``ee:set-variable``, to a map that names
+  credentials; headers built in other ways are not seen.
+
+- ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
+  a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
+  name of another element and refuses a ``#[...]`` value, so the application
+  does not start (measured on Mule 4.9.9 with connector 4.12.2), although the
+  schema accepts both. The child elements
+  ``kafka:bootstrap-servers`` and ``kafka:topic-patterns`` work.
+
 Output: {"check", "status", "complete", "findings"}. Each finding has the fields
-of the other check scripts plus ``rule``, the name of the check that found it. status is "errors" when a
+of the other check scripts plus ``rule``, the name of the check that found it.
+The first finding of a rule with a reference page ends with the page to read. status is "errors" when a
 finding has severity error, otherwise "clean"; warnings do not change it.
 "complete" is false when a file could not be analysed; the findings say which.
 
@@ -85,6 +105,19 @@ CHECK = "mule-lint"
 CORE = "http://www.mulesoft.org/schema/mule/core"
 EE = "http://www.mulesoft.org/schema/mule/ee/core"
 SECURE = "http://www.mulesoft.org/schema/mule/secure-properties"
+HTTP = "http://www.mulesoft.org/schema/mule/http"
+KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
+# Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
+KAFKA_REFERENCE_ATTRIBUTES = {
+    "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
+    "topicPatterns": '<kafka:topic-patterns><kafka:topic-pattern value="..."/></kafka:topic-patterns>',
+}
+# Header names and values that carry credentials. Bare "token" is left out: paging headers use it too.
+# http:headers that only take a variable, such as #[vars.headers]
+HEADER_VARIABLE = re.compile(r"\s*(?:#\[)?\s*vars\.([A-Za-z_]\w*)\s*\]?\s*$")
+CREDENTIAL_HEADER = re.compile(
+    r"authorization|api[-_]?key|subscription-key|client[-_]secret|x-auth-token|x-access-token|\bbearer\b", re.IGNORECASE
+)
 SEPARATOR = " "  # expat joins the namespace URI and the local name with it
 # Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
 BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
@@ -183,6 +216,13 @@ class ConfigFile:
     # (element name, type or None, has a when condition, line). An <on-error ref=...> is (on-error, None, True, line).
     error_handlers: list[list[tuple[str, str | None, bool, int]]] = field(default_factory=list)
     error_mappings: list[tuple[str | None, str | None, int]] = field(default_factory=list)  # (source, target, line)
+    # http:request-config name -> (credentials in the config, followRedirects or None, line)
+    request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
+    # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
+    # the variable its headers are taken from or None]
+    requests: list[list[Any]] = field(default_factory=list)
+    credential_variables: set[str] = field(default_factory=set)  # variables set to a map with a credential header
+    kafka_attributes: list[tuple[str, str, int]] = field(default_factory=list)  # (element, attribute, line)
 
 
 class _UnsupportedError(Exception):
@@ -215,6 +255,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     tags: list[str] = []  # the open elements, as "uri local"
     handlers: list[list[tuple[str, str | None, bool, int]]] = []  # the open error-handler elements
     bodies: list[list[str]] = []  # per open element: its text
+    request_config: list[str] = []  # the open http:request-config, by name
+    variables: list[str] = []  # the open ee:set-variable elements, by variable name
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -226,6 +268,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         parent = tags[-1] if tags else ""
         tags.append(tag)
         depth += 1
+        if uri == KAFKA and local.endswith("-connection"):
+            config.kafka_attributes += [
+                (local, name, line) for name in KAFKA_REFERENCE_ATTRIBUTES if name in attributes
+            ]
         if uri == CORE and local == "error-handler":
             handlers.append([])
         elif handlers and parent == CORE + SEPARATOR + "error-handler":
@@ -235,6 +281,30 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
         if uri == CORE and local == "error-mapping":
             config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line))
+        if uri == HTTP and local == "request-config":
+            request_config.append(attributes.get("name", ""))
+            config.request_configs[request_config[-1]] = (False, attributes.get("followRedirects"), line)
+        elif uri == HTTP and local == "request":
+            config.requests.append([attributes.get("config-ref"), attributes.get("followRedirects"), False, line, None])
+        elif uri == EE and local == "set-variable":
+            variables.append(attributes.get("variableName", ""))
+        elif (
+            uri == CORE
+            and local == "set-variable"
+            and attributes.get("variableName")
+            and CREDENTIAL_HEADER.search(_mask(attributes.get("value", ""), keep_strings=True))
+        ):
+            config.credential_variables.add(attributes["variableName"])
+        elif request_config and (
+            (uri == HTTP and local == "authentication")
+            or (
+                uri == HTTP
+                and local == "default-header"
+                and CREDENTIAL_HEADER.search(attributes.get("key", "") + " " + attributes.get("value", ""))
+            )
+        ):
+            _, follow, first = config.request_configs[request_config[-1]]
+            config.request_configs[request_config[-1]] = (True, follow, first)
         starts.append(None)
         bodies.append([])
         if depth == 2 and "name" in attributes:
@@ -269,9 +339,21 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         tags.pop()
         if tag == CORE + SEPARATOR + "error-handler":
             config.error_handlers.append(handlers.pop())
+        elif tag == HTTP + SEPARATOR + "request-config":
+            request_config.pop()
         first, body = starts.pop(), "".join(bodies.pop())
+        name = variables.pop() if tag == EE + SEPARATOR + "set-variable" else None
         if first is None or not body.strip():
             return
+        if name and CREDENTIAL_HEADER.search(_mask(body, keep_strings=True)):
+            config.credential_variables.add(name)
+        in_request = bool(tags) and tags[-1] == HTTP + SEPARATOR + "request" and bool(config.requests)
+        # Header names are string literals in the DataWeave map, so only the comments are removed.
+        headers = tag == HTTP + SEPARATOR + "headers" and in_request
+        if headers and CREDENTIAL_HEADER.search(_mask(body, keep_strings=True)):
+            config.requests[-1][2] = True
+        elif headers and (variable := HEADER_VARIABLE.match(_mask(body))):
+            config.requests[-1][4] = variable.group(1)
         config.placeholders.extend(
             (match.group(1), first + body.count("\n", 0, match.start())) for match in PLACEHOLDER.finditer(body)
         )
@@ -515,8 +597,9 @@ def _regex_end(script: str, index: int) -> int | None:
     return None
 
 
-def _mask(script: str) -> str:
-    """Blank the strings, regex literals and comments of a DataWeave script, keeping every line break in place."""
+def _mask(script: str, keep_strings: bool = False) -> str:
+    """Blank the strings, regex literals and comments of a DataWeave script, keeping every line break in place.
+    With keep_strings, string literals stay as they are."""
     out = list(script)
     i = 0
     while i < len(script):
@@ -532,6 +615,9 @@ def _mask(script: str) -> str:
             while end < len(script) and script[end] != script[i]:
                 end += 2 if script[end] == "\\" else 1
             end = min(end + 1, len(script))
+            if keep_strings:
+                i = end
+                continue
         elif script[i] == "/" and _regex_allowed(script, out, i):
             end = _regex_end(script, i)
             if end is None:
@@ -747,6 +833,77 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def check_redirects(configs: list[ConfigFile]) -> list[Finding]:
+    """An http:request that carries credentials and follows redirects, so a redirect sends them to another host."""
+    request_configs = {name: value for config in configs for name, value in config.request_configs.items()}
+    credential_variables = {name for config in configs for name in config.credential_variables}
+    findings = []
+    for config in configs:
+        for reference, follow, inline, line, variable in config.requests:
+            from_config, config_follow, _ = request_configs.get(reference or "", (False, None, 0))
+            from_variable = variable in credential_variables
+            if not (inline or from_variable or from_config):
+                continue
+            effective = follow if follow is not None else config_follow
+            dynamic = effective is not None and ("${" in effective or "#[" in effective)
+            if dynamic or (effective is not None and effective.strip().lower() == "false"):
+                continue
+            source = (
+                "its headers"
+                if inline
+                else f"the variable {variable} in its headers"
+                if from_variable
+                else f"its configuration {reference}"
+            )
+            how = "" if effective is not None else " (the default)"
+            message = (
+                f"This http:request sends credentials from {source} and follows redirects{how}, so a "
+                "redirect to another host receives them too (measured on Mule 4.9.9 with HTTP connector 1.11.1: a 302 "
+                "to another host got the Authorization header of an inline header, a default-header, preemptive "
+                'basic authentication and an OAuth client-credentials token). Set followRedirects="false" on the '
+                "request or on its http:request-config, and handle a 3xx status like any other unexpected status."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="credentials-redirect"))
+    return findings
+
+
+def check_kafka_attributes(configs: list[ConfigFile]) -> list[Finding]:
+    """A Kafka connection attribute that Mule reads as an element name or refuses, so the start fails."""
+    findings = []
+    for config in configs:
+        for element, attribute, line in config.kafka_attributes:
+            message = (
+                f"{attribute} on kafka:{element}: Mule reads a fixed or ${{...}} value as the name of another "
+                "element, so the application does not start (\"Element '...' is not defined in the Mule Registry\"), "
+                'and it refuses a #[...] value ("doesn\'t support expressions"); measured on Mule 4.9.9 with Kafka '
+                "connector 4.12.2. The schema accepts both, and a MUnit run without --check-all-flows does not show "
+                f"the first case. Use the child element: {KAFKA_REFERENCE_ATTRIBUTES[attribute]}."
+            )
+            findings.append(Finding(CHECK, "error", message, config.path, line, rule="kafka-attribute"))
+    return findings
+
+
+# The reference that explains a rule, named once per rule: (skill, file in its references folder).
+RULE_REFERENCES = {
+    "credentials-redirect": ("mule-flows", "http-and-apikit.md"),
+    "kafka-attribute": ("mule-flows", "kafka.md"),
+    "error-mapping-any": ("mule-flows", "error-handling.md"),
+    "unreachable-handler": ("mule-flows", "error-handling.md"),
+    "property": ("mule-flows", "flows-and-properties.md"),
+    "dw-module": ("mule-dataweave", "language.md"),
+}
+
+
+def _point_to_references(findings: list[Finding]) -> None:
+    """Name the reference of a rule at its first finding, so the reader opens it when it matters."""
+    named: set[str] = set()
+    for finding in findings:
+        reference = RULE_REFERENCES.get(finding.rule or "")
+        if reference and finding.rule not in named:
+            named.add(finding.rule or "")
+            finding.message += f" See references/{reference[1]} of the {reference[0]} skill."
+
+
 def lint(project: Path) -> dict[str, Any]:
     """Run every check on the project and return the result as a JSON-ready dictionary."""
     root = project / "src" / "main" / "mule"
@@ -787,10 +944,13 @@ def lint(project: Path) -> dict[str, Any]:
         findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
+    findings += check_redirects(configs)
+    findings += check_kafka_attributes(configs)
     findings += check_status_code_text(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read
+    _point_to_references(findings)
     status = "errors" if any(finding.severity == "error" for finding in findings) else "clean"
     return {"check": CHECK, "status": status, "complete": complete, "findings": [asdict(f) for f in findings]}
 
