@@ -582,6 +582,15 @@ def test_a_newer_java_version_of_a_module_is_named_too(project, monkeypatch):
     assert "declares JAVA_25" in validate(project)["findings"][0]["message"]
 
 
+def test_the_plugin_version_is_read_after_a_packaging_qualifier(project, monkeypatch):
+    output = "[INFO] org.mule.tools.maven:mule-maven-plugin:jar:4.3.0:compile\n" + fixture("java-enum-unknown")
+    fake_maven(monkeypatch, output, 1)
+    message = validate(project)["findings"][0]["message"]
+    assert "which mule-maven-plugin 4.3.0 does not know" in message
+    assert "raise mule-maven-plugin" in message
+    assert "propose it to the user first" in message
+
+
 def test_a_java_version_without_a_plugin_goal_still_points_to_pom(project, monkeypatch):
     output = "[ERROR] Failed: java.lang.EnumConstantNotPresentException: org.mule.sdk.api.meta.JavaVersion.JAVA_21\n"
     fake_maven(monkeypatch, output, 1)

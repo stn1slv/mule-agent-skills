@@ -351,10 +351,11 @@ def classify_failure(output: str, version: str | None) -> tuple[str, list[Findin
             "not know, so the build failed. This is a version mismatch in pom.xml, not the installed JDK or "
             "JAVA_HOME. Measured: MUnit 3.7.5 declares JAVA_21; mule-oauth-module 1.1.30 failed with JAVA_25 "
             "because it loads mule-http-connector 1.12.1 and mule-sockets-connector 1.2.9. Both built with "
-            "mule-maven-plugin 4.5.3, 4.6.1 and 4.10.3. If you added or raised that dependency in this task, use "
-            "the release that the project or its sibling applications already use (for MUnit on Mule 4.9.12 or "
-            "later, keep 3.7.5); otherwise propose raising "
-            "mule-maven-plugin to the user. See references/pom-and-artifact.md of the mule-project skill."
+            "mule-maven-plugin 4.5.3, 4.6.1 and 4.10.3. Fix: raise mule-maven-plugin to the version of a measured "
+            "set in references/pom-and-artifact.md of the mule-project skill; in an existing project, propose it to "
+            "the user first. If you added or raised the failing dependency in this task, you may instead go back to "
+            "the release that the project or its sibling applications already use, except MUnit on Mule 4.9.12 or "
+            "later, which needs 3.7.x."
         )
         return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
