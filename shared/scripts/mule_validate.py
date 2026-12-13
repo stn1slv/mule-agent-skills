@@ -115,6 +115,12 @@ MAVEN_NOISE = re.compile(
     r"^(-> \[Help \d+\]|To see the full stack trace|Re-run Maven|For more information|\[Help \d+\]|$)"
 )
 # Maven problems that say nothing about the application. Checked in this order.
+# A dependency declares a Java version that the Mule Maven plugin does not know (measured with plugin 4.3.0:
+# MUnit 3.7.5 declares JAVA_21, mule-oauth-module 1.1.30 declares JAVA_25).
+UNKNOWN_JAVA_VERSION = re.compile(
+    r"EnumConstantNotPresentException: org\.mule\.sdk\.api\.meta\.JavaVersion\.(?P<java>JAVA_\d+)"
+)
+PLUGIN_GOAL = re.compile(r"org\.mule\.tools\.maven:mule-maven-plugin:(?P<version>[^:\s]+):")
 ENVIRONMENT_PATTERNS = (
     (
         "java",
@@ -335,6 +341,19 @@ def _line_of(path: Path, text: str) -> int | None:
 
 def classify_failure(output: str, version: str | None) -> tuple[str, list[Finding]]:
     """Explain a failed Maven run that produced no configuration errors."""
+    unknown = UNKNOWN_JAVA_VERSION.search(output)
+    if unknown:
+        plugin = PLUGIN_GOAL.search(output)
+        named = f"mule-maven-plugin {plugin['version']}" if plugin else "the mule-maven-plugin version in pom.xml"
+        message = (
+            f"A dependency in pom.xml declares {unknown['java']}, which {named} does not know, so process-classes "
+            "failed. This is a version mismatch in pom.xml, not the installed JDK or JAVA_HOME. Measured: MUnit 3.7.5 "
+            "declares JAVA_21 and worked with mule-maven-plugin 4.5.3, 4.6.1 and 4.10.3 (not 4.3.0); "
+            "mule-oauth-module 1.1.30 declares JAVA_25, and 1.1.26 worked with 4.3.0. Raise the plugin, or use the "
+            "release of that dependency that the project or its sibling applications already use; see "
+            "references/pom-and-artifact.md of the mule-project skill."
+        )
+        return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
         if not pattern.search(output):
             continue

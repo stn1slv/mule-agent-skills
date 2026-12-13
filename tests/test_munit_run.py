@@ -283,6 +283,16 @@ def test_a_runtime_that_cannot_start_for_another_reason_points_to_the_cause(proj
     assert "Cannot start embedded container" in finding["message"]
 
 
+def test_a_java_version_the_plugin_does_not_know_stops_the_run_on_pom(project, monkeypatch):
+    output = (Path(__file__).resolve().parent / "fixtures" / "maven" / "java-enum-unknown.log").read_text()
+    fake_maven(monkeypatch, output, 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "JAVA_21" in finding["message"]
+
+
 def test_a_schema_without_its_dependency_is_located_before_the_tests(project, monkeypatch):
     (project / "src" / "main" / "mule" / "orders.xml").write_text(
         '<mule xmlns:os="http://www.mulesoft.org/schema/mule/os"\n'

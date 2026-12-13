@@ -567,6 +567,21 @@ def test_unsupported_java_version_is_an_environment_problem(project, monkeypatch
     assert "(java)" in result["findings"][0]["message"]
 
 
+def test_a_java_version_the_plugin_does_not_know_points_to_pom(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-enum-unknown"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    [finding] = result["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "declares JAVA_21, which mule-maven-plugin 4.3.0 does not know" in finding["message"]
+    assert "not the installed JDK" in finding["message"]
+
+
+def test_a_newer_java_version_of_a_module_is_named_too(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-enum-unknown").replace("JAVA_21", "JAVA_25"), 1)
+    assert "declares JAVA_25" in validate(project)["findings"][0]["message"]
+
+
 def test_environment_errors_from_the_command_line_are_capped(tmp_path, capsys):
     (tmp_path / "pom.xml").write_text("<project><packaging>mule-application</packaging></project>\n", encoding="utf-8")
     long_path = "/" + "/".join("d" * 120 for _ in range(10)) + "/mvn"
