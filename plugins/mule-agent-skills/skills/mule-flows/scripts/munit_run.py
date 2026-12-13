@@ -22,7 +22,8 @@ the MuleSoft Enterprise repository credentials in Maven's settings.xml.
   suite and whether the application started.
 - ``--test`` passes ``-Dmunit.test`` (a suite file name pattern, optionally
   followed by ``#`` and the exact test name: a pattern there ran no test with
-  MUnit 3.4.0 and 3.7.5).
+  MUnit 3.4.0 and 3.7.5, although the MUnit documentation says it accepts
+  regular expressions).
 - ``--property`` passes ``-DKEY=VALUE`` to Maven and MUnit, for values the tests
   need, such as the environment name. Values are masked in the Maven command
   of the output, and in messages when they are 4 or more characters long.
@@ -70,6 +71,7 @@ from __future__ import annotations
 import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -119,6 +121,8 @@ SUITE_RESULT = re.compile(
     re.MULTILINE,
 )
 # "(No tests run) <<< ERROR": the application did not start; without the error mark every test was ignored.
+# MUnit found no suite for -Dmunit.test (measured: a bare file name for a suite in a subfolder).
+NO_SUITES = re.compile(r"No tests suites were found!")
 SUITE_NOT_RUN = re.compile(r"^\[INFO\]\s+>> (?P<suite>\S+) \(No tests run\)(?P<error> <<< ERROR)?", re.MULTILINE)
 COVERAGE_BELOW = re.compile(r"^\[ERROR\]\s+\* (?P<message>.*coverage is below defined limit.*)$", re.MULTILINE)
 COVERAGE_SUMMARY = re.compile(r"^\[INFO\]\s+MUnit Coverage Summary\s*$", re.MULTILINE)
@@ -129,7 +133,6 @@ MAX_UNCOVERED_FLOWS = 25
 MAX_UNCOVERED_LINES = 20
 TEST_FAILED = re.compile(r"^\[INFO\]\s+--- (?P<test>.+?) <<< (?:FAILED|ERROR)\s*$", re.MULTILINE)
 # Printed when the application could not be deployed, also when each suite then reports its tests as errors.
-NO_SUITES = re.compile(r"No tests suites were found!")
 RUN_NOT_STARTED = re.compile(r"^\[ERROR\] Run failed to start:", re.MULTILINE)
 # MUnit 3.4 cannot start every flow with more than one suite in the same run.
 SEVERAL_SUITES_EAGER = re.compile(
@@ -161,17 +164,17 @@ STARTUP_ERROR = re.compile(
 # deployment failed or what was shut down follow the cause.
 MUNIT37_STARTUP_ERROR = re.compile(
     r"^\d{4}-\d\d-\d\dT[\d:.]+Z[ \t]+(?:Embedded|ArtifactDeployer\.start\.\d+)[ \t]+ERROR[ \t]+"
-    r"(?P<message>(?!Failed to deploy artifact |Thread '|Failed to shut down registry ).+)$",
+    r"(?P<message>(?!Failed to deploy artifact |Thread '|Failed to shut down registry |Uncaught throwable in task )"
+    r".+)$",
     re.MULTILINE,
 )
-# Batch comes only with the Enterprise runtime. Without a runtime product, MUnit 3.4.0 and 3.7.5 ran the Mule Kernel,
-# and an application with batch:job could not load its schema (measured on Mule 4.9.9 and 4.9.22).
-BATCH_SCHEMA = "Can't resolve http://www.mulesoft.org/schema/mule/batch/"
-BATCH_ADVICE = (
-    ' Batch comes only with the Enterprise runtime, and MUnit ran the Mule Kernel: set "requiredProduct": '
-    '"MULE_EE" in mule-artifact.json, or <runtimeProduct>MULE_EE</runtimeProduct> in the munit-maven-plugin '
-    "configuration. A dependency does not help."
-)
+# Batch is only in the Enterprise Edition (MuleSoft documentation). MUnit takes the runtime product from the
+# requiredProduct that the build writes into the packaged mule-artifact.json; mule-maven-plugin 4.10.3 wrote MULE_EE
+# for an application with an ee: element and MULE otherwise, and on the Mule Kernel an application with batch:job
+# could not load its schema (measured with MUnit 3.4.0 and 3.7.5 on Mule 4.9.9 and 4.9.22).
+BATCH_SCHEMA = re.compile(r"Can't resolve (?P<url>http://www\.mulesoft\.org/schema/mule/batch/\S+?\.xsd)")
+KERNEL_PRODUCT = re.compile(r"Running MULE_CE |Product: MULE_CE,")
+PARAM_VALUE_ERROR = "Exception thrown for param value @ "
 EXCEPTION_LINE = re.compile(r"^(?:[\w$]+\.)+[\w$]*(?:Exception|Error): (?P<text>\S.*)$")
 DEPLOYER_LOGGER = re.compile(r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication$")
 # Mule lists every configuration problem of a failed start in one exception, one "[file.xml:N]: text" per line.
@@ -357,7 +360,14 @@ def read_reports(project: Path, before: dict[Path, float], properties: dict[str,
             suite = _suite_file(case.get("classname", ""))
             file, line = _test_location(project, suite, text)
             kind = "ended with an error" if error else "failed"
-            first = "\n".join(part for part in _masked(text, properties).strip().splitlines()[:4])
+            lines = _masked(text, properties).strip().splitlines()
+            first = "\n".join(lines[:4])
+            if file and line and not TEST_LOCATION.search(text):
+                # The location skips known warnings; keep the located problem in the shown text.
+                mark = f"{Path(file).name}:{line}]"
+                located = next((entry for entry in lines if mark in entry), None)
+                if located and located not in lines[:4]:
+                    first = f"{located}\n{first}"
             built = not (error and BEAN_ERROR in text)
             causes = [] if built else [entry for entry in text.splitlines() if entry.startswith("Caused by: ")]
             if causes:
@@ -391,16 +401,21 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
     on the next lines as "[file.xml:N]: text". fallback: also read the plain exception text that log4j prints
     after the log line whatever its layout; only for a run that is known not to have started.
     """
-    match = STARTUP_ERROR.search(output) or MUNIT37_STARTUP_ERROR.search(output)
+    match = STARTUP_ERROR.search(output)
     lines = [match.group("message").strip(), *output[match.end() :].lstrip("\r\n").splitlines()] if match else None
-    if lines and len(lines) > 1 and not CONFIG_LOCATION.search(lines[0]):
-        # "Exception thrown for param value @ flow/processors/0" names the place; the exception line below it
-        # names the cause (measured with MUnit 3.7.5 on Mule 4.9.22 for a missing property).
-        cause = EXCEPTION_LINE.match(lines[1])
-        if cause and cause.group("text") not in lines[0]:
-            lines[0] = f"{lines[0].rstrip('.:')}: {cause.group('text')}"
     if lines is None:
         lines = _json_startup_lines(output)
+    if lines is None and fallback:
+        # MUnit 3.7.5 logs without the logger name, so its pattern can match other records of the deployer
+        # threads; read it only for a run that did not start.
+        match = MUNIT37_STARTUP_ERROR.search(output)
+        lines = [match.group("message").strip(), *output[match.end() :].lstrip("\r\n").splitlines()] if match else None
+        if lines and len(lines) > 1 and lines[0].startswith(PARAM_VALUE_ERROR):
+            # This record names the place; the exception line below it names the cause (measured with MUnit
+            # 3.7.5 on Mule 4.9.22 for a missing property).
+            cause = EXCEPTION_LINE.match(lines[1])
+            if cause and cause.group("text") not in lines[0]:
+                lines[0] = f"{lines[0].rstrip('.:')}: {cause.group('text')}"
     if lines is None and fallback:
         plain = PLAIN_CONFIG_ERROR.search(output)
         if plain:
@@ -455,15 +470,39 @@ def _container_problem(output: str, offline: bool) -> tuple[Finding, bool] | Non
     return Finding(CHECK, "error", message), False
 
 
-def _runtime_too_old(output: str) -> Finding | None:
+def _batch_finding(output: str, url: str) -> Finding:
+    kernel = " MUnit ran the Mule Kernel (MULE_CE)." if KERNEL_PRODUCT.search(output) else ""
+    message = (
+        f"The application did not start: Mule could not load the batch schema {url}. Batch is only in the "
+        f"Enterprise Edition (MuleSoft documentation).{kernel} MUnit takes the runtime product from the "
+        "requiredProduct that the build writes into the packaged mule-artifact.json: with mule-maven-plugin 4.10.3 "
+        "it was MULE_EE for an application with an ee: element such as ee:transform, and MULE otherwise. Set "
+        '"requiredProduct": "MULE_EE" in mule-artifact.json, or <runtimeProduct>MULE_EE</runtimeProduct> in the '
+        "munit-maven-plugin configuration; when pom.xml already sets runtimeProduct, change it there."
+    )
+    return Finding(CHECK, "error", _cap(message), "mule-artifact.json")
+
+
+def _runtime_too_old(output: str, project: Path | None = None) -> Finding | None:
     match = RUNTIME_TOO_OLD.search(output)
     if not match:
         return None
+    declared = _min_mule_version(project) if project is not None else None
+    if declared is not None and declared != match["wanted"]:
+        # Another artifact asks for the newer runtime, not this application's mule-artifact.json.
+        return Finding(CHECK, "error", _cap(f"The application did not start: {match.group(0).strip()}"))
     message = (
         f"The application did not start: minMuleVersion {match['wanted']} in mule-artifact.json is higher than the "
         f"runtime {match['runtime']} that MUnit uses. Lower minMuleVersion to {match['runtime']} or below."
     )
     return Finding(CHECK, "error", message, "mule-artifact.json")
+
+
+def _min_mule_version(project: Path) -> str | None:
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        value = json.loads((project / "mule-artifact.json").read_text(encoding="utf-8")).get("minMuleVersion")
+        return value if isinstance(value, str) else None
+    return None
 
 
 def _json_startup_lines(output: str) -> list[str] | None:
@@ -498,9 +537,12 @@ def _startup_findings(
 ) -> tuple[list[Finding], bool]:
     """Return the startup failure as findings, one per problem Mule lists, and whether it comes from the test
     environment. A problem Mule lists although it does not stop the start is a warning."""
-    too_old = _runtime_too_old(output)
+    too_old = _runtime_too_old(output, project)
     if too_old:
         return [too_old], False
+    batch = BATCH_SCHEMA.search(output)
+    if batch:
+        return [_batch_finding(output, batch["url"])], False
     found = _startup_problems(output, fallback=fallback)
     if found is None:
         return [], False
@@ -525,15 +567,6 @@ def _startup_findings(
             " MUnit cannot start every flow with more than one suite in one run: select a single suite with --test,"
             " or run without --test so that this script checks the start with one suite."
         )
-    if BATCH_SCHEMA in message:
-        return [
-            Finding(
-                CHECK,
-                "error",
-                _cap(f"The application did not start: {message.rstrip('.')}.{BATCH_ADVICE}"),
-                "mule-artifact.json",
-            )
-        ], False
     if PARSE_FAILED.search(message):
         schema = _schema_findings(output, project, properties)
         if schema:
@@ -815,8 +848,9 @@ def _run_once(
         elif NO_SUITES.search(output):
             message = (
                 f"MUnit found no suite for --test {test}. --test takes the suite's path below src/test/munit, such "
-                "as api/orders-suite.xml: a bare file name did not find a suite in a subfolder (MUnit 3.4.0 and 3.7.5)."
-                if test
+                "as api/orders-suite.xml: a bare file name did not find a suite in a subfolder (MUnit 3.4.0 and "
+                "3.7.5), or no suite has this name."
+                if test and not test.startswith("\\Q")
                 else "MUnit found no test suite in src/test/munit, so nothing was checked."
             )
             findings = [Finding(CHECK, "error", message)]
@@ -855,7 +889,7 @@ def _run_once(
                 # A test error for the failed deployment repeats the cause, often at a wrong location.
                 findings = [finding for finding in findings if not DEPLOYMENT_TEST_ERROR.search(finding.message)]
             else:
-                startup = [_runtime_too_old(output) or Finding(CHECK, "error", NOT_STARTED_UNKNOWN)]
+                startup = [Finding(CHECK, "error", NOT_STARTED_UNKNOWN)]
             findings = startup + findings
             status = "environment" if startup_environment else "failed"
         elif (
@@ -895,9 +929,15 @@ def _run_once(
                 failure = classify_failure(masked, version, project)[1]
                 findings = [Finding(CHECK, f.severity, f.message, f.file, f.line) for f in failure]
         elif executed <= 0 and not findings:
+            hint = (
+                " The part after # must be the exact test name: a pattern there ran no test with MUnit 3.4.0 and "
+                "3.7.5, although the MUnit documentation says it accepts regular expressions."
+                if test and "#" in test
+                else ""
+            )
             # A suite that breaks its schema also ends with zero tests; name the error when Mule printed one.
             findings = _schema_findings(output, project, properties) or [
-                Finding(CHECK, "error", "MUnit ran no test (none found or all ignored), so nothing was checked.")
+                Finding(CHECK, "error", "MUnit ran no test (none found or all ignored), so nothing was checked." + hint)
             ]
     if counts is not None:
         # A suite that breaks its schema is left out while the other suites run, so its tests just vanish

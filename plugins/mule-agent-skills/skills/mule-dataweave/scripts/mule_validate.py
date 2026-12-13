@@ -122,17 +122,24 @@ UNKNOWN_JAVA_VERSION = re.compile(
     r"EnumConstantNotPresentException: org\.mule\.sdk\.api\.meta\.JavaVersion\.(?P<java>JAVA_\d+)"
 )
 PLUGIN_GOAL = re.compile(r"org\.mule\.tools\.maven:mule-maven-plugin:(?:jar:)?(?P<version>\d[^:\s]*):")
-# A numeric attribute holds text. Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather: an
-# expression failed with plugin 4.3.0, 4.6.1 and 4.10.3; a property placeholder failed with 4.3.0 only.
+# A numeric attribute holds text. Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather with
+# plugins 4.3.0, 4.5.3, 4.6.1 and 4.10.3: an expression failed with 4.3.0, 4.6.1 and 4.10.3; a property placeholder
+# failed with 4.3.0 only.
 NUMBER_CAST = re.compile(
     r"mule-maven-plugin:\d[^:\s]*:process-classes\b[^\n]*"
     r"class java\.lang\.String cannot be cast to class java\.lang\.Number"
 )
-TEXT_MAX_CONCURRENCY = re.compile(r'\bmaxConcurrency\s*=\s*"(?P<value>[^"]*(?:\$\{|#\[)[^"]*)"')
+TEXT_MAX_CONCURRENCY = re.compile(
+    r"\bmaxConcurrency\s*=\s*(?P<quote>[\"'])(?P<value>(?:(?!(?P=quote)).)*?(?:\$\{|#\[)(?:(?!(?P=quote)).)*)(?P=quote)"
+)
+XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+# The first plugin version on which a property placeholder in maxConcurrency built (4.4.x was not measured).
+PLACEHOLDER_BUILT = (4, 5, 3)
 NUMBER_CAST_ADVICE = (
     "Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather: an expression #[...] failed the build "
-    "with mule-maven-plugin 4.3.0, 4.6.1 and 4.10.3; a property placeholder ${...} failed with 4.3.0 and built with "
-    "4.5.3, 4.6.1 and 4.10.3. Fix: write a number. To keep a property placeholder, raise mule-maven-plugin to the "
+    "with mule-maven-plugin 4.3.0, 4.6.1 and 4.10.3 (4.5.3 built it); a property placeholder ${...} failed with 4.3.0 "
+    "and built with 4.5.3, 4.6.1 and 4.10.3. Fix: write a number. To keep a property placeholder, raise "
+    "mule-maven-plugin to the "
     "version of a measured set in references/pom-and-artifact.md of the mule-project skill; in an existing project, "
     "propose it to the user first."
 )
@@ -354,14 +361,20 @@ def _line_of(path: Path, text: str) -> int | None:
     return None
 
 
-def _text_max_concurrency(project: Path, cause: str) -> list[Finding]:
-    """Each maxConcurrency in the Mule XML that holds an expression, else each that holds a placeholder."""
+def _text_max_concurrency(project: Path, cause: str, placeholders_built: bool) -> list[Finding]:
+    """Each maxConcurrency in the Mule XML that holds an expression, else each that holds a placeholder.
+
+    placeholders_built: the plugin version is one on which a placeholder built, so a placeholder is not the cause.
+    """
     expressions: list[Finding] = []
     placeholders: list[Finding] = []
     root = project / "src" / "main" / "mule"
     for path in sorted(root.rglob("*.xml")) if root.is_dir() else []:
         with contextlib.suppress(OSError, UnicodeDecodeError):
-            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            text = path.read_text(encoding="utf-8")
+            # Blank out comments but keep their line breaks, so that line numbers stay right.
+            text = XML_COMMENT.sub(lambda comment: re.sub(r"[^\n]", " ", comment.group(0)), text)
+            for number, line in enumerate(text.splitlines(), start=1):
                 for match in TEXT_MAX_CONCURRENCY.finditer(line):
                     value = match["value"]
                     message = f'maxConcurrency="{value}" is not a number, and {cause} {NUMBER_CAST_ADVICE}'
@@ -369,7 +382,7 @@ def _text_max_concurrency(project: Path, cause: str) -> list[Finding]:
                     (expressions if "#[" in value else placeholders).append(finding)
     # An expression failed on every measured plugin that raised this error, a placeholder only on 4.3.0: when the
     # project has both, the placeholders may be fine.
-    return expressions or placeholders
+    return expressions or ([] if placeholders_built else placeholders)
 
 
 def _number_cast_findings(output: str, project: Path | None) -> list[Finding]:
@@ -377,12 +390,16 @@ def _number_cast_findings(output: str, project: Path | None) -> list[Finding]:
     plugin = PLUGIN_GOAL.search(output)
     named = f"mule-maven-plugin {plugin['version']}" if plugin else "mule-maven-plugin"
     cause = f'{named} failed the build ("String cannot be cast to class java.lang.Number").'
-    located = _text_max_concurrency(project, cause) if project is not None else []
+    built = plugin is not None and _version_key(plugin["version"])[0] >= PLACEHOLDER_BUILT
+    located = _text_max_concurrency(project, cause, built) if project is not None else []
     if located:
         return located
     message = (
         f"A numeric attribute in a Mule XML file holds text, and {cause} Maven does not name the file: search the "
-        f"Mule XML for numeric attributes that hold ${{...}} or #[...]. {NUMBER_CAST_ADVICE}"
+        "Mule XML for maxConcurrency and other numeric attributes that hold ${...} or #[...]. Placeholders in "
+        "foreach batchSize and until-successful maxRetries built with 4.3.0"
+        + ("; a placeholder in maxConcurrency built with this plugin version." if built else ".")
+        + f" {NUMBER_CAST_ADVICE}"
     )
     return [Finding(CHECK, "error", _cap(message))]
 

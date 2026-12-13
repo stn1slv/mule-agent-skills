@@ -1,6 +1,6 @@
 # Object stores, watermarks and batch jobs
 
-Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, with the Object Store connector 1.3.4, unless a line says otherwise. Both gave the same results. The connector coordinates are in [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md).
+Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, with the Object Store connector 1.3.4, unless a line says otherwise. Both gave the same results, except one count, which a line names. The connector coordinates are in [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md).
 
 ## Object store operations
 
@@ -16,9 +16,9 @@ Read a value that may be missing with `os:default-value`, not with `os:contains`
 
 ### Expiry
 
-`entryTtl` alone does not remove an entry on time. An expiry task removes old entries, and per the documentation it runs every minute by default (`expirationInterval`, `expirationIntervalUnit`). Measured with `entryTtl="2" entryTtlUnit="SECONDS"`: 4 seconds after the store, the key was still there. With `expirationInterval="1" expirationIntervalUnit="SECONDS"` added, it was gone. This was the same with `persistent="true"` and `persistent="false"`. So an entry can live up to `entryTtl` plus `expirationInterval`. When the time matters, for example how long a duplicate must be rejected, set both.
+`entryTtl` alone does not remove an entry on time. An expiry task removes old entries, and per the documentation it runs every minute by default (`expirationInterval`, `expirationIntervalUnit`). Measured in the MUnit runtime with `entryTtl="2" entryTtlUnit="SECONDS"`: 4 seconds after the store, the key was still there. With `expirationInterval="1" expirationIntervalUnit="SECONDS"` added, it was gone. This was the same with `persistent="true"` and `persistent="false"`. So `entryTtl` is the shortest time an entry stays, not the longest: it can stay until the next run of the expiry task. When an entry must be gone soon after its time to live, for example a cached token or a lock, set `expirationInterval` too. For how long a duplicate is rejected, `entryTtl` is the lower bound.
 
-From the documentation, not measured: a store is persistent by default (`persistent="true"`), and `expirationInterval` has no effect without `entryTtl` or `maxEntries`. Whether entries survive a restart, and whether several workers or replicas see the same entries, depends on the deployment target (for example Object Store V2 on CloudHub). A test cannot show this.
+From the documentation, not measured: a store is persistent by default (`persistent="true"`), and `expirationInterval` has no effect without `entryTtl` or `maxEntries`. Whether entries survive a restart, and whether several workers or replicas see the same entries, depends on the deployment target (for example Object Store V2 on CloudHub). A test cannot show this. Object Store V2 also has its own expiry rules per the documentation: a static time to live counted from the write, and a rolling one when `entryTtl` is left out. Check the expiry on the target.
 
 ## A watermark for a scheduled sync
 
@@ -34,7 +34,7 @@ A sync that reads only the records changed since the last run keeps that point (
   <os:retrieve key="orders-watermark" objectStore="watermarkStore" target="watermark">
     <os:default-value>#['2026-01-01T00:00:00Z']</os:default-value>
   </os:retrieve>
-  <!-- read the records changed after vars.watermark, then process them -->
+  <!-- read the records changed after vars.watermark into the payload, then process them in a foreach -->
   <os:store key="orders-watermark" objectStore="watermarkStore" failOnNullValue="false">
     <os:value>#[max(payload map $.updated)]</os:value>
   </os:store>
@@ -45,9 +45,9 @@ Measured with records whose `updated` field is a text timestamp:
 
 - With records, the watermark became the newest `updated` value.
 - With no records, `max(...)` is `null`; with `failOnNullValue="false"` the watermark stayed as it was. Without it, the run fails with `OS:NULL_VALUE`.
-- When processing failed on the second of two records, the watermark stayed as it was. The next run read both records again, so the first record was processed twice. Make the processing of a record safe to repeat (for example an upsert, or a check for an ID the target already has), or process the records in the order of `updated` and store the watermark after each one.
+- When processing failed on the second of two records, the watermark stayed as it was, so the next run reads both records again and processes the first one twice. Make the processing of a record safe to repeat (for example an upsert, or a check for an ID the target already has), or process the records in the order of `updated` and store the watermark after each one.
 
-Store the watermark after the processing, never before it: a watermark stored first would skip the records of a run that then fails.
+Store the watermark after the processing, never before it: a watermark stored first would skip the records of a run that then fails. At `os:store` the payload must still be the records. In the measurement they were processed in a `foreach`, which gives the payload back afterwards. Processing that replaces the payload, such as a `flow-ref` or a transform, would make `max(...)` read the wrong list, and with `failOnNullValue="false"` a `null` keeps the old watermark without an error, so every run would read the same records. Keep the records or the new watermark in a variable when the processing changes the payload. `max(...)` compares text timestamps as text, so keep them in one format and time zone.
 
 The scheduler itself, per the documentation (not measured): it uses the time zone of the machine, and UTC on CloudHub; in a cluster or with several CloudHub workers it runs only on the primary node; when back-pressure leaves no resources at the time of a trigger, that run is skipped. `disallowConcurrentExecution` is in [flows-and-properties.md](flows-and-properties.md). In MUnit the scheduler does not start: call the flow with `flow-ref` (see the mule-munit skill).
 
@@ -55,13 +55,13 @@ The scheduler itself, per the documentation (not measured): it uses the time zon
 
 `batch:job` (namespace `http://www.mulesoft.org/schema/mule/batch`, schema `http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd`) splits the payload into records and runs each record through its `batch:step` elements.
 
-**Batch needs the Enterprise runtime in tests.** Without a runtime product, MUnit 3.4.0 and 3.7.5 ran the Mule Kernel (`Product: MULE_CE` in the summary), and an application with `batch:job` did not start: "Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing". Adding a dependency does not help. With `"requiredProduct": "MULE_EE"` in `mule-artifact.json`, or `<runtimeProduct>MULE_EE</runtimeProduct>` in the `munit-maven-plugin` configuration, it ran (see the mule-project skill, pom-and-artifact.md).
+**Batch needs the Enterprise runtime.** Batch is only in the Enterprise Edition (documentation), so there is no dependency to add. MUnit runs the product that the build writes into the packaged `mule-artifact.json` (`requiredProduct`). Measured with mule-maven-plugin 4.10.3 and MUnit 3.4.0 and 3.7.5: for an application with an `ee:` element such as `ee:transform`, the build wrote `MULE_EE`, and `batch:job` ran without any setting. For an application without one, it wrote `MULE`, MUnit ran the Mule Kernel (`Product: MULE_CE` in the summary), and the application did not start: "Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing". Then set `"requiredProduct": "MULE_EE"` in `mule-artifact.json`, or `<runtimeProduct>MULE_EE</runtimeProduct>` in the `munit-maven-plugin` configuration; both ran (see the mule-project skill, pom-and-artifact.md).
 
 **The flow does not wait for the job.** Measured: right after `batch:job`, the flow went on at once. Its payload was the job instance (`ImmutableBatchJobInstance`), not the records or a result, and its variables were unchanged. A record that failed did not reach the flow's error handler. The result is available only in `batch:on-complete`, whose payload has `totalRecords`, `loadedRecords`, `processedRecords`, `successfulRecords` and `failedRecords`. Report or store the result there.
 
 **Variables.** A variable set before the job is visible in every step and in `on-complete`. A variable that a step sets for one record stays with that record in the next steps, and the other records keep the value from before the job. `on-complete` saw the value from before the job, not the one a record set.
 
-**A failed record stops the job by default.** `maxFailedRecords` is 0 by default (documentation). Measured with 5 records, two steps and a failure on record 2 in the first step: records 1, 3, 4 and 5 ran the first step, none ran the second step, and `on-complete` reported `processedRecords` 0, `successfulRecords` 0 and `failedRecords` 1. So work of the first step was done for 4 records although the result counts none as successful. With 1000 records, one step and a failure on record 2, `processedRecords` was 200 and `successfulRecords` 199: records already in progress finished, the others did not run. That number depends on the block size (100 by default) and the concurrency.
+**A failed record stops the job by default.** `maxFailedRecords` is 0 by default (documentation). Measured with 5 records, two steps and a failure on record 2 in the first step: records 1, 3, 4 and 5 ran the first step, none ran the second step, and `on-complete` reported `processedRecords` 0, `successfulRecords` 0 and `failedRecords` 1. So work of the first step was done for 4 records although the result counts none as successful. With 1000 records, one step and a failure on record 2, `processedRecords` was 200 and `successfulRecords` 199 in two runs, and 100 and 99 in two other runs: records already in progress finished, the others did not run. That number changes from run to run; it depends on the block size (100 by default) and the concurrency.
 
 When the job must go on after failed records, set `maxFailedRecords="-1"` (no limit) or a limit, and choose per step what it accepts. Measured with `maxFailedRecords="-1"` and a failure on record 2 in the first step:
 
@@ -78,10 +78,11 @@ When the job must go on after failed records, set `maxFailedRecords="-1"` (no li
 
 ### Testing a batch job
 
-A test that calls the flow with `flow-ref` ends before the job runs, so assertions right after it see nothing of the processing. Measured way to wait: `on-complete` stores its result in an object store, and the test retries an `os:retrieve` of that key until it is there:
+A test that calls the flow with `flow-ref` does not wait for the job, so assertions right after it see nothing of the processing. Measured way to wait: `on-complete` stores its result in an object store, and the test retries an `os:retrieve` of that key until it is there. Entries stay between the tests of a suite (measured), so clear the store before the call; otherwise a second test of the same job reads the result of the first one at once. `os:clear` emptied the store, also an empty one without an error:
 
 ```xml
 <munit:execution>
+  <os:clear objectStore="results"/>
   <flow-ref name="import-orders"/>
   <until-successful maxRetries="300" millisBetweenRetries="200">
     <os:retrieve key="orders-job-result" objectStore="results"/>

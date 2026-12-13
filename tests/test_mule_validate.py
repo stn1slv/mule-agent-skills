@@ -645,7 +645,7 @@ def test_a_number_cast_without_a_text_max_concurrency_names_no_file(project, mon
 
 
 def test_another_type_incompatibility_is_not_called_a_number_cast(project, monkeypatch):
-    output = fixture("number-cast").replace("java.lang.String cannot be cast to class java.lang.Number", "X")
+    output = fixture("number-cast").replace("class java.lang.Number", "class java.lang.Integer")
     fake_maven(monkeypatch, output, 1)
     [finding] = validate(project)["findings"]
     assert finding["message"].startswith("Maven failed without a recognised error")
@@ -1022,3 +1022,23 @@ def test_a_release_sorts_after_its_snapshot():
         "2.5.4",
         "2.5.4-SNAPSHOT",
     ]
+
+
+def test_a_placeholder_is_not_blamed_on_a_plugin_where_placeholders_built(project, monkeypatch):
+    write_flows(project, '<mule>\n  <flow name="f" maxConcurrency="${flow.max}"/>\n</mule>\n')
+    fake_maven(monkeypatch, fixture("number-cast-ast"), 1)
+    [finding] = validate(project)["findings"]
+    assert finding["file"] is None
+    assert "a placeholder in maxConcurrency built with this plugin version" in finding["message"]
+
+
+def test_a_commented_max_concurrency_is_skipped_and_single_quotes_are_read(project, monkeypatch):
+    write_flows(
+        project,
+        '<mule>\n  <!-- <flow name="old" maxConcurrency="#[1]"/> -->\n'
+        "  <flow name=\"f\" maxConcurrency='#[vars.n]'/>\n</mule>\n",
+    )
+    fake_maven(monkeypatch, fixture("number-cast-ast"), 1)
+    [finding] = validate(project)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/sub/nested.xml", 3)
+    assert 'maxConcurrency="#[vars.n]"' in finding["message"]

@@ -1172,7 +1172,49 @@ def test_batch_without_the_enterprise_runtime_names_the_product(project, monkeyp
     assert finding["file"] == "mule-artifact.json"
     assert "mule-batch.xsd" in finding["message"]
     assert '"requiredProduct": "MULE_EE"' in finding["message"]
-    assert "A dependency does not help" in finding["message"]
+    assert "MUnit ran the Mule Kernel (MULE_CE)" in finding["message"]
+
+
+def test_batch_advice_does_not_name_the_kernel_when_the_log_does_not(project, monkeypatch):
+    output = fixture("munit375-batch-kernel.log").replace("MULE_CE", "MULE_EE")
+    fake_maven(monkeypatch, output, 1)
+    [finding] = run(project)["findings"]
+    assert "Mule Kernel" not in finding["message"]
+    assert "Batch is only in the Enterprise Edition" in finding["message"]
+
+
+def test_batch_advice_does_not_depend_on_the_log_layout(project, monkeypatch):
+    output = (
+        "[INFO] --- munit:3.4.0:test (test) @ orders-app ---\n"
+        "ERROR 2026-12-13 10:00:00,000 [Embedded] [event: ] custom.Logger: Error loading: batch.xml, Can't resolve "
+        "http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing\n"
+        "[INFO] BUILD FAILURE\n"
+    )
+    fake_maven(monkeypatch, output, 1)
+    [finding] = run(project)["findings"]
+    assert finding["file"] == "mule-artifact.json"
+    assert "Add the connector" not in finding["message"]
+
+
+def test_munit_375_error_records_of_a_run_that_started_are_not_a_failed_start(project, monkeypatch):
+    output = fixture("pass.log").replace(
+        "[INFO] Running MULE_EE with version 4.9.9\n",
+        "[INFO] Running MULE_EE with version 4.9.9\n"
+        "2026-12-13T15:20:46.982163Z Embedded ERROR Error stopping connection provider of 'Database_Config'\n",
+    )
+    fake_maven(monkeypatch, output, 0)
+    result = run(project)
+    assert result["status"] == "passed"
+    assert result["findings"] == []
+    assert munit_run._startup_findings(output, project, {}) == ([], False)
+
+
+def test_a_runtime_line_for_another_version_names_no_file(project, monkeypatch):
+    (project / "mule-artifact.json").write_text('{"minMuleVersion": "4.9.0"}\n', encoding="utf-8")
+    fake_maven(monkeypatch, fixture("munit375-runtime-too-old.log"), 1)
+    [finding] = run(project)["findings"]
+    assert finding["file"] is None
+    assert "requires a newer runtime version" in finding["message"]
 
 
 def test_a_test_error_points_past_a_known_warning(project, monkeypatch):
@@ -1193,3 +1235,30 @@ def test_a_bare_suite_name_that_finds_nothing_explains_the_path(project, monkeyp
     assert result["status"] == "failed"
     assert "found no suite for --test cov-b-suite.xml" in finding["message"]
     assert "path below src/test/munit" in finding["message"]
+
+
+def test_a_test_error_shows_the_located_problem_after_many_warnings(project):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text("<mule/>\n", encoding="utf-8")
+    warning = "[orders.xml:{}]: Connection is not secure. Should use `HTTPS`"
+    lines = ["org.mule.runtime.core.api.config.ConfigurationException: " + warning.format(1)]
+    lines += [warning.format(n) for n in (2, 3, 4)] + ["[orders.xml:108]: Invalid field name identifier"]
+    text = "&#10;".join(lines)
+    reports = project / "target" / "surefire-reports"
+    reports.mkdir(parents=True)
+    (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(
+        '<testsuite><testcase name="t1" classname="munit.MULE_EE.4.9.9.orders-suite">'
+        f'<error message="x">{text}</error></testcase></testsuite>\n',
+        encoding="utf-8",
+    )
+    [(finding, _)] = munit_run.read_reports(project, {}, {})
+    assert (finding.file, finding.line) == ("src/main/mule/orders.xml", 108)
+    assert "Invalid field name identifier" in finding.message
+
+
+def test_a_test_pattern_after_the_hash_gets_a_hint(project, monkeypatch):
+    output = fixture("pass.log").replace(
+        "Tests: 2, Errors: 0, Failures: 0, Skipped: 1", "Tests: 0, Errors: 0, Failures: 0, Skipped: 0"
+    )
+    fake_maven(monkeypatch, output, 1)
+    [finding] = run(project, test="orders-suite.xml#orders-.*")["findings"]
+    assert "must be the exact test name" in finding["message"]
