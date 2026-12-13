@@ -1,0 +1,12 @@
+[INFO] --- munit:3.4.0:test (test) @ orders ---
+Caused by: org.eclipse.aether.resolution.ArtifactResolutionException: The following artifacts could not be resolved: com.mulesoft.mule.distributions:mule-runtime-impl-no-services-bom:pom:4.9.999 (absent): Could not find artifact com.mulesoft.mule.distributions:mule-runtime-impl-no-services-bom:pom:4.9.999 in maven-central (https://repo.maven.apache.org/maven2/)
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.999
+[ERROR] An error occurred: java.lang.IllegalStateException: Cannot create embedded container
+[INFO]  >> probe-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (java.lang.IllegalStateException: Cannot create emb...)
+[INFO]  >> auth-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (java.lang.IllegalStateException: Cannot create emb...)
+[INFO]  >> check-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (java.lang.IllegalStateException: Cannot create emb...)
+[INFO]  > Tests:   	3
+[INFO]  > Errors:  	3
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] BUILD FAILURE

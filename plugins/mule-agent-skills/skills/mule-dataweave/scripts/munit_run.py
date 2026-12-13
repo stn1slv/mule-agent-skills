@@ -408,7 +408,8 @@ def _container_problem(output: str, offline: bool) -> tuple[Finding, bool] | Non
         )
         return Finding(CHECK, "error", message), True
     if missing:
-        # Not measured online: a runtime version that does not exist, or no access to the repository that holds it.
+        # Measured online with a runtime version that does not exist (4.9.999, MUnit 3.4.0 and 3.7.5: "Cannot create").
+        # No access to the repository that holds the runtime was not measured.
         message = (
             f"MUnit could not {match['step']} the runtime that runs the tests: Maven could not resolve "
             f"{missing['artifact']}. Check that the runtime version in pom.xml exists, and that Maven can reach the "
