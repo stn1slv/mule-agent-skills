@@ -582,6 +582,22 @@ def test_a_newer_java_version_of_a_module_is_named_too(project, monkeypatch):
     assert "declares JAVA_25" in validate(project)["findings"][0]["message"]
 
 
+def test_a_java_version_without_a_plugin_goal_still_points_to_pom(project, monkeypatch):
+    output = "[ERROR] Failed: java.lang.EnumConstantNotPresentException: org.mule.sdk.api.meta.JavaVersion.JAVA_21\n"
+    fake_maven(monkeypatch, output, 1)
+    [finding] = validate(project)["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "which the mule-maven-plugin version in pom.xml does not know" in finding["message"]
+
+
+def test_a_java_version_the_plugin_does_not_know_wins_over_an_offline_text(project, monkeypatch):
+    offline = "[ERROR] Cannot access central (https://repo.maven.apache.org/maven2/) in offline mode\n"
+    fake_maven(monkeypatch, offline + fixture("java-enum-unknown"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert "JAVA_21" in result["findings"][0]["message"]
+
+
 def test_environment_errors_from_the_command_line_are_capped(tmp_path, capsys):
     (tmp_path / "pom.xml").write_text("<project><packaging>mule-application</packaging></project>\n", encoding="utf-8")
     long_path = "/" + "/".join("d" * 120 for _ in range(10)) + "/mvn"
