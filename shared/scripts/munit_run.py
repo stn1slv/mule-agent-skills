@@ -193,7 +193,7 @@ NOT_DOWNLOADED = re.compile(r"The following artifacts could not be resolved: (?P
 CONTAINER_NOT_CREATED = (
     'MUnit could not create the runtime that runs the tests ("Cannot create embedded container"), so every test '
     "ended with this error. The Maven output names the cause under Caused by. A known cause is a Java module error "
-    "when the MUnit version does not support the runtime: MUnit 3.4.0 failed this way with Mule 4.9.12 and later "
+    "when the MUnit version does not support the runtime: MUnit 3.4.0 failed this way with Mule 4.9.12 to 4.9.24 "
     "(measured on Java 17). Do not change the runtime version for this: report the conflict and propose a MUnit "
     "version that runs on it. references/pom-and-artifact.md of the mule-project skill lists the measured pairs."
 )
@@ -789,8 +789,9 @@ def _run_once(
     else:
         reported = read_reports(project, before, properties)
         findings = [finding for finding, _ in reported]
-        container = _container_problem(masked, offline)
-        if container and not counts["failures"] and counts["errors"] == counts["tests"] - counts["skipped"]:
+        container = _container_problem(output, offline)
+        ran = counts["tests"] - counts["skipped"]
+        if container and ran > 0 and not counts["failures"] and counts["errors"] == ran:
             # Every suite repeats the same error; one finding names the cause.
             findings = [container[0]]
             status = "environment" if container[1] else "failed"

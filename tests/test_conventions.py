@@ -41,7 +41,7 @@ def test_team_file_in_the_parent_folder_serves_each_application(tmp_path):
     for name in ("app-a", "app-b"):
         (tmp_path / name).mkdir()
         result = conventions.effective(tmp_path / name)
-        assert result["team_file"] == str(tmp_path / conventions.TEAM_FILE)
+        assert result["team_file"] == str((tmp_path / conventions.TEAM_FILE).resolve())
         assert result["conventions"]["errors"]["custom-namespace"] == "ORDERS"
 
 
@@ -51,7 +51,7 @@ def test_team_file_of_the_project_wins_over_the_parent_folder(tmp_path):
     app.mkdir()
     write_team_file(app, "version: 1\nerrors:\n  custom-namespace: BILLING\n")
     result = conventions.effective(app)
-    assert result["team_file"] == str(app / conventions.TEAM_FILE)
+    assert result["team_file"] == str((app / conventions.TEAM_FILE).resolve())
     assert result["conventions"]["errors"]["custom-namespace"] == "BILLING"
 
 
@@ -62,15 +62,16 @@ def test_team_file_two_levels_up_is_not_used(tmp_path):
     assert conventions.effective(app)["team_file"] is None
 
 
-def test_team_file_next_to_a_linked_project_is_used(tmp_path):
+def test_a_linked_project_uses_the_parent_of_its_real_folder(tmp_path):
     real = tmp_path / "elsewhere" / "app"
     real.mkdir(parents=True)
     group = tmp_path / "group"
     group.mkdir()
     write_team_file(group, "version: 1\nerrors:\n  custom-namespace: ORDERS\n")
+    write_team_file(real.parent, "version: 1\nerrors:\n  custom-namespace: BILLING\n")
     (group / "app").symlink_to(real, target_is_directory=True)
     result = conventions.effective(group / "app")
-    assert result["team_file"] == str(group / conventions.TEAM_FILE)
+    assert result["team_file"] == str((real.parent / conventions.TEAM_FILE).resolve())
 
 
 def test_cli_finds_the_parent_team_file_from_a_relative_project(tmp_path):

@@ -196,7 +196,7 @@ def test_a_munit_version_that_cannot_create_the_runtime_is_named_once(project, m
     [finding] = result["findings"]
     assert finding["file"] == "pom.xml"
     assert "Cannot create embedded container" in finding["message"]
-    assert "MUnit 3.4.0 failed this way with Mule 4.9.12 and later" in finding["message"]
+    assert "MUnit 3.4.0 failed this way with Mule 4.9.12 to 4.9.24" in finding["message"]
     assert "Do not change the runtime version" in finding["message"]
 
 
@@ -231,6 +231,20 @@ def test_an_unresolved_artifact_in_an_offline_run_without_the_offline_text_is_no
     result = munit_run.run_tests(project, ["mvn"], offline=True, check_all_flows=False)
     assert result["status"] == "failed"
     assert "Maven could not resolve" in result["findings"][0]["message"]
+
+
+def test_a_property_value_that_matches_a_maven_word_does_not_change_the_cause(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("container-create-offline.log"), 1)
+    result = munit_run.run_tests(project, ["mvn"], offline=True, check_all_flows=False, properties={"marker": "absent"})
+    assert result["status"] == "environment"
+    assert "is not in the local Maven repository" in result["findings"][0]["message"]
+
+
+def test_a_container_message_without_tests_that_ran_keeps_the_other_cause(project, monkeypatch):
+    line = "[ERROR] An error occurred: java.lang.IllegalStateException: Cannot create embedded container\n"
+    fake_maven(monkeypatch, line + fixture("startup-port.log"), 1)
+    result = run(project)
+    assert not any("embedded container" in f["message"] for f in result["findings"])
 
 
 def test_a_container_message_does_not_hide_results_of_tests_that_ran(project, monkeypatch):

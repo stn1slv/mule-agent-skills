@@ -21,7 +21,6 @@ import _python_check  # noqa: F401  # isort: skip  # before any other import: a 
 
 import argparse
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -243,11 +242,11 @@ def _apply_rule(base: dict[str, Any], section: str, rule: dict[str, str]) -> Non
 def find_team_file(project: Path) -> Path | None:
     """The team file of the project root, or else of its parent folder; None when neither has one.
 
-    The search stops one level up: a file two or more folders above the project is not used. The parent is the
-    folder that holds the project path as given, also when that path is a symbolic link. A team file in the
-    project replaces the one in the parent folder; the two are not merged.
+    The search stops one level up: a file two or more folders above the project is not used. Symbolic links are
+    resolved first, so the parent is the folder that holds the project's real folder; this is what --project .
+    gives too. A team file in the project replaces the one in the parent folder; the two are not merged.
     """
-    root = Path(os.path.abspath(project))
+    root = project.resolve()
     for folder in (root, root.parent):
         if (folder / TEAM_FILE).is_file():
             return folder / TEAM_FILE
