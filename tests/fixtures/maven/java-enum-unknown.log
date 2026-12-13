@@ -1,0 +1,4 @@
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes (default-process-classes) on project orders-app: Execution default-process-classes of goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes failed: org.mule.tooling.api.ToolingException: java.lang.EnumConstantNotPresentException: org.mule.sdk.api.meta.JavaVersion.JAVA_21 -> [Help 1]
+[ERROR] 

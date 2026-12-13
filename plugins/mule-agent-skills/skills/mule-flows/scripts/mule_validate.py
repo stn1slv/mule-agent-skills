@@ -115,6 +115,13 @@ MAVEN_NOISE = re.compile(
     r"^(-> \[Help \d+\]|To see the full stack trace|Re-run Maven|For more information|\[Help \d+\]|$)"
 )
 # Maven problems that say nothing about the application. Checked in this order.
+# A dependency, or a module it loads, declares a Java version that the Mule Maven plugin does not know (measured
+# with plugin 4.3.0: MUnit 3.7.5 gave JAVA_21; mule-oauth-module 1.1.30 gave JAVA_25 through the HTTP and sockets
+# connectors it loads).
+UNKNOWN_JAVA_VERSION = re.compile(
+    r"EnumConstantNotPresentException: org\.mule\.sdk\.api\.meta\.JavaVersion\.(?P<java>JAVA_\d+)"
+)
+PLUGIN_GOAL = re.compile(r"org\.mule\.tools\.maven:mule-maven-plugin:(?:jar:)?(?P<version>\d[^:\s]*):")
 ENVIRONMENT_PATTERNS = (
     (
         "java",
@@ -335,6 +342,22 @@ def _line_of(path: Path, text: str) -> int | None:
 
 def classify_failure(output: str, version: str | None) -> tuple[str, list[Finding]]:
     """Explain a failed Maven run that produced no configuration errors."""
+    unknown = UNKNOWN_JAVA_VERSION.search(output)
+    if unknown:
+        plugin = PLUGIN_GOAL.search(output)
+        named = f"mule-maven-plugin {plugin['version']}" if plugin else "the mule-maven-plugin version in pom.xml"
+        message = (
+            f"A dependency in pom.xml, or a module that it loads, declares {unknown['java']}, which {named} does "
+            "not know, so the build failed. This is a version mismatch in pom.xml, not the installed JDK or "
+            "JAVA_HOME. Measured: MUnit 3.7.5 declares JAVA_21; mule-oauth-module 1.1.30 failed with JAVA_25 "
+            "because it loads mule-http-connector 1.12.1 and mule-sockets-connector 1.2.9. Both built with "
+            "mule-maven-plugin 4.5.3, 4.6.1 and 4.10.3. Fix: raise mule-maven-plugin to the version of a measured "
+            "set in references/pom-and-artifact.md of the mule-project skill; in an existing project, propose it to "
+            "the user first. If you added or raised the failing dependency in this task, you may instead go back to "
+            "the release that the project or its sibling applications already use, except MUnit on Mule 4.9.12 or "
+            "later, where 3.4.0 did not run (3.7.5 ran on 4.9.22)."
+        )
+        return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
         if not pattern.search(output):
             continue

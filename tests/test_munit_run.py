@@ -255,14 +255,19 @@ def test_a_container_message_does_not_hide_results_of_tests_that_ran(project, mo
     assert not any("embedded container" in f["message"] for f in result["findings"])
 
 
-def test_a_runtime_artifact_missing_online_is_not_called_offline(project, monkeypatch):
-    output = fixture("container-offline.log").replace(" in offline mode", "")
-    fake_maven(monkeypatch, output, 1)
+def test_a_runtime_version_that_does_not_exist_is_named_online(project, monkeypatch):
+    # Measured online with app.runtime 4.9.999 and MUnit 3.4.0.
+    fake_maven(monkeypatch, fixture("container-unknown-runtime.log"), 1)
     result = run(project)
     assert result["status"] == "failed"
     [finding] = result["findings"]
-    assert "could not resolve org.mule.distributions:mule-module-embedded-impl-bom:pom:4.9.12" in finding["message"]
+    assert finding["file"] == "pom.xml"
+    assert (
+        "could not resolve com.mulesoft.mule.distributions:mule-runtime-impl-no-services-bom:pom:4.9.999"
+        in (finding["message"])
+    )
     assert "offline" not in finding["message"]
+    assert "MUnit version" not in finding["message"]
 
 
 def test_a_runtime_that_cannot_be_created_stops_after_the_start_check(project, monkeypatch):
@@ -281,6 +286,16 @@ def test_a_runtime_that_cannot_start_for_another_reason_points_to_the_cause(proj
     assert result["status"] == "failed"
     [finding] = result["findings"]
     assert "Cannot start embedded container" in finding["message"]
+
+
+def test_a_java_version_the_plugin_does_not_know_stops_the_run_on_pom(project, monkeypatch):
+    output = (Path(__file__).resolve().parent / "fixtures" / "maven" / "java-enum-unknown.log").read_text()
+    fake_maven(monkeypatch, output, 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "JAVA_21" in finding["message"]
 
 
 def test_a_schema_without_its_dependency_is_located_before_the_tests(project, monkeypatch):

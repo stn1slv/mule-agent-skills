@@ -567,6 +567,46 @@ def test_unsupported_java_version_is_an_environment_problem(project, monkeypatch
     assert "(java)" in result["findings"][0]["message"]
 
 
+def test_a_java_version_the_plugin_does_not_know_points_to_pom(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-enum-unknown"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    [finding] = result["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "declares JAVA_21, which mule-maven-plugin 4.3.0 does not know" in finding["message"]
+    assert "not the installed JDK" in finding["message"]
+
+
+def test_a_newer_java_version_of_a_module_is_named_too(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("java-enum-unknown").replace("JAVA_21", "JAVA_25"), 1)
+    assert "declares JAVA_25" in validate(project)["findings"][0]["message"]
+
+
+def test_the_plugin_version_is_read_after_a_packaging_qualifier(project, monkeypatch):
+    output = "[INFO] org.mule.tools.maven:mule-maven-plugin:jar:4.3.0:compile\n" + fixture("java-enum-unknown")
+    fake_maven(monkeypatch, output, 1)
+    message = validate(project)["findings"][0]["message"]
+    assert "which mule-maven-plugin 4.3.0 does not know" in message
+    assert "raise mule-maven-plugin" in message
+    assert "propose it to the user first" in message
+
+
+def test_a_java_version_without_a_plugin_goal_still_points_to_pom(project, monkeypatch):
+    output = "[ERROR] Failed: java.lang.EnumConstantNotPresentException: org.mule.sdk.api.meta.JavaVersion.JAVA_21\n"
+    fake_maven(monkeypatch, output, 1)
+    [finding] = validate(project)["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "which the mule-maven-plugin version in pom.xml does not know" in finding["message"]
+
+
+def test_a_java_version_the_plugin_does_not_know_wins_over_an_offline_text(project, monkeypatch):
+    offline = "[ERROR] Cannot access central (https://repo.maven.apache.org/maven2/) in offline mode\n"
+    fake_maven(monkeypatch, offline + fixture("java-enum-unknown"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    assert "JAVA_21" in result["findings"][0]["message"]
+
+
 def test_environment_errors_from_the_command_line_are_capped(tmp_path, capsys):
     (tmp_path / "pom.xml").write_text("<project><packaging>mule-application</packaging></project>\n", encoding="utf-8")
     long_path = "/" + "/".join("d" * 120 for _ in range(10)) + "/mvn"
