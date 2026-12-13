@@ -36,6 +36,27 @@ The references tell an agent what Mule really does, so every statement needs a s
 
 Say which one applies in the text. Each XML snippet must pass `mule_validate.py` as written, and each DataWeave example must give the output that the text shows.
 
+## Checking behaviour with a probe
+
+A probe is the default way to check what Mule does and how the scripts report it. Use it before you add or change a statement in a reference, a pattern in a script or a message that a script prints.
+
+1. Build the smallest Mule application that shows the behaviour, outside the repository. Add MUnit tests that measure it. To see an actual value, assert it against a placeholder, for example `<munit-tools:assert-equals actual="#[output application/json --- payload]" expected="#['SHOW']"/>`: the failure message prints the value after "but:".
+2. Run the plugin's scripts on the same application, for example `munit_run.py --project <probe> --offline`, and on copies with one deliberate fault each, such as a missing property or a wrong attribute. Check that each finding names the right file, line and cause, and that its advice is right.
+3. When the result may depend on versions, run it on more than one version set, changing only the versions in `pom.xml`. The version sets that the references use are in `skills/mule-project/references/pom-and-artifact.md`. Name the sets in the text.
+4. Write the statement only as wide as the probe: name the elements, versions and cases you measured, and mark the rest as not measured.
+5. Turn a real log that a script must read into a test fixture: keep the lines the script needs and replace local paths and names.
+
+Run Maven offline (`-o`, or `--offline` for the scripts) once the artifacts are in the local repository, so that a probe does not download other versions without notice.
+
+Things to know when you write a probe:
+
+- MUnit does not run the tests in the order of the file. Make each test set up what it needs.
+- A test name must differ from every flow name in the application.
+- MUnit runs the runtime product that the build writes into the packaged `mule-artifact.json`: the Enterprise Edition when the application has an `ee:` element, the Mule Kernel otherwise (measured with mule-maven-plugin 4.3.0 and 4.10.3). Batch needs the Enterprise Edition.
+- Object store entries stay between the tests of a suite.
+
+Some behaviour cannot be measured in MUnit, for example a restart, several workers, CloudHub or Object Store V2. For these, use the official documentation and say so in the text.
+
 ## No private data
 
 Never add code, names, host names or values from a client, an employer or a private project. Use neutral examples such as orders, customers and `example.com` hosts.
