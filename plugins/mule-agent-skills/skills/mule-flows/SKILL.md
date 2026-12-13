@@ -29,7 +29,7 @@ A task often spans more than one part of a Mule project. When the task reaches o
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The output holds the effective conventions: the defaults of this skill, changed by the project's `mule-conventions.yaml` if it has one.
+The output holds the effective conventions: the defaults of this skill, changed by the team file `mule-conventions.yaml` if there is one: in the project root, or else in its parent folder. `team_file` names the file used.
 
 - `team_keys` lists what the team file set. Those choices win over the patterns you see in the project, and the patterns win over the defaults.
 - `rules` in each section are short statements. `must` rules are hard limits. `should` rules apply unless the user or the existing application clearly does it another way. `disabled_rules` are switched off.

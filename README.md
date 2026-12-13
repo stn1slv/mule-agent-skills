@@ -116,7 +116,7 @@ Five later re-evaluations, before 0.4.2 to 0.5.0, ran 1 Sonnet round each on the
 
 ## Team conventions
 
-The skills ship with an opinionated default set of naming and implementation conventions. A team can replace or extend them with a `mule-conventions.yaml` file in the project root.
+The skills ship with an opinionated default set of naming and implementation conventions. A team can replace or extend them with a `mule-conventions.yaml` file in the project root. A file in the parent folder of the project counts when the project has none, so one file can serve all applications of a folder that holds several; the search goes no higher.
 
 ## Requirements
 

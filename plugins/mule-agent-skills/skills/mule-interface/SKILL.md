@@ -43,7 +43,7 @@ Then find the machine-readable contracts in the specification's folder and its a
 
 When the specification links to pages that set rules for the build, such as security, logging, the error format, an implementation pattern or a shared service the interface must call, read them before the plan. Look for these links also in the header and property tables at the top of the specification, not only in its text. Skip the other links. List a rule page you could not open as an open question.
 
-Then read each application it touches that already exists: `pom.xml`, `src/main/mule`, the API specification, the property files, `mule-conventions.yaml` if there is one, and the tests. When the interface spans more than one application, also read [multi-app.md](references/multi-app.md).
+Then read each application it touches that already exists: `pom.xml`, `src/main/mule`, the API specification, the property files, `mule-conventions.yaml` if there is one (in the application folder or in the folder that holds the applications), and the tests. When the interface spans more than one application, also read [multi-app.md](references/multi-app.md).
 
 Existing code shows the project's layout and naming, not always the current rules. Before you copy a pattern from it, check that pattern against the skills, for example how it sends secrets, follows redirects, sets timeouts and maps errors. Report a defect you find in existing code instead of repeating it in new flows.
 

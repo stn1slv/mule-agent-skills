@@ -1193,7 +1193,7 @@ def munit_runtime(project: Path) -> str | None:
 
 def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
     """The source of secrets that the team file names, against the sources that the project configures."""
-    if not (project / conventions.TEAM_FILE).is_file():
+    if conventions.find_team_file(project) is None:
         return []
     try:
         result = conventions.effective(project)
