@@ -52,7 +52,7 @@ Things to know when you write a probe:
 
 - MUnit does not run the tests in the order of the file. Make each test set up what it needs.
 - A test name must differ from every flow name in the application.
-- MUnit runs the runtime product that the build writes into the packaged `mule-artifact.json`: the Enterprise Edition when the application has an `ee:` element, the Mule Kernel otherwise (measured with mule-maven-plugin 4.3.0 and 4.10.3). Batch needs the Enterprise Edition.
+- MUnit runs the runtime product that the build writes into the packaged `mule-artifact.json`. When neither `requiredProduct` in `mule-artifact.json` nor `runtimeProduct` in `pom.xml` sets it, that is the Enterprise Edition when the application has an `ee:` element, and the Mule Kernel otherwise (measured with mule-maven-plugin 4.3.0 and 4.10.3). Batch needs the Enterprise Edition.
 - Object store entries stay between the tests of a suite.
 
 Some behaviour cannot be measured in MUnit, for example a restart, several workers, CloudHub or Object Store V2. For these, use the official documentation and say so in the text.

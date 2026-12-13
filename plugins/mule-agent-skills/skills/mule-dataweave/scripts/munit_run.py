@@ -538,7 +538,8 @@ def _startup_findings(
     """Return the startup failure as findings, one per problem Mule lists, and whether it comes from the test
     environment. A problem Mule lists although it does not stop the start is a warning."""
     # These two read the whole output, so take them only when the run shows that it did not start.
-    stopped = summary(output) is None or RUN_NOT_STARTED.search(output) or SUITE_NOT_RUN.search(output)
+    counts = summary(output)
+    stopped = counts is None or counts["suites_not_run"] > 0 or bool(RUN_NOT_STARTED.search(output))
     too_old = _runtime_too_old(output, project) if stopped else None
     if too_old:
         return [too_old], False
