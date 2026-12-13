@@ -108,6 +108,7 @@ A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a
 - **Order:** `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Each is optional, but another order is a schema error that stops the whole run (`cvc-complex-type.2.4.d: Invalid content was found starting with element 'munit:behavior'`).
 - **Never** `ignore="true"`: a disabled test hides a failure.
 - **Stopped flows:** a flow with `initialState="stopped"` cannot be called with `flow-ref` (measured: "Cannot process event as ... is stopped"). MUnit starts no flow source unless a test enables it, so a scheduler or listener flow can stay started and be called with `flow-ref`; do not stop it only for the tests.
+- **Batch jobs:** a flow with `batch:job` returns before the job runs, so a test must wait for `on-complete`, and MUnit needs the Enterprise runtime for it. Both are in the mule-flows skill, references/object-store-and-batch.md.
 
 ## The event
 
