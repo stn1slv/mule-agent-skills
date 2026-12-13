@@ -158,6 +158,8 @@ Verified minor defects by class, with how far the skills cover the class:
 
 ## Where the tokens go, three held-out rounds, 2026-12-04
 
+**Correction, 2026-12-13.** The figure for loading skills below (15k per run) is too low. When a skill loads, its SKILL.md text reaches the model as a separate message, not as the result of the tool call, and the tool counted only the result. A new read-only audit of the same 54 runs that counts that message gives about 81k per run for loading skills and 52k for reading references, with the same method; split by round and counted by size, loading skills is 64k to 84k per run (14% to 16% of the context sent) and references 38k to 45k. The audit also measured about 2.2 bytes per token for code, JSON and logs and 2.7 for skill Markdown. In the later 0.5.3 runs with Sonnet (the harder tasks and the multi-app pilot), loading skills and reading references together were 29% to 30% of the context sent. The other findings below still hold. The text below is unchanged.
+
 No new runs. Task success stays the main result: in the last three held-out rounds the plugin passed 27 of 27 tasks and the baseline 26 of 27. Cost is reported separately, and the plugin used 46% to 55% more tokens per run. This audit only explains where these tokens go.
 
 ### Setup
