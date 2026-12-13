@@ -1184,3 +1184,12 @@ def test_a_test_error_points_past_a_known_warning(project, monkeypatch):
     assert munit_run._test_location(project, "kafka-suite.xml", message) == ("src/test/munit/kafka-suite.xml", 11)
     only_warning = "ConfigurationException: [orders.xml:9]: Connection is not secure. Should use `HTTPS`"
     assert munit_run._test_location(project, None, only_warning) == ("src/main/mule/orders.xml", 9)
+
+
+def test_a_bare_suite_name_that_finds_nothing_explains_the_path(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("no-suites-found.log"), 1)
+    result = run(project, test="cov-b-suite.xml")
+    [finding] = result["findings"]
+    assert result["status"] == "failed"
+    assert "found no suite for --test cov-b-suite.xml" in finding["message"]
+    assert "path below src/test/munit" in finding["message"]

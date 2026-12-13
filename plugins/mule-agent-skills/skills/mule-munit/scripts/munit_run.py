@@ -129,6 +129,7 @@ MAX_UNCOVERED_FLOWS = 25
 MAX_UNCOVERED_LINES = 20
 TEST_FAILED = re.compile(r"^\[INFO\]\s+--- (?P<test>.+?) <<< (?:FAILED|ERROR)\s*$", re.MULTILINE)
 # Printed when the application could not be deployed, also when each suite then reports its tests as errors.
+NO_SUITES = re.compile(r"No tests suites were found!")
 RUN_NOT_STARTED = re.compile(r"^\[ERROR\] Run failed to start:", re.MULTILINE)
 # MUnit 3.4 cannot start every flow with more than one suite in the same run.
 SEVERAL_SUITES_EAGER = re.compile(
@@ -811,6 +812,14 @@ def _run_once(
             findings = _schema_findings(output, project, properties)
         elif [finding for finding in located if finding.severity == "error"]:
             findings = [Finding(CHECK, f.severity, f.message, f.file, f.line, f.column) for f in located]
+        elif NO_SUITES.search(output):
+            message = (
+                f"MUnit found no suite for --test {test}. --test takes the suite's path below src/test/munit, such "
+                "as api/orders-suite.xml: a bare file name did not find a suite in a subfolder (MUnit 3.4.0 and 3.7.5)."
+                if test
+                else "MUnit found no test suite in src/test/munit, so nothing was checked."
+            )
+            findings = [Finding(CHECK, "error", message)]
         elif completed.returncode != 0 and GOAL_RAN.search(output) and fallback[0]:
             findings, startup_environment = fallback
             status = "environment" if startup_environment else "failed"

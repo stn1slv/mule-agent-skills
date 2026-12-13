@@ -1,0 +1,19 @@
+[INFO] --- munit:3.4.0:test (test) @ orders-app ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] About to fetch required dependencies for artifact: com.example:orders-app:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Copying files to /work/orders-app/target/munitworkingdir-1388281218538041/orders-app
+[INFO] Running MULE_EE with version 4.9.9
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  4.583 s
+[INFO] Finished at: 2026-12-13T16:26:02+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project orders-app: No tests suites were found! (Set -Dmunit.failIfNoTests=false to ignore this error.) -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
