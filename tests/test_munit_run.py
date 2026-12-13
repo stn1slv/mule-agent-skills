@@ -189,6 +189,18 @@ def test_a_runtime_older_than_min_mule_version_is_named(project, monkeypatch):
     assert "minMuleVersion 4.9.10 in mule-artifact.json is higher than the runtime 4.9.9" in finding["message"]
 
 
+def test_a_text_max_concurrency_is_located_when_the_build_fails_before_tests(project, monkeypatch):
+    flows = '<mule>\n  <flow name="f" maxConcurrency="${flow.max}"/>\n</mule>\n'
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(flows, encoding="utf-8")
+    output = (FIXTURES / "maven" / "number-cast.log").read_text(encoding="utf-8")
+    fake_maven(monkeypatch, output, 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/orders.xml", 2)
+    assert "mule-maven-plugin 4.3.0 failed the build" in finding["message"]
+
+
 def test_a_munit_version_that_cannot_create_the_runtime_is_named_once(project, monkeypatch):
     fake_maven(monkeypatch, fixture("container-create.log"), 1)
     result = run(project)

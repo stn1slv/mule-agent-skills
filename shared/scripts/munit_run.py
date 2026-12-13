@@ -778,7 +778,8 @@ def _run_once(
             kind, _ = classify_failure(output, version)
             status = "environment" if kind == "environment" else "failed"
             findings = [
-                Finding(CHECK, f.severity, f.message, f.file, f.line) for f in classify_failure(masked, version)[1]
+                Finding(CHECK, f.severity, f.message, f.file, f.line)
+                for f in classify_failure(masked, version, project)[1]
             ]
         else:
             skipped = SKIPPED.search(output)
@@ -841,7 +842,7 @@ def _run_once(
             else:
                 kind, _ = classify_failure(output, version)
                 status = "environment" if kind == "environment" else "failed"
-                failure = classify_failure(masked, version)[1]
+                failure = classify_failure(masked, version, project)[1]
                 findings = [Finding(CHECK, f.severity, f.message, f.file, f.line) for f in failure]
         elif executed <= 0 and not findings:
             # A suite that breaks its schema also ends with zero tests; name the error when Mule printed one.

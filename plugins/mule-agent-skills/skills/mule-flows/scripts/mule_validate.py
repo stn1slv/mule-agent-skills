@@ -122,6 +122,20 @@ UNKNOWN_JAVA_VERSION = re.compile(
     r"EnumConstantNotPresentException: org\.mule\.sdk\.api\.meta\.JavaVersion\.(?P<java>JAVA_\d+)"
 )
 PLUGIN_GOAL = re.compile(r"org\.mule\.tools\.maven:mule-maven-plugin:(?:jar:)?(?P<version>\d[^:\s]*):")
+# A numeric attribute holds text. Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather: an
+# expression failed with plugin 4.3.0, 4.6.1 and 4.10.3; a property placeholder failed with 4.3.0 only.
+NUMBER_CAST = re.compile(
+    r"mule-maven-plugin:\d[^:\s]*:process-classes\b[^\n]*"
+    r"class java\.lang\.String cannot be cast to class java\.lang\.Number"
+)
+TEXT_MAX_CONCURRENCY = re.compile(r'\bmaxConcurrency\s*=\s*"(?P<value>[^"]*(?:\$\{|#\[)[^"]*)"')
+NUMBER_CAST_ADVICE = (
+    "Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather: an expression #[...] failed the build "
+    "with mule-maven-plugin 4.3.0, 4.6.1 and 4.10.3; a property placeholder ${...} failed with 4.3.0 and built with "
+    "4.5.3, 4.6.1 and 4.10.3. Fix: write a number. To keep a property placeholder, raise mule-maven-plugin to the "
+    "version of a measured set in references/pom-and-artifact.md of the mule-project skill; in an existing project, "
+    "propose it to the user first."
+)
 ENVIRONMENT_PATTERNS = (
     (
         "java",
@@ -340,8 +354,43 @@ def _line_of(path: Path, text: str) -> int | None:
     return None
 
 
-def classify_failure(output: str, version: str | None) -> tuple[str, list[Finding]]:
+def _text_max_concurrency(project: Path, cause: str) -> list[Finding]:
+    """Each maxConcurrency in the Mule XML that holds an expression, else each that holds a placeholder."""
+    expressions: list[Finding] = []
+    placeholders: list[Finding] = []
+    root = project / "src" / "main" / "mule"
+    for path in sorted(root.rglob("*.xml")) if root.is_dir() else []:
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+                for match in TEXT_MAX_CONCURRENCY.finditer(line):
+                    value = match["value"]
+                    message = f'maxConcurrency="{value}" is not a number, and {cause} {NUMBER_CAST_ADVICE}'
+                    finding = Finding(CHECK, "error", _cap(message), path.relative_to(project).as_posix(), number)
+                    (expressions if "#[" in value else placeholders).append(finding)
+    # An expression failed on every measured plugin that raised this error, a placeholder only on 4.3.0: when the
+    # project has both, the placeholders may be fine.
+    return expressions or placeholders
+
+
+def _number_cast_findings(output: str, project: Path | None) -> list[Finding]:
+    """Point at the attribute that holds text; Maven names no file or attribute."""
+    plugin = PLUGIN_GOAL.search(output)
+    named = f"mule-maven-plugin {plugin['version']}" if plugin else "mule-maven-plugin"
+    cause = f'{named} failed the build ("String cannot be cast to class java.lang.Number").'
+    located = _text_max_concurrency(project, cause) if project is not None else []
+    if located:
+        return located
+    message = (
+        f"A numeric attribute in a Mule XML file holds text, and {cause} Maven does not name the file: search the "
+        f"Mule XML for numeric attributes that hold ${{...}} or #[...]. {NUMBER_CAST_ADVICE}"
+    )
+    return [Finding(CHECK, "error", _cap(message))]
+
+
+def classify_failure(output: str, version: str | None, project: Path | None = None) -> tuple[str, list[Finding]]:
     """Explain a failed Maven run that produced no configuration errors."""
+    if NUMBER_CAST.search(output):
+        return "errors", _number_cast_findings(output, project)
     unknown = UNKNOWN_JAVA_VERSION.search(output)
     if unknown:
         plugin = PLUGIN_GOAL.search(output)
@@ -770,7 +819,7 @@ def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = T
     if errors:
         status = "errors"
     elif completed.returncode != 0:
-        status, failure = classify_failure(output, version)
+        status, failure = classify_failure(output, version, project)
         findings += failure
     elif not goal_ran:
         status = "environment"

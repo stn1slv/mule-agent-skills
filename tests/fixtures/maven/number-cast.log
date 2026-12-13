@@ -1,0 +1,9 @@
+[INFO] --- mule:4.3.0:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes (default-process-classes) on project orders-app: A type incompatibility occurred while executing org.mule.tools.maven:mule-maven-plugin:4.3.0:process-classes: class java.lang.String cannot be cast to class java.lang.Number (java.lang.String and java.lang.Number are in module java.base of loader 'bootstrap')
+[ERROR] -----------------------------------------------------
+[ERROR] realm =    extension>org.mule.tools.maven:mule-maven-plugin:4.3.0
+[ERROR] strategy = org.codehaus.plexus.classworlds.strategy.SelfFirstStrategy
+[ERROR] urls[0] = file:/home/user/.m2/repository/org/mule/tools/maven/mule-maven-plugin/4.3.0/mule-maven-plugin-4.3.0.jar
+[ERROR] urls[1] = file:/home/user/.m2/repository/org/slf4j/jcl-over-slf4j/2.0.13/jcl-over-slf4j-2.0.13.jar
+[ERROR] urls[2] = file:/home/user/.m2/repository/org/mule/tools/maven/mule-extension-model-loader/4.3.0/mule-extension-model-loader-4.3.0.jar

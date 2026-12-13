@@ -1,0 +1,9 @@
+[INFO] --- mule:4.10.3:process-classes (default-process-classes) @ orders-app ---
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.10.3:process-classes (default-process-classes) on project orders-app: Execution default-process-classes of goal org.mule.tools.maven:mule-maven-plugin:4.10.3:process-classes failed: org.mule.tools.maven.mojo.ast.AstGenerationException: AST validation failed: class java.lang.String cannot be cast to class java.lang.Number (java.lang.String and java.lang.Number are in module java.base of loader 'bootstrap') -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/PluginExecutionException
