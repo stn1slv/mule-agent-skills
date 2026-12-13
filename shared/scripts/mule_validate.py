@@ -380,9 +380,9 @@ def _text_max_concurrency(project: Path, cause: str, placeholders_built: bool) -
                     message = f'maxConcurrency="{value}" is not a number, and {cause} {NUMBER_CAST_ADVICE}'
                     finding = Finding(CHECK, "error", _cap(message), path.relative_to(project).as_posix(), number)
                     (expressions if "#[" in value else placeholders).append(finding)
-    # An expression failed on every measured plugin that raised this error, a placeholder only on 4.3.0: when the
-    # project has both, the placeholders may be fine.
-    return expressions or ([] if placeholders_built else placeholders)
+    # An expression failed on every measured plugin that raised this error, a placeholder only on 4.3.0: on a
+    # plugin where placeholders built, only the expressions can be the cause.
+    return expressions if placeholders_built else expressions + placeholders
 
 
 def _number_cast_findings(output: str, project: Path | None) -> list[Finding]:
@@ -398,7 +398,7 @@ def _number_cast_findings(output: str, project: Path | None) -> list[Finding]:
         f"A numeric attribute in a Mule XML file holds text, and {cause} Maven does not name the file: search the "
         "Mule XML for maxConcurrency and other numeric attributes that hold ${...} or #[...]. Placeholders in "
         "foreach batchSize and until-successful maxRetries built with 4.3.0"
-        + ("; a placeholder in maxConcurrency built with this plugin version." if built else ".")
+        + ("; a placeholder in maxConcurrency built with 4.5.3, 4.6.1 and 4.10.3." if built else ".")
         + f" {NUMBER_CAST_ADVICE}"
     )
     return [Finding(CHECK, "error", _cap(message))]

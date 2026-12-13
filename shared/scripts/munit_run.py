@@ -121,9 +121,9 @@ SUITE_RESULT = re.compile(
     re.MULTILINE,
 )
 # "(No tests run) <<< ERROR": the application did not start; without the error mark every test was ignored.
+SUITE_NOT_RUN = re.compile(r"^\[INFO\]\s+>> (?P<suite>\S+) \(No tests run\)(?P<error> <<< ERROR)?", re.MULTILINE)
 # MUnit found no suite for -Dmunit.test (measured: a bare file name for a suite in a subfolder).
 NO_SUITES = re.compile(r"No tests suites were found!")
-SUITE_NOT_RUN = re.compile(r"^\[INFO\]\s+>> (?P<suite>\S+) \(No tests run\)(?P<error> <<< ERROR)?", re.MULTILINE)
 COVERAGE_BELOW = re.compile(r"^\[ERROR\]\s+\* (?P<message>.*coverage is below defined limit.*)$", re.MULTILINE)
 COVERAGE_SUMMARY = re.compile(r"^\[INFO\]\s+MUnit Coverage Summary\s*$", re.MULTILINE)
 # The JVM's locale decides the decimal mark.
@@ -190,7 +190,7 @@ NOT_STARTED_UNKNOWN = (
 # minMuleVersion in mule-artifact.json above the runtime: the deployer refuses the application (measured on 4.9.9;
 # 4.9.22 says "newer" instead of "newest").
 RUNTIME_TOO_OLD = re.compile(
-    r"requires a newe(?:st|r) runtime version\. Artifact required version is (?P<wanted>\S+) "
+    r"(?:Artifact \S+ )?requires a newe(?:st|r) runtime version\. Artifact required version is (?P<wanted>\S+) "
     r"and Mule Runtime version is (?P<runtime>\S+?)\.?$",
     re.MULTILINE,
 )
@@ -537,10 +537,12 @@ def _startup_findings(
 ) -> tuple[list[Finding], bool]:
     """Return the startup failure as findings, one per problem Mule lists, and whether it comes from the test
     environment. A problem Mule lists although it does not stop the start is a warning."""
-    too_old = _runtime_too_old(output, project)
+    # These two read the whole output, so take them only when the run shows that it did not start.
+    stopped = summary(output) is None or RUN_NOT_STARTED.search(output) or SUITE_NOT_RUN.search(output)
+    too_old = _runtime_too_old(output, project) if stopped else None
     if too_old:
         return [too_old], False
-    batch = BATCH_SCHEMA.search(output)
+    batch = BATCH_SCHEMA.search(output) if stopped else None
     if batch:
         return [_batch_finding(output, batch["url"])], False
     found = _startup_problems(output, fallback=fallback)

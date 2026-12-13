@@ -1214,7 +1214,7 @@ def test_a_runtime_line_for_another_version_names_no_file(project, monkeypatch):
     fake_maven(monkeypatch, fixture("munit375-runtime-too-old.log"), 1)
     [finding] = run(project)["findings"]
     assert finding["file"] is None
-    assert "requires a newer runtime version" in finding["message"]
+    assert "Artifact orders-app requires a newer runtime version" in finding["message"]
 
 
 def test_a_test_error_points_past_a_known_warning(project, monkeypatch):

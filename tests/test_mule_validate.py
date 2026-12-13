@@ -1029,7 +1029,7 @@ def test_a_placeholder_is_not_blamed_on_a_plugin_where_placeholders_built(projec
     fake_maven(monkeypatch, fixture("number-cast-ast"), 1)
     [finding] = validate(project)["findings"]
     assert finding["file"] is None
-    assert "a placeholder in maxConcurrency built with this plugin version" in finding["message"]
+    assert "a placeholder in maxConcurrency built with 4.5.3, 4.6.1 and 4.10.3" in finding["message"]
 
 
 def test_a_commented_max_concurrency_is_skipped_and_single_quotes_are_read(project, monkeypatch):
@@ -1042,3 +1042,17 @@ def test_a_commented_max_concurrency_is_skipped_and_single_quotes_are_read(proje
     [finding] = validate(project)["findings"]
     assert (finding["file"], finding["line"]) == ("src/main/mule/sub/nested.xml", 3)
     assert 'maxConcurrency="#[vars.n]"' in finding["message"]
+
+
+def test_both_text_forms_are_named_on_plugin_430(project, monkeypatch):
+    write_flows(
+        project,
+        '<mule>\n  <flow name="f" maxConcurrency="${flow.max}">\n'
+        '    <parallel-foreach collection="#[payload]" maxConcurrency="#[vars.max]"/>\n  </flow>\n</mule>\n',
+    )
+    fake_maven(monkeypatch, fixture("number-cast"), 1)
+    findings = validate(project)["findings"]
+    assert [(f["file"], f["line"]) for f in findings] == [
+        ("src/main/mule/sub/nested.xml", 3),
+        ("src/main/mule/sub/nested.xml", 2),
+    ]
