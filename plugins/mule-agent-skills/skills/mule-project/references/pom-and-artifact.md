@@ -72,7 +72,7 @@ These failed (see the table below): MUnit 3.4.0 on Mule 4.9.12 to 4.9.24, MUnit 
 
 Choose the versions in this order:
 
-- The runtime is the one in the project's `pom.xml`, or the one that the task, the team file or the sibling applications name. The team file's `runtime.mule` (default `4.9`) may name only a minor version: then take the patch version from the sibling applications, or else use 4.9.9 and the pom above. Never change the runtime to make MUnit or the plugin fit.
+- The runtime is the one in the project's `pom.xml`, or the one that the task, the team file or the sibling applications name. The team file's `runtime.mule` (default `4.9`) may name only a minor version: then take the patch version from the sibling applications. When it names `4.9` and no sibling gives the patch version, use 4.9.9 and the pom above; for another minor version, ask the user for the patch version and treat the runtime as not listed. Never change the runtime to make MUnit or the plugin fit.
 - Keep the project's MUnit and plugin versions while they work. When the task changes the runtime, or the project's versions fail as in the table below, take a set for that runtime from this table.
 - For a runtime that this table does not list, take MUnit 3.7.5 and plugin 4.10.3, run the tests, and report the versions as not measured here.
 - In a new project, use the set. In an existing project, propose the change to the user first.

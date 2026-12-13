@@ -355,7 +355,7 @@ def classify_failure(output: str, version: str | None) -> tuple[str, list[Findin
             "set in references/pom-and-artifact.md of the mule-project skill; in an existing project, propose it to "
             "the user first. If you added or raised the failing dependency in this task, you may instead go back to "
             "the release that the project or its sibling applications already use, except MUnit on Mule 4.9.12 or "
-            "later, which needs 3.7.x."
+            "later, where 3.4.0 did not run (3.7.5 ran on 4.9.22)."
         )
         return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
