@@ -1115,6 +1115,7 @@ def test_a_team_file_in_the_parent_folder_is_read_too(tmp_path):
     team_file(root.parent, "hashicorp-vault")
     finding = next(f for f in project_check.check(root)["findings"] if f["rule"] == "secrets-provider")
     assert "names hashicorp-vault" in finding["message"]
+    assert "../mule-conventions.yaml (in the parent folder)" in finding["message"]
 
 
 def test_the_team_provider_next_to_another_source_is_not_reported(tmp_path):

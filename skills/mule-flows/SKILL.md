@@ -51,7 +51,7 @@ Load only the reference you need:
 
 | You are working on | Read |
 |---|---|
-| HTTP listener or request, OAuth client credentials on a request and token errors, APIkit router, routes with a custom method such as `{id}:cancel`, a 204 response, a request body that allows more than one type, encoded characters in the path, special characters in path parameters (`http:uri-params`), redirects, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
+| HTTP listener or request, OAuth client credentials on a request and token errors, APIkit router, routes with a custom method such as `{id}:cancel`, the success status (204, 201), a trailing slash, a request body that allows more than one type, encoded characters in the path, special characters in path parameters (`http:uri-params`), redirects, element order inside them, MUnit tests that call the API over HTTP | [http-and-apikit.md](references/http-and-apikit.md) |
 | Write or change a RAML or OAS contract: who may change it, what decides its content, optional, null, open types and patterns | [api-contracts.md](references/api-contracts.md) |
 | Error handlers, error mappings, raised errors, retries with `until-successful`, error responses, statuses without an `HTTP:` error type (409, 410, 412), a reply whose body cannot be read, a reply or an input without the fields the flow needs | [error-handling.md](references/error-handling.md) |
 | Flows, sub-flows, loops over pages (use `foreach`, not a flow that calls itself), variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |

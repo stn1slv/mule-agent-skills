@@ -1,0 +1,17 @@
+[INFO] --- munit:3.4.0:test (test) @ orders ---
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.13
+[INFO] ====================================================================================
+Caused by: org.eclipse.aether.resolution.ArtifactResolutionException: The following artifacts could not be resolved: com.mulesoft.mule.distributions:mule-runtime-impl-no-services-bom:pom:4.9.13 (absent): Cannot access maven-central (https://repo.maven.apache.org/maven2/) in offline mode
+[ERROR] An error occurred: java.lang.IllegalStateException: Cannot create embedded container
+	at org.mule.runtime.embedded.api@...
+[INFO]  >> orders-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (java.lang.IllegalStateException: Cannot create emb...)
+[INFO]  >> status-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (java.lang.IllegalStateException: Cannot create emb...)
+[INFO] ====================================================================================
+[INFO]  > Tests:   	2
+[INFO]  > Errors:  	2
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] BUILD FAILURE
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.4.0:test (test) on project orders: Build Failed: There was an error running MUnit tests -> [Help 1]

@@ -39,9 +39,10 @@ the --property values masked; it is null when Maven made no target folder. Searc
 it for the application's own log lines.
 status: "passed", "failed" (a test failed, the application could not start or
 Maven failed for a reason in the project, such as a MUnit version that cannot
-run the runtime), or "environment" (Maven, the credentials, a port in use,
+create the runtime), or "environment" (Maven, the credentials, a port in use,
 missing TLS material or a runtime missing from the local repository in an
-offline run: not a defect of the application). "tests" holds the MUnit counts, or null when MUnit did not run.
+offline run: not a defect of the application). "tests" holds the MUnit counts,
+or null when MUnit did not run.
 Findings point at the test suite or the configuration file when Mule reports a
 location; otherwise file and line are null. A "warning" finding does not change
 the status: it names a test whose ``munit:validation`` never runs because the
@@ -190,10 +191,11 @@ CONTAINER_ERROR = re.compile(
 OFFLINE_MODE = "in offline mode"
 NOT_DOWNLOADED = re.compile(r"The following artifacts could not be resolved: (?P<artifact>\S+?) \(absent\)")
 CONTAINER_NOT_CREATED = (
-    'MUnit could not create the runtime that runs the tests ("Cannot create embedded container"), so no test ran. '
-    "The known cause is a MUnit version that does not support the runtime. Measured: MUnit 3.4.0 failed this way "
-    "with Mule 4.9.12, 4.9.17, 4.9.20, 4.9.22 and 4.9.24, and 3.5.0 and 3.6.2 with 4.9.22; 3.7.0 and 3.7.5 ran on "
-    "4.9.22 with Mule Maven plugin 4.5.3 or later. See references/pom-and-artifact.md of the mule-project skill."
+    'MUnit could not create the runtime that runs the tests ("Cannot create embedded container"), so every test '
+    "ended with this error. The Maven output names the cause under Caused by. A known cause is a Java module error "
+    "when the MUnit version does not support the runtime: MUnit 3.4.0 failed this way with Mule 4.9.12 and later "
+    "(measured on Java 17). Do not change the runtime version for this: report the conflict and propose a MUnit "
+    "version that runs on it. references/pom-and-artifact.md of the mule-project skill lists the measured pairs."
 )
 # The exact runtime messages of failures that come from the machine or from missing test TLS material. They must
 # start the text, after the names of the exceptions that carry them: anything later can quote application source.
@@ -389,29 +391,35 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
 
 
 def _container_problem(output: str, offline: bool) -> tuple[Finding, bool] | None:
-    """The finding for a test runtime that could not be created or started, and whether the machine is the cause."""
+    """The finding for a test runtime that could not be created or started, and whether the machine is the cause.
+
+    A runtime artifact that Maven could not resolve comes first: MUnit then prints "Cannot create" or "Cannot start"
+    (measured offline: 3.4.0 printed the first, 3.7.0 and 3.7.5 the second), and neither means a version conflict.
+    """
     match = CONTAINER_ERROR.search(output)
     if not match:
         return None
-    if match["step"] == "create":
-        return Finding(CHECK, "error", CONTAINER_NOT_CREATED, "pom.xml"), False
     missing = NOT_DOWNLOADED.search(output)
-    if missing and not (offline and OFFLINE_MODE in output):
+    if missing and offline and OFFLINE_MODE in output:
         message = (
-            f"MUnit could not start the runtime that runs the tests: Maven could not resolve {missing['artifact']}. "
-            "Check the runtime version in pom.xml and the Maven repositories that hold the Mule runtime."
-        )
-        return Finding(CHECK, "error", message, "pom.xml"), False
-    if missing:
-        message = (
-            f"MUnit could not start the runtime that runs the tests: {missing['artifact']} is not in the local Maven "
-            "repository, and the run is offline. Run once without --offline, or use a runtime version that is "
-            "in the repository."
+            f"MUnit could not {match['step']} the runtime that runs the tests: {missing['artifact']} is not in the "
+            "local Maven repository, and the run is offline. Run once without --offline, which needs access to the "
+            "Maven repositories; do not change the runtime version in pom.xml for this."
         )
         return Finding(CHECK, "error", message), True
+    if missing:
+        # Not measured online: a runtime version that does not exist, or no access to the repository that holds it.
+        message = (
+            f"MUnit could not {match['step']} the runtime that runs the tests: Maven could not resolve "
+            f"{missing['artifact']}. Check that the runtime version in pom.xml exists, and that Maven can reach the "
+            "repositories that hold the Mule runtime (settings, mirrors, credentials)."
+        )
+        return Finding(CHECK, "error", message, "pom.xml"), False
+    if match["step"] == "create":
+        return Finding(CHECK, "error", CONTAINER_NOT_CREATED, "pom.xml"), False
     message = (
-        'MUnit could not start the runtime that runs the tests ("Cannot start embedded container"), so no test '
-        "ran; search the Maven output for Caused by."
+        'MUnit could not start the runtime that runs the tests ("Cannot start embedded container"), so every test '
+        "ended with this error; search the Maven output for Caused by."
     )
     return Finding(CHECK, "error", message), False
 
@@ -781,8 +789,8 @@ def _run_once(
     else:
         reported = read_reports(project, before, properties)
         findings = [finding for finding, _ in reported]
-        container = _container_problem(output, offline)
-        if container:
+        container = _container_problem(masked, offline)
+        if container and not counts["failures"] and counts["errors"] == counts["tests"] - counts["skipped"]:
             # Every suite repeats the same error; one finding names the cause.
             findings = [container[0]]
             status = "environment" if container[1] else "failed"
