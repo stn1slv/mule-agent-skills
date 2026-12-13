@@ -1,6 +1,6 @@
 # Loops, parallel routes and duplicate messages
 
-What `foreach`, `parallel-foreach`, `scatter-gather` and `idempotent-message-validator` do when one item fails, what they return, and which variables survive them. Measured on Mule 4.9.9 with MUnit 3.4.0, unless a line says it comes from the MuleSoft documentation.
+What `foreach`, `parallel-foreach`, `scatter-gather` and `idempotent-message-validator` do when one item fails, what they return, and which variables survive them. Measured on Mule 4.9.9 with MUnit 3.4.0 and Mule Maven plugin 4.3.0, unless a line says it comes from the MuleSoft documentation.
 
 ## `foreach`
 
@@ -8,24 +8,26 @@ What `foreach`, `parallel-foreach`, `scatter-gather` and `idempotent-message-val
 
 - Items 1 and 2 ran; item 3 did not. The error type stayed `APP:BOOM`.
 - Variables that the loop set before the error kept their values.
-- In the handler and after the `try`, `payload` was the failed item (`2`), not the collection and not the payload from before the loop.
+- In the handler and after the `try`, `payload` was what the loop held at the error: the failed item (`2`), or the value a step in the loop had set before the error. It was not the collection and not the payload from before the loop.
 
-To process every item and report the failed ones, put a `try` inside the loop:
+To process every item and report the failed ones, put a `try` inside the loop and start the list before it:
 
 ```xml
+<set-variable variableName="failed" value="#[output application/java --- []]"/>
 <foreach>
   <try>
     <!-- process one item -->
     <error-handler>
       <on-error-continue>
-        <set-variable variableName="failed" value="#[vars.failed ++ [vars.counter]]"/>
+        <set-variable variableName="failed"
+            value="#[output application/java --- vars.failed ++ [{item: vars.counter, error: error.description}]]"/>
       </on-error-continue>
     </error-handler>
   </try>
 </foreach>
 ```
 
-Measured: all three items ran, `vars.failed` was `[2]` (`vars.counter` counts from 1), and after the loop `payload` was the original collection `[1, 2, 3]`, whatever the items had set.
+Measured: all three items ran, the failed list named item 2 (`vars.counter` counts from 1), and after the loop `payload` was the original collection `[1, 2, 3]`, whatever the items had set. Without the first `set-variable`, the handler failed with `MULE:EXPRESSION` (`null ++ [...]`) and the loop stopped at item 2.
 
 The collection decides whether the loop runs at all. Measured with `collection="#[vars.items]"`:
 
@@ -34,25 +36,32 @@ The collection decides whether the loop runs at all. Measured with `collection="
 | `[]` | no round, no error |
 | `null` | `MULE:EXPRESSION`: "Expecting Array or Object but got Null." |
 | a string | `MULE:EXPRESSION`: "Expecting Array or Object but got String." |
-| an object `{a: 1, b: 2}` | 2 rounds, one per key; each item is an object |
+| an object `{a: 1, b: 2}` | 2 rounds, one per key; the items were `{a: 1}` and `{b: 2}` |
 
-So when the input may be missing, write `collection="#[payload.items default []]"`, and when it may be an object instead of an array, check its type first.
+When the input may be missing, a single object or an array, turn it into an array first. Measured with `dw_run.py`: this expression gave `[]` for a missing field and for `null`, `[{"id": 1}]` for one object, and the array itself for an array:
+
+```
+#[if (payload.items is Array) payload.items else if (payload.items == null) [] else [payload.items]]
+```
+
+XML is the usual case: an element that repeats arrives as an object when only one is present. Measured: for `<root><item>...</item></root>`, `payload.root.item` was an object and `payload.root.*item` an array of one; use `*item`.
 
 ## `parallel-foreach`
 
-`parallel-foreach` runs the items at the same time and returns an array of messages, not of payloads. Measured over `[1, 2, 3]` with `set-payload` to `payload * 10`: `payload` was an array of 3 objects; `payload map ((m) -> m.payload)` gave `[10, 20, 30]`.
+`parallel-foreach` runs the items at the same time and returns an array of messages, not of payloads. Measured over `[1, 2, 3]` with `set-payload` to `payload * 10`: `payload` was an array of 3 messages (keys `payload` and `attributes`); `payload map ((m) -> m.payload)` gave `[10, 20, 30]`.
 
-Variables set inside do not leave the scope: a variable changed inside kept its value from before the scope, and a new one did not exist after it (measured; the documentation says the same).
+Variables set inside do not leave the scope: a variable changed inside kept its value from before the scope, and a new one did not exist after it (measured; the documentation says the same). `vars.counter` does not exist inside.
 
 When an item fails, the other items still run, and the scope then raises `MULE:COMPOSITE_ROUTING`. Measured with item 2 of 3 failing:
 
 - `error.errorMessage.payload` had the keys `failures`, `failuresWithExceptionInfo` and `results`.
 - `failures` held the key `"1"` (the index, counted from 0, as a string); `failures["1"].errorType.identifier` was `BOOM`.
 - `results` held `"0"` and `"2"`; `results["0"].payload` was `10`.
+- In an `on-error-continue` with `type="MULE:COMPOSITE_ROUTING"`, `error.errorMessage.payload.failures pluck ((e, k) -> {index: k, error: e.description})` gave `[{"index": "1", "error": "item 2 failed"}]`.
 
-So an `on-error-continue` with `type="COMPOSITE_ROUTING"` can report the failed items and still use the results of the others. To keep each failure inside its item, put a `try` inside the scope, as for `foreach`.
+To keep each failure inside its item instead, put a `try` inside the scope and let its handler set the payload, not a variable: a variable set there is lost when the scope ends. Measured: with `vars.failed` in the handler, the list after the scope was empty and the failed item kept its input value (`[10, 2, 30]`); with `<set-payload value="#[{ok: false, item: payload, error: error.description}]"/>` in the handler, the result held that object at index 1, between the results of items 1 and 3.
 
-`maxConcurrency` limits how many items run at once. Measured with 3 items that each wait 400 ms: without `maxConcurrency` the scope took 415 ms, with `maxConcurrency="1"` it took 1226 ms. Give it a number: `maxConcurrency="#[...]"` made the build fail ("A type incompatibility occurred ... String cannot be cast"). The documentation examples set the flow's `maxConcurrency` with a property placeholder such as `${flow.max.concurrency}`.
+`maxConcurrency` limits how many items run at once. Measured with 3 items that each wait 400 ms: without `maxConcurrency` the scope took 415 ms, with `maxConcurrency="1"` it took 1226 ms. Write a number. With Mule Maven plugin 4.3.0, both `maxConcurrency="#[...]"` and a property placeholder such as `maxConcurrency="${pfe.max}"` failed the build ("A type incompatibility occurred ... String cannot be cast"), on `parallel-foreach` and on `flow`. With plugin 4.10.3, the property placeholder built and the limit worked; an expression was not tried there.
 
 ## `scatter-gather`
 
@@ -60,35 +69,52 @@ So an `on-error-continue` with `type="COMPOSITE_ROUTING"` can report the failed 
 
 Unlike `parallel-foreach`, variables set in a route are visible after the scope. Measured: a variable changed in one route had the new value after the scope; the same variable set in two routes became an array of both values.
 
-A failed route raises `MULE:COMPOSITE_ROUTING` after the other routes finish, with the same `failures` and `results` as above (measured: `failures` had `"1"`, `results` had `"0"`).
+A failed route raises `MULE:COMPOSITE_ROUTING` with the same `failures` and `results` as above (measured: `failures` had `"1"`, `results` had `"0"`).
 
 ## Duplicate messages: `idempotent-message-validator`
 
 The validator lets a message through once per ID and raises `MULE:DUPLICATE_MESSAGE` for the same ID again. Measured with `idExpression="#[vars.id]"`: the first call was processed, the second call with the same ID got `MULE:DUPLICATE_MESSAGE`, and a call with another ID was processed.
 
-The validator stores the ID when the message passes it, not when the flow ends. Measured: when the flow failed after the validator, a retry with the same ID got `MULE:DUPLICATE_MESSAGE`, so the message was never processed. When a failed message must be retried, give the validator a global object store and remove the ID in the error handler:
+The validator stores the ID when the message passes it, not when the flow ends. Measured: when the flow failed after the validator, a retry with the same ID got `MULE:DUPLICATE_MESSAGE`, so the message was not processed until the ID expired. When a failed message must be retried, give the validator an object store, and remove the ID only when a step after the validator fails:
 
 ```xml
 <os:object-store name="processedIds" persistent="true" entryTtl="1" entryTtlUnit="DAYS"/>
 
 <flow name="process-order">
+  <!-- steps that set vars.orderId -->
   <idempotent-message-validator idExpression="#[vars.orderId]" objectStore="processedIds"/>
-  <!-- processing that can fail -->
+  <try>
+    <!-- processing that can fail -->
+    <error-handler>
+      <on-error-propagate>
+        <os:remove key="#[vars.orderId]" objectStore="processedIds"/>
+      </on-error-propagate>
+    </error-handler>
+  </try>
   <error-handler>
-    <on-error-propagate type="MULE:DUPLICATE_MESSAGE"/>
-    <on-error-propagate>
-      <os:remove key="#[vars.orderId]" objectStore="processedIds"/>
-    </on-error-propagate>
+    <on-error-continue type="MULE:DUPLICATE_MESSAGE">
+      <!-- answer a duplicate as the contract says -->
+    </on-error-continue>
   </error-handler>
 </flow>
 ```
 
-Measured with Object Store connector 1.3.4 and this flow: the first call failed and removed its ID, the retry was processed, and the next two calls with the same ID were duplicates. The first handler matters: without it, the duplicate error also ran `os:remove`, so it deleted the ID of the processed message, and the call after it was processed again. Take the time to live from the requirements; the expiry itself was not measured.
+The elements come from the Object Store connector (`org.mule.connectors:mule-objectstore-connector` with `<classifier>mule-plugin</classifier>`, namespace `http://www.mulesoft.org/schema/mule/os`); measured with 1.3.4. With this flow, every order ID was processed once, and every later call with it was a duplicate, in three cases: a step before the validator failed first, a step before the validator failed after the order was processed, and a step after the validator failed first and was retried.
 
-Without `objectStore`, the validator uses a store that, per the documentation, is not persistent and keeps an ID for 5 minutes. So without a store of your own, the same message is processed again after 5 minutes or after a restart. When the requirements say how long a duplicate must be rejected, set a store whose time to live covers it.
+Keep `os:remove` out of the flow's own error handler, measured:
 
-Answer a duplicate as the contract says, for example with the earlier result or a 409: catch `MULE:DUPLICATE_MESSAGE` in the error handler of the flow that receives the message.
+- When a step before the validator failed, `os:remove` raised `OS:KEY_NOT_FOUND` for a new ID, which replaced the real error, and for an ID that was already processed it removed that ID, so the next call was processed a second time.
+- When the duplicate error reached a handler with `os:remove`, the ID of the processed message was removed, so the call after it was processed a second time.
+
+Remove the ID only when the failed steps can be repeated safely: when a step after the validator already changed another system before a later step failed, a retry repeats that change.
+
+Answer a duplicate in the flow's handler:
+
+- HTTP: set the status the contract names, for example 409, or 200 with the earlier result. Measured: with an `on-error-propagate` for the duplicate, the listener answered 500. The validator's store holds only the ID; to return the earlier result, store it yourself with `os:store`.
+- Kafka: use `on-error-continue`, so that the record is committed. Following [kafka.md](kafka.md) (not measured with the validator): with an error that leaves the flow, the record is redelivered, is a duplicate again, and blocks its partition.
+
+Without `objectStore`, the validator uses a store that, per the documentation, is not persistent and keeps an ID for 5 minutes. So without a store of your own, the same message can be processed again after 5 minutes or after a restart. When the requirements say how long a duplicate must be rejected, set a store whose time to live covers it; the expiry itself was not measured. Only one runtime was measured: whether several workers or replicas share the IDs depends on the object store of the deployment target (for example Object Store V2 on CloudHub, per the documentation).
 
 ## Concurrency of a flow
 
-From the documentation, not measured: a flow and an `async` scope have no `maxConcurrency` limit by default, and a batch job limits itself to twice the number of cores. Set `maxConcurrency` on the flow when the backend it calls must not get more than a given number of requests at once. A scheduler that must not overlap with itself needs `disallowConcurrentExecution="true"` (see [flows-and-properties.md](flows-and-properties.md)).
+From the documentation, not measured: a flow and an `async` scope have no `maxConcurrency` limit by default, a batch job limits itself to twice the number of cores, and Mule applies back-pressure on its own in a way that depends on the source. Set `maxConcurrency` on the flow when the backend it calls must not get more than a given number of requests at once (see above for the value with plugin 4.3.0). A scheduler that must not overlap with itself needs `disallowConcurrentExecution="true"` (see [flows-and-properties.md](flows-and-properties.md)).
