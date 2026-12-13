@@ -1193,8 +1193,11 @@ def munit_runtime(project: Path) -> str | None:
 
 def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
     """The source of secrets that the team file names, against the sources that the project configures."""
-    if not (project / conventions.TEAM_FILE).is_file():
+    team_file = conventions.find_team_file(project)
+    if team_file is None:
         return []
+    in_project = (project / conventions.TEAM_FILE).is_file()
+    shown = conventions.TEAM_FILE if in_project else f"../{conventions.TEAM_FILE} (in the parent folder)"
     try:
         result = conventions.effective(project)
     except conventions.ConventionsError:
@@ -1216,7 +1219,7 @@ def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]
         Finding(
             "warning",
             "secrets-provider",
-            f"The team's {conventions.TEAM_FILE} names {chosen} as the source of secrets, but the project "
+            f"The team's {shown} names {chosen} as the source of secrets, but the project "
             f"configures {', '.join(others)} and not {chosen}. Use {chosen} for new secrets, or ask whether "
             "this project is an exception.",
             used[others[0]],

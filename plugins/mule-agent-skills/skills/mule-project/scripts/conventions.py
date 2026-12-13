@@ -4,9 +4,11 @@ Usage:
     python3 conventions.py [--project DIR]
 
 The default profile sits next to this script in ../assets/conventions-default.yaml.
-A mule-conventions.yaml file in the project root extends or replaces it. The
-output names the settings and rules that came from the team file, because the
-team file wins over patterns found in the project, and those win over the
+A mule-conventions.yaml file in the project root extends or replaces it. When the
+project root has none, the file in its parent folder counts, so one file can serve
+all applications of a folder that holds several; the search goes no higher. The
+output names the file used and the settings and rules that came from it, because
+the team file wins over patterns found in the project, and those win over the
 default profile.
 
 Exit codes: 0 success, 2 usage error (including a missing project directory),
@@ -237,16 +239,29 @@ def _apply_rule(base: dict[str, Any], section: str, rule: dict[str, str]) -> Non
     base[section].setdefault("rules", []).append(rule)
 
 
+def find_team_file(project: Path) -> Path | None:
+    """The team file of the project root, or else of its parent folder; None when neither has one.
+
+    The search stops one level up: a file two or more folders above the project is not used. Symbolic links are
+    resolved first, so the parent is the folder that holds the project's real folder; this is what --project .
+    gives too. A team file in the project replaces the one in the parent folder; the two are not merged.
+    """
+    root = project.resolve()
+    for folder in (root, root.parent):
+        if (folder / TEAM_FILE).is_file():
+            return folder / TEAM_FILE
+    return None
+
+
 def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]:
     """Return the effective conventions for a project directory, with their origin."""
-    team_path = project / TEAM_FILE
-    has_team_file = team_path.is_file()
-    team = load_file(team_path, team=True) if has_team_file else {"version": 1, "extends": "default"}
+    team_path = find_team_file(project)
+    team = load_file(team_path, team=True) if team_path else {"version": 1, "extends": "default"}
     # A team file with "extends: none" must work even when the default profile is unavailable.
     default = {"version": 1} if team["extends"] == "none" else load_file(default_file or DEFAULT_FILE, team=False)
     conventions, team_keys, disabled = merge(default, team)
     return {
-        "team_file": str(team_path) if has_team_file else None,
+        "team_file": str(team_path) if team_path else None,
         "team_keys": team_keys,
         "disabled_rules": disabled,
         "conventions": conventions,

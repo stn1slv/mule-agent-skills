@@ -1110,6 +1110,14 @@ def test_a_team_provider_that_the_project_does_not_configure_is_reported(tmp_pat
     assert result["status"] == "clean"
 
 
+def test_a_team_file_in_the_parent_folder_is_read_too(tmp_path):
+    root = akv_project(tmp_path, ONE)
+    team_file(root.parent, "hashicorp-vault")
+    finding = next(f for f in project_check.check(root)["findings"] if f["rule"] == "secrets-provider")
+    assert "names hashicorp-vault" in finding["message"]
+    assert "../mule-conventions.yaml (in the parent folder)" in finding["message"]
+
+
 def test_the_team_provider_next_to_another_source_is_not_reported(tmp_path):
     root = team_file(akv_project(tmp_path, ONE + SECURE), "azure-key-vault")
     assert "secrets-provider" not in rules(project_check.check(root))

@@ -39,6 +39,8 @@ output application/java
 {id: encodeURIComponent(vars.orderId)}]]]></http:uri-params>
 ```
 
+Put a variable part of the path in `http:uri-params`; do not build the `path` by concatenation, such as `path="#['/items/' ++ vars.id]"`. Measured the same way, a concatenated path behaved like `http:uri-params` without `encodeURIComponent`: `a+b` arrived as `a b`, `a?b#c` as `a` with the query `b`, `50%` failed with `MULE:UNKNOWN` ("Malformed escape pair"), and `a/b` and `ä` gave 404. Only `a b` arrived unchanged. When a project already builds paths this way, wrap each variable part in `encodeURIComponent`: `path="#[import encodeURIComponent from dw::core::URL --- '/items/' ++ encodeURIComponent(vars.id)]"` delivered `a+b`, `a?b#c`, `50%` and `ä` unchanged, like the `http:uri-params` above, and `a/b` still gave 404.
+
 `http:request` follows redirects by default: measured, a `302` with a `Location` header was followed, and the flow received the `200` of the new location. With `followRedirects="false"`, the flow received the `302` itself, also without a response validator: the default validator did not fail the request on a `302`. The redirected request keeps its headers: measured, a `302` from `localhost` to `127.0.0.1` sent `Authorization: Bearer ...` to the new host. Credentials from the configuration go along too: measured on Mule 4.9.9 with HTTP connector 1.11.1 and OAuth module 1.1.26, the new host received the header of a `default-header`, of `basic-authentication` with `preemptive="true"` and the token of an OAuth `client-credentials-grant-type`. So set `followRedirects="false"` on every request that carries credentials, such as an `Authorization` header or an API key, and when the redirect itself is the answer; then handle a `3xx` status like any other unexpected status. `followRedirects="false"` on the `http:request-config` applies to its requests (measured), and `followRedirects` on a request overrides it. `mule_lint.py` warns about such a request (`credentials-redirect`).
 
 ## Element order inside `http:listener`
@@ -138,9 +140,19 @@ An explicit flow mapping in the APIkit configuration also works, and gives the f
 
 With the mapping, the router called `orders-cancel-route` and `attributes.uriParams.orderId` held the ID. The mapping worked without `content-type`, for a resource without a body and for one with a JSON body. In MUnit tests, enable the route flow by its own name.
 
-### A 204 response
+### The success status
 
-When the specification declares `204` as the only success (2xx) response of an operation, the router sets the status variable (`httpStatusVarName`) to 204. Measured with the listener above: the answer was 204 with no body, although the flow had set a JSON payload. You do not need to set the status yourself.
+The router puts the status in the variable that `httpStatusVarName` names, and the listener answers with it only when its response reads that variable, as the generated APIkit listener does: `<http:response statusCode="#[vars.httpStatus default 200]">` with `httpStatusVarName="httpStatus"`. Measured with such a listener on Mule 4.9.9, the `201` cases with APIkit 1.11.5:
+
+- With `204` as the only success (2xx) response, the answer was 204 with no body, although the flow had set a JSON payload.
+- With `201` as the only success response of a `post`, the answer was 201 with the flow's payload. The flow did not see the status: `vars.httpStatus` was not set inside it.
+- With `200` and `201` declared, the answer was 200. With `<set-variable variableName="httpStatus" value="#[201]"/>` in the flow, it was 201.
+
+So with a single declared success status you do not need to set it yourself. For other sets of success statuses, set the variable in the flow and test the answer. A listener whose response does not read the variable answers with its own `statusCode` (not measured).
+
+### A trailing slash
+
+The router does not match a path with a trailing slash. Measured: for the resources `/items` and `/items/{id}`, the requests `GET /api/items/`, `POST /api/items/` and `GET /api/items/X1/` ended with `APIKIT:NOT_FOUND`, which the error handler maps to 404. A plain listener with `path="/plain/items"` matched `/plain/items/` too (200, `attributes.requestPath` was `/plain/items/`). If clients may send the slash, tell the user that such a request gets 404 behind APIkit, and test the answer they get.
 
 ### Null values and unknown fields
 
@@ -161,6 +173,8 @@ The listener gives the flow a decoded path: `attributes.requestPath`, `attribute
 - **An encoded slash (`%2F`)** is matched differently by a plain listener and by APIkit.
   - A listener with `path="/products/{sku}/price"` found no match for `AB%2FCD`: the listener answered 404 with its own text body (`No listener for endpoint: ...`) and no flow of the application ran, so no error handler of the application could change that status or body. To answer 400 instead, a broader route must receive the request, such as a wildcard listener path; test that route.
   - Behind an APIkit listener (`path="/api/*"`), the router gave the URI parameter as `AB/CD`, the pattern rejected it, and the answer was 400.
+
+A pattern on a field of the request body behaves the same way. Measured with a RAML type whose property `code` has `pattern: ^[A-Z0-9-]{4,20}$`: the router accepted `"code": "ABCD\n"` (the flow received the line feed), and rejected `"ab"` with 400. With `\z` instead of `$` on another property, the router rejected `"ABCD\n"` with 400 and accepted `"ABCD"`. The router's message showed the pattern with `$` appended (`^[A-Z0-9-]{4,20}\z$`).
 
 When the specification gives a status and body for such input, test it through the listener (see the `mule-munit` reference on tests through HTTP) instead of trusting the pattern.
 

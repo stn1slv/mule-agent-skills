@@ -189,6 +189,100 @@ def test_a_runtime_older_than_min_mule_version_is_named(project, monkeypatch):
     assert "minMuleVersion 4.9.10 in mule-artifact.json is higher than the runtime 4.9.9" in finding["message"]
 
 
+def test_a_munit_version_that_cannot_create_the_runtime_is_named_once(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("container-create.log"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "Cannot create embedded container" in finding["message"]
+    assert "MUnit 3.4.0 failed this way with Mule 4.9.12 to 4.9.24" in finding["message"]
+    assert "Do not change the runtime version" in finding["message"]
+
+
+def test_a_runtime_missing_from_the_local_repository_is_the_environment(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("container-offline.log"), 1)
+    result = munit_run.run_tests(project, ["mvn"], offline=True, check_all_flows=False)
+    assert result["status"] == "environment"
+    [finding] = result["findings"]
+    assert "mule-module-embedded-impl-bom:pom:4.9.12 is not in the local Maven repository" in finding["message"]
+
+
+def test_a_runtime_missing_offline_is_not_blamed_on_the_munit_version(project, monkeypatch):
+    # Measured: MUnit 3.4.0 prints "Cannot create" when the runtime was never downloaded.
+    fake_maven(monkeypatch, fixture("container-create-offline.log"), 1)
+    result = munit_run.run_tests(project, ["mvn"], offline=True, check_all_flows=False)
+    assert result["status"] == "environment"
+    [finding] = result["findings"]
+    assert "mule-runtime-impl-no-services-bom:pom:4.9.13 is not in the local Maven repository" in finding["message"]
+    assert "MUnit version" not in finding["message"]
+
+
+def test_an_offline_text_without_the_offline_option_is_not_called_offline(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("container-offline.log"), 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert "Maven could not resolve" in finding["message"]
+
+
+def test_an_unresolved_artifact_in_an_offline_run_without_the_offline_text_is_not_called_offline(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("container-offline.log").replace(" in offline mode", ""), 1)
+    result = munit_run.run_tests(project, ["mvn"], offline=True, check_all_flows=False)
+    assert result["status"] == "failed"
+    assert "Maven could not resolve" in result["findings"][0]["message"]
+
+
+def test_a_property_value_that_matches_a_maven_word_does_not_change_the_cause(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("container-create-offline.log"), 1)
+    result = munit_run.run_tests(project, ["mvn"], offline=True, check_all_flows=False, properties={"marker": "absent"})
+    assert result["status"] == "environment"
+    assert "is not in the local Maven repository" in result["findings"][0]["message"]
+
+
+def test_a_container_message_without_tests_that_ran_keeps_the_other_cause(project, monkeypatch):
+    line = "[ERROR] An error occurred: java.lang.IllegalStateException: Cannot create embedded container\n"
+    fake_maven(monkeypatch, line + fixture("startup-port.log"), 1)
+    result = run(project)
+    assert not any("embedded container" in f["message"] for f in result["findings"])
+
+
+def test_a_container_message_does_not_hide_results_of_tests_that_ran(project, monkeypatch):
+    line = "[ERROR] An error occurred: java.lang.IllegalStateException: Cannot create embedded container\n"
+    fake_maven(monkeypatch, line + fixture("pass.log"), 0)
+    result = run(project)
+    assert result["status"] == "passed"
+    assert not any("embedded container" in f["message"] for f in result["findings"])
+
+
+def test_a_runtime_artifact_missing_online_is_not_called_offline(project, monkeypatch):
+    output = fixture("container-offline.log").replace(" in offline mode", "")
+    fake_maven(monkeypatch, output, 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert "could not resolve org.mule.distributions:mule-module-embedded-impl-bom:pom:4.9.12" in finding["message"]
+    assert "offline" not in finding["message"]
+
+
+def test_a_runtime_that_cannot_be_created_stops_after_the_start_check(project, monkeypatch):
+    write_suites(project, "a-suite.xml", "b-suite.xml")
+    commands = fake_maven_sequence(monkeypatch, [(fixture("container-create.log"), 1)])
+    result = run(project, check_all_flows=True)
+    assert len(commands) == 1
+    assert result["startup_check"]["started"] is False
+    assert "Cannot create embedded container" in result["findings"][0]["message"]
+
+
+def test_a_runtime_that_cannot_start_for_another_reason_points_to_the_cause(project, monkeypatch):
+    output = fixture("container-offline.log").replace("The following artifacts could not be resolved", "Other")
+    fake_maven(monkeypatch, output, 1)
+    result = run(project)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert "Cannot start embedded container" in finding["message"]
+
+
 def test_a_schema_without_its_dependency_is_located_before_the_tests(project, monkeypatch):
     (project / "src" / "main" / "mule" / "orders.xml").write_text(
         '<mule xmlns:os="http://www.mulesoft.org/schema/mule/os"\n'

@@ -1,6 +1,7 @@
 # Default conventions of mule-agent-skills.
 #
-# A project changes them with a mule-conventions.yaml file in its root:
+# A project changes them with a mule-conventions.yaml file in its root, or in
+# the parent folder when the root has none (one file for several applications):
 #
 #   version: 1
 #   extends: default      # "default" merges with this file, "none" replaces it

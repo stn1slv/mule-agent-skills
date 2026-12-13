@@ -36,6 +36,52 @@ def test_project_without_team_file_gets_the_default(tmp_path):
     assert result["conventions"]["errors"]["custom-namespace"] == "APP"
 
 
+def test_team_file_in_the_parent_folder_serves_each_application(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: ORDERS\n")
+    for name in ("app-a", "app-b"):
+        (tmp_path / name).mkdir()
+        result = conventions.effective(tmp_path / name)
+        assert result["team_file"] == str((tmp_path / conventions.TEAM_FILE).resolve())
+        assert result["conventions"]["errors"]["custom-namespace"] == "ORDERS"
+
+
+def test_team_file_of_the_project_wins_over_the_parent_folder(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: ORDERS\n")
+    app = tmp_path / "app"
+    app.mkdir()
+    write_team_file(app, "version: 1\nerrors:\n  custom-namespace: BILLING\n")
+    result = conventions.effective(app)
+    assert result["team_file"] == str((app / conventions.TEAM_FILE).resolve())
+    assert result["conventions"]["errors"]["custom-namespace"] == "BILLING"
+
+
+def test_team_file_two_levels_up_is_not_used(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: ORDERS\n")
+    app = tmp_path / "group" / "app"
+    app.mkdir(parents=True)
+    assert conventions.effective(app)["team_file"] is None
+
+
+def test_a_linked_project_uses_the_parent_of_its_real_folder(tmp_path):
+    real = tmp_path / "elsewhere" / "app"
+    real.mkdir(parents=True)
+    group = tmp_path / "group"
+    group.mkdir()
+    write_team_file(group, "version: 1\nerrors:\n  custom-namespace: ORDERS\n")
+    write_team_file(real.parent, "version: 1\nerrors:\n  custom-namespace: BILLING\n")
+    (group / "app").symlink_to(real, target_is_directory=True)
+    result = conventions.effective(group / "app")
+    assert result["team_file"] == str((real.parent / conventions.TEAM_FILE).resolve())
+
+
+def test_cli_finds_the_parent_team_file_from_a_relative_project(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: ORDERS\n")
+    (tmp_path / "app").mkdir()
+    done = run_cli("--project", ".", cwd=tmp_path / "app")
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["conventions"]["errors"]["custom-namespace"] == "ORDERS"
+
+
 def test_team_file_overrides_settings_and_reports_them(tmp_path):
     write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace: ORDERS\ntesting:\n  coverage-application: 90\n")
     result = conventions.effective(tmp_path)
