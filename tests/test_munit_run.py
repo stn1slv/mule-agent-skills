@@ -1120,3 +1120,67 @@ def test_an_assertion_that_quotes_a_bean_error_is_left_as_it_is(project, monkeyp
     [finding] = run(project)["findings"]
     assert finding["message"].startswith("Test 'orders-suite.xml' in orders-suite.xml failed: ")
     assert "the test could not be built" not in finding["message"]
+
+
+# MUnit 3.7.5 logs "<ISO time> <thread> ERROR <message>" without the logger name (measured on Mule 4.9.9 and 4.9.22).
+
+
+def test_munit_375_startup_error_names_the_missing_property(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("munit375-property-eager.log"), 1)
+    result = run(project, check_all_flows=True)
+    assert result["status"] == "failed"
+    [finding] = result["findings"]
+    assert "Couldn't find configuration property value for key ${missing.property.key}" in finding["message"]
+    assert "could not read the cause" not in finding["message"]
+
+
+def test_munit_375_startup_error_joins_the_place_and_the_cause(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("munit375-property-default.log"), 1)
+    [finding] = run(project)["findings"]
+    assert (
+        "Exception thrown for param value @ uses-prop/processors/0: Couldn't find configuration property"
+        in (finding["message"])
+    )
+
+
+def test_munit_375_port_in_use_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("munit375-port-eager.log"), 1)
+    result = run(project, check_all_flows=True)
+    assert result["status"] == "environment"
+    assert "Address already in use" in result["findings"][0]["message"]
+
+
+def test_munit_375_runtime_wording_points_at_min_mule_version(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("munit375-runtime-too-old.log"), 1)
+    [finding] = run(project)["findings"]
+    assert finding["file"] == "mule-artifact.json"
+    assert "minMuleVersion 4.9.24 in mule-artifact.json is higher than the runtime 4.9.22" in finding["message"]
+
+
+def test_munit_375_suite_schema_error_is_one_finding_for_a_run_that_did_not_start(project, monkeypatch):
+    (project / "src" / "test" / "munit" / "bad-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    fake_maven(monkeypatch, fixture("munit375-suite-schema.log"), 1)
+    result = run(project)
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/test/munit/bad-suite.xml", 12)
+    assert finding["message"].startswith("The application did not start: bad-suite.xml breaks its schema: ")
+
+
+def test_batch_without_the_enterprise_runtime_names_the_product(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("munit375-batch-kernel.log"), 1)
+    [finding] = run(project)["findings"]
+    assert finding["file"] == "mule-artifact.json"
+    assert "mule-batch.xsd" in finding["message"]
+    assert '"requiredProduct": "MULE_EE"' in finding["message"]
+    assert "A dependency does not help" in finding["message"]
+
+
+def test_a_test_error_points_past_a_known_warning(project, monkeypatch):
+    (project / "src" / "test" / "munit" / "kafka-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    message = (
+        "org.mule.runtime.core.api.config.ConfigurationException: [orders.xml:9]: Connection is not secure. "
+        "Should use `HTTPS`\n[kafka-suite.xml:11]: Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists."
+    )
+    assert munit_run._test_location(project, "kafka-suite.xml", message) == ("src/test/munit/kafka-suite.xml", 11)
+    only_warning = "ConfigurationException: [orders.xml:9]: Connection is not secure. Should use `HTTPS`"
+    assert munit_run._test_location(project, None, only_warning) == ("src/main/mule/orders.xml", 9)

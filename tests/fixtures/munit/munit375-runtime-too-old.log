@@ -1,0 +1,50 @@
+[INFO] --- munit:3.7.5:test (test) @ orders-app ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] About to fetch required dependencies for artifact: com.example:orders-app:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Copying files to /work/orders-app/target/munitworkingdir-1387992198023333/orders-app
+[INFO] 11 files copied to /work/orders-app/target/munitworkingdir-1387992198023333/orders-app
+[INFO] Running MULE_EE with version 4.9.22
+[INFO] --add-opens: java.base/java.lang.invoke=munit.starter
+[INFO] --add-opens: java.base/java.lang.reflect=munit.starter
+[INFO] --add-opens: java.base/java.lang=munit.starter
+[INFO] --add-opens: java.base/sun.security.ssl=munit.starter
+[INFO] --add-opens: java.base/sun.security.util=munit.starter
+[INFO] --add-opens: java.sql/java.sql=munit.starter
+[INFO] --add-opens: java.naming/javax.naming=munit.starter
+[LayerStarter] WARNING: sun.security.provider is not open to module munit.starter
+[LayerStarter] WARNING: sun.management is not open to module munit.starter
+[LayerStarter] WARNING: com.sun.management.internal is not open to module munit.starter
+
+
+2026-12-13T15:21:16.288680Z Embedded ERROR Artifact orders-app requires a newer runtime version. Artifact required version is 4.9.24 and Mule Runtime version is 4.9.22
+org.mule.runtime.module.artifact.api.descriptor.IncompatibleRuntimeVersionException: Artifact orders-app requires a newer runtime version. Artifact required version is 4.9.24 and Mule Runtime version is 4.9.22
+
+
+
+
+
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.22
+[INFO] ====================================================================================
+[INFO]  >> a-good-suite.xml (No tests run) <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	0
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  7.822 s
+[INFO] Finished at: 2026-12-13T16:21:17+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.7.5:test (test) on project orders-app: Build Failed: MUnit Tests Failed -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

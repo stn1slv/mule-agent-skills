@@ -1,0 +1,57 @@
+[INFO] --- munit:3.7.5:test (test) @ p6c375 ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] About to fetch required dependencies for artifact: com.example:p6c375:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Copying files to /work/p6-ce375/target/munitworkingdir-1388993147846833/p6c375
+[INFO] 15 files copied to /work/p6-ce375/target/munitworkingdir-1388993147846833/p6c375
+[INFO] Running MULE_CE with version 4.9.22
+[INFO] --add-opens: java.base/java.lang.invoke=munit.starter
+[INFO] --add-opens: java.base/java.lang.reflect=munit.starter
+[INFO] --add-opens: java.base/java.lang=munit.starter
+[INFO] --add-opens: java.base/sun.security.ssl=munit.starter
+[INFO] --add-opens: java.base/sun.security.util=munit.starter
+[INFO] --add-opens: java.sql/java.sql=munit.starter
+[INFO] --add-opens: java.naming/javax.naming=munit.starter
+[LayerStarter] WARNING: sun.security.provider is not open to module munit.starter
+[LayerStarter] WARNING: sun.management is not open to module munit.starter
+[LayerStarter] WARNING: com.sun.management.internal is not open to module munit.starter
+
+
+2026-12-13T15:37:56.939433Z Embedded ERROR Error loading: batch.xml, Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+org.xml.sax.SAXException: Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+
+2026-12-13T15:37:56.965597Z Embedded ERROR SAXException: Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+org.mule.runtime.deployment.model.api.DeploymentInitException: SAXException: Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+Caused by: org.mule.runtime.core.api.config.ConfigurationException: Error loading: batch.xml, Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+Caused by: org.mule.runtime.api.exception.MuleRuntimeException: Error loading: batch.xml, Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+Caused by: org.xml.sax.SAXException: Can't resolve http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd, A dependency or plugin might be missing
+
+
+
+
+
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_CE, Version: 4.9.22
+[INFO] ====================================================================================
+[ERROR] Run failed to start: org.mule.munit.remote.exception.DeploymentException: org.mule.runtime.deployment.model.api.Deploymen...
+[INFO]  >> batch-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	1
+[INFO]  > Errors:  	1
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  6.270 s
+[INFO] Finished at: 2026-12-13T16:37:58+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.7.5:test (test) on project p6c375: Build Failed: There was an error running MUnit tests -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

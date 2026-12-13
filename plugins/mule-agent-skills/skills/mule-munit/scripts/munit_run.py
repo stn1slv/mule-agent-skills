@@ -154,6 +154,23 @@ STARTUP_ERROR = re.compile(
     r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication(?: -|:) (?P<message>.+)$",
     re.MULTILINE,
 )
+# MUnit 3.7.5 prints "<ISO time> <thread> ERROR <message>" without the logger, also with mule-maven-plugin 4.10.3
+# (measured on Mule 4.9.9 and 4.9.22). The deployer logs on these two threads; the records that only say the
+# deployment failed or what was shut down follow the cause.
+MUNIT37_STARTUP_ERROR = re.compile(
+    r"^\d{4}-\d\d-\d\dT[\d:.]+Z[ \t]+(?:Embedded|ArtifactDeployer\.start\.\d+)[ \t]+ERROR[ \t]+"
+    r"(?P<message>(?!Failed to deploy artifact |Thread '|Failed to shut down registry ).+)$",
+    re.MULTILINE,
+)
+# Batch comes only with the Enterprise runtime. Without a runtime product, MUnit 3.4.0 and 3.7.5 ran the Mule Kernel,
+# and an application with batch:job could not load its schema (measured on Mule 4.9.9 and 4.9.22).
+BATCH_SCHEMA = "Can't resolve http://www.mulesoft.org/schema/mule/batch/"
+BATCH_ADVICE = (
+    ' Batch comes only with the Enterprise runtime, and MUnit ran the Mule Kernel: set "requiredProduct": '
+    '"MULE_EE" in mule-artifact.json, or <runtimeProduct>MULE_EE</runtimeProduct> in the munit-maven-plugin '
+    "configuration. A dependency does not help."
+)
+EXCEPTION_LINE = re.compile(r"^(?:[\w$]+\.)+[\w$]*(?:Exception|Error): (?P<text>\S.*)$")
 DEPLOYER_LOGGER = re.compile(r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication$")
 # Mule lists every configuration problem of a failed start in one exception, one "[file.xml:N]: text" per line.
 CONFIG_PROBLEM = re.compile(r"^\[[^\]\s:]+\.xml:\d+\]: \S")
@@ -165,9 +182,10 @@ NOT_STARTED_UNKNOWN = (
     "The application did not start, and this script could not read the cause from the log; search the Maven "
     "output for ConfigurationException or Caused by."
 )
-# minMuleVersion in mule-artifact.json above the runtime: the deployer refuses the application (measured on 4.9.9).
+# minMuleVersion in mule-artifact.json above the runtime: the deployer refuses the application (measured on 4.9.9;
+# 4.9.22 says "newer" instead of "newest").
 RUNTIME_TOO_OLD = re.compile(
-    r"requires a newest runtime version\. Artifact required version is (?P<wanted>\S+) "
+    r"requires a newe(?:st|r) runtime version\. Artifact required version is (?P<wanted>\S+) "
     r"and Mule Runtime version is (?P<runtime>\S+?)\.?$",
     re.MULTILINE,
 )
@@ -213,7 +231,11 @@ def _test_location(project: Path, suite: str | None, message: str) -> tuple[str 
     including text that looks like a configuration location, so the test line must win.
     """
     located = TEST_LOCATION.search(message)
-    config = None if located else CONFIG_LOCATION.search(message)
+    configs = [] if located else list(CONFIG_LOCATION.finditer(message))
+    # Mule can list a known warning first, such as "Connection is not secure" for an HTTP configuration; point
+    # at the first real problem (measured: a namespace error in a suite came second).
+    real = [match for match in configs if not message[match.end() :].lstrip(": ").startswith(KNOWN_WARNINGS)]
+    config = (real or configs)[0] if configs else None
     source = _source_file(project, config.group("file")) if config else None
     if config and source:  # a configuration file or a suite, also in a subfolder
         return source, int(config.group("line"))
@@ -367,8 +389,14 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
     on the next lines as "[file.xml:N]: text". fallback: also read the plain exception text that log4j prints
     after the log line whatever its layout; only for a run that is known not to have started.
     """
-    match = STARTUP_ERROR.search(output)
+    match = STARTUP_ERROR.search(output) or MUNIT37_STARTUP_ERROR.search(output)
     lines = [match.group("message").strip(), *output[match.end() :].lstrip("\r\n").splitlines()] if match else None
+    if lines and len(lines) > 1 and not CONFIG_LOCATION.search(lines[0]):
+        # "Exception thrown for param value @ flow/processors/0" names the place; the exception line below it
+        # names the cause (measured with MUnit 3.7.5 on Mule 4.9.22 for a missing property).
+        cause = EXCEPTION_LINE.match(lines[1])
+        if cause and cause.group("text") not in lines[0]:
+            lines[0] = f"{lines[0].rstrip('.:')}: {cause.group('text')}"
     if lines is None:
         lines = _json_startup_lines(output)
     if lines is None and fallback:
@@ -468,6 +496,9 @@ def _startup_findings(
 ) -> tuple[list[Finding], bool]:
     """Return the startup failure as findings, one per problem Mule lists, and whether it comes from the test
     environment. A problem Mule lists although it does not stop the start is a warning."""
+    too_old = _runtime_too_old(output)
+    if too_old:
+        return [too_old], False
     found = _startup_problems(output, fallback=fallback)
     if found is None:
         return [], False
@@ -492,6 +523,15 @@ def _startup_findings(
             " MUnit cannot start every flow with more than one suite in one run: select a single suite with --test,"
             " or run without --test so that this script checks the start with one suite."
         )
+    if BATCH_SCHEMA in message:
+        return [
+            Finding(
+                CHECK,
+                "error",
+                _cap(f"The application did not start: {message.rstrip('.')}.{BATCH_ADVICE}"),
+                "mule-artifact.json",
+            )
+        ], False
     if PARSE_FAILED.search(message):
         schema = _schema_findings(output, project, properties)
         if schema:
@@ -853,7 +893,8 @@ def _run_once(
         # A suite that breaks its schema is left out while the other suites run, so its tests just vanish
         # from the counts. Report each schema error, whatever else the run says.
         known = {(f.file, f.line, f.column) for f in findings}
-        left_out = counts["tests"] - counts["skipped"] > 0
+        # MUnit 3.7.5 counts one test error per suite when the application did not start, so tests "ran".
+        left_out = counts["tests"] - counts["skipped"] > 0 and not RUN_NOT_STARTED.search(output)
         missing = [
             f
             for f in _schema_findings(output, project, properties, left_out=left_out)
