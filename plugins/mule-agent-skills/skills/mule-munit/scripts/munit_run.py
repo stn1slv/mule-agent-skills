@@ -21,7 +21,8 @@ the MuleSoft Enterprise repository credentials in Maven's settings.xml.
   gives the results and the coverage. ``startup_check`` in the output names the
   suite and whether the application started.
 - ``--test`` passes ``-Dmunit.test`` (a suite file name pattern, optionally
-  followed by ``#`` and a test name pattern).
+  followed by ``#`` and the exact test name: a pattern there ran no test with
+  MUnit 3.4.0 and 3.7.5).
 - ``--property`` passes ``-DKEY=VALUE`` to Maven and MUnit, for values the tests
   need, such as the environment name. Values are masked in the Maven command
   of the output, and in messages when they are 4 or more characters long.
@@ -947,7 +948,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
     parser.add_argument("--check-all-flows", action="store_true", help="initialise every flow, not only tested ones")
-    parser.add_argument("--test", help="run only matching suites or tests (munit.test)")
+    parser.add_argument("--test", help="run only matching suites, or one test after # (munit.test)")
     parser.add_argument("--property", action="append", type=_property, default=[], metavar="KEY=VALUE")
     args = parser.parse_args(argv)
     project: Path = args.project.resolve()

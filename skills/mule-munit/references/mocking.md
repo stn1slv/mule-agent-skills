@@ -1,6 +1,6 @@
 # Mocks, spies and call checks
 
-Measured on Mule 4.9.9 with MUnit 3.4.0, with the flows in [suites-and-events.md](suites-and-events.md). Mocks and spies go in `munit:behavior`; `verify-call` goes in `munit:validation`.
+Measured on Mule 4.9.9 with MUnit 3.4.0, and again with MUnit 3.7.5 on Mule 4.9.9 and 4.9.22 with the same results, with the flows in [suites-and-events.md](suites-and-events.md). Mocks and spies go in `munit:behavior`; `verify-call` goes in `munit:validation`.
 
 ## mock-when
 
