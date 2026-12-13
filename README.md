@@ -1,6 +1,6 @@
 # mule-agent-skills
 
-[![Release](https://img.shields.io/github/v/release/stn1slv/mule-agent-skills)](https://github.com/stn1slv/mule-agent-skills/releases/latest) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![CI](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/stn1slv/mule-agent-skills?sort=semver)](https://github.com/stn1slv/mule-agent-skills/releases/latest) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![CI](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml)
 
 Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](https://agentskills.io) format.
 
