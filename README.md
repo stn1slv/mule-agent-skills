@@ -1,5 +1,7 @@
 # mule-agent-skills
 
+[![Release](https://img.shields.io/github/v/release/stn1slv/mule-agent-skills?sort=semver)](https://github.com/stn1slv/mule-agent-skills/releases/latest) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![CI](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml)
+
 Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](https://agentskills.io) format.
 
 AI coding agents often get the Mule DSL wrong. They invent attributes, reference configs that do not exist and call DataWeave functions that are not there. These skills give the agent the Mule knowledge it lacks. They also let it check its own output with a static lint, the validation built into the Mule Maven plugin and an MUnit run, and fix what the checks report before it hands the code back.

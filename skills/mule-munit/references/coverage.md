@@ -1,6 +1,6 @@
 # Coverage
 
-Measured on Mule 4.9.9 with MUnit 3.4.0 and Maven 3.9.16.
+Measured on Mule 4.9.9 with MUnit 3.4.0 and Maven 3.9.16, and again with MUnit 3.7.5 on Mule 4.9.9 and 4.9.22 with the same results, except the library of sub-flows below, which was measured with 3.4.0 only.
 
 ## Where coverage comes from
 
@@ -27,7 +27,7 @@ The coverage limit in the conventions (`coverage-application`, `coverage-fail-bu
 - `null`: coverage is not switched on in `pom.xml`, or MUnit did not get far enough to measure it.
 - `application_percent`: the application coverage MUnit printed.
 - `below_limit`: each limit that failed, as MUnit printed it, for example `Flow: orders.xml -> notify-flow coverage is below defined limit. Required: 90.0% - Current: 00.00%`.
-- `uncovered`: each flow with processors no test ran: the file, the flow, the number of processors, how many did not run, and their line numbers. Error handlers count as flows here. `null` when the details could not be read; the other fields still hold.
+- `uncovered`: each flow with processors no test ran: the file, the flow, the number of processors, how many did not run, and their line numbers. A global `error-handler` with a name counts as a flow here; a handler inside a flow is listed under that flow. `null` when the details could not be read; the other fields still hold.
 - `selected_tests_only`: true when `--test` ran only some suites. The numbers then count only those tests, so run all suites before you report coverage.
 
 ## Raising coverage

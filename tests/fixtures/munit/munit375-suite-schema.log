@@ -1,0 +1,75 @@
+[INFO] --- munit:3.7.5:test (test) @ orders-app ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] About to fetch required dependencies for artifact: com.example:orders-app:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Copying files to /work/orders-app/target/munitworkingdir-1387724515756250/orders-app
+[INFO] 12 files copied to /work/orders-app/target/munitworkingdir-1387724515756250/orders-app
+[INFO] Running MULE_EE with version 4.9.22
+[INFO] --add-opens: java.base/java.lang.invoke=munit.starter
+[INFO] --add-opens: java.base/java.lang.reflect=munit.starter
+[INFO] --add-opens: java.base/java.lang=munit.starter
+[INFO] --add-opens: java.base/sun.security.ssl=munit.starter
+[INFO] --add-opens: java.base/sun.security.util=munit.starter
+[INFO] --add-opens: java.sql/java.sql=munit.starter
+[INFO] --add-opens: java.naming/javax.naming=munit.starter
+[LayerStarter] WARNING: sun.security.provider is not open to module munit.starter
+[LayerStarter] WARNING: sun.management is not open to module munit.starter
+[LayerStarter] WARNING: com.sun.management.internal is not open to module munit.starter
+
+
+2026-12-13T15:16:49.363736Z Embedded ERROR There was '1' error while parsing the given file 'bad-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 12; columnNumber: 21; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":behavior}'. One of '{"http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+org.mule.runtime.api.exception.MuleRuntimeException: There was '1' error while parsing the given file 'bad-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 12; columnNumber: 21; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":behavior}'. One of '{"http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+
+2026-12-13T15:16:49.389300Z Embedded ERROR MuleRuntimeException: There was '1' error while parsing the given file 'bad-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 12; columnNumber: 21; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":behavior}'. One of '{"http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+org.mule.runtime.deployment.model.api.DeploymentInitException: MuleRuntimeException: There was '1' error while parsing the given file 'bad-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 12; columnNumber: 21; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":behavior}'. One of '{"http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+Caused by: org.mule.runtime.core.api.config.ConfigurationException: There was '1' error while parsing the given file 'bad-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 12; columnNumber: 21; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":behavior}'. One of '{"http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+Caused by: org.mule.runtime.api.exception.MuleRuntimeException: There was '1' error while parsing the given file 'bad-suite.xml'.
+Full list:
+org.xml.sax.SAXParseException; lineNumber: 12; columnNumber: 21; cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":behavior}'. One of '{"http://www.mulesoft.org/schema/mule/munit":validation}' is expected.
+
+
+
+
+
+
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.22
+[INFO] ====================================================================================
+[ERROR] Run failed to start: org.mule.munit.remote.exception.DeploymentException: org.mule.runtime.deployment.model.api.Deploymen...
+[INFO]  >> a-good-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO]  >> bad-suite.xml test result: Tests: 1, Errors: 1, Failures: 0, Skipped: 0 <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	2
+[INFO]  > Errors:  	2
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  8.783 s
+[INFO] Finished at: 2026-12-13T16:16:51+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.7.5:test (test) on project orders-app: Build Failed: There was an error running MUnit tests -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException

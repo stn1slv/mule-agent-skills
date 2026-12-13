@@ -186,7 +186,7 @@ The router does not tell the flow which type matched. Check the shape in the flo
 
 ### MUnit tests through the router
 
-MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router does not find the implementation flow and raises `APIKIT:NOT_IMPLEMENTED`; the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it). The same holds with an explicit `apikit:flow-mapping`: measured on Mule 4.9.9 in a suite with one test and the default lazy start, the router answered 501 when only the router flow was enabled. A test can pass without the route flow only because another test of the same suite enables it, so enable the route flow in every test.
+MUnit starts only the flows a test needs. When a test calls the API over HTTP, enable the router flow and the implementation flow as flow sources. With only the router flow enabled, the router did not find an implementation flow in another file and raised `APIKIT:NOT_IMPLEMENTED` (in the same file as the router, the call worked; enable both either way); the HTTP status is whatever the error handler maps that error to (for example 501, or 500 when nothing maps it). The 501 also came with an explicit `apikit:flow-mapping` (where the implementation flow was is not recorded): measured on Mule 4.9.9 in a suite with one test and the default lazy start, the router answered 501 when only the router flow was enabled. A test can pass without the route flow only because another test of the same suite enables it, so enable the route flow in every test.
 
 ```xml
 <munit:enable-flow-sources>

@@ -607,6 +607,50 @@ def test_a_java_version_the_plugin_does_not_know_wins_over_an_offline_text(proje
     assert "JAVA_21" in result["findings"][0]["message"]
 
 
+def write_flows(project: Path, text: str) -> None:
+    (project / "src" / "main" / "mule" / "sub" / "nested.xml").write_text(text, encoding="utf-8")
+
+
+def test_a_placeholder_in_max_concurrency_is_located(project, monkeypatch):
+    write_flows(project, '<mule>\n  <flow name="f" maxConcurrency="${flow.max}">\n  </flow>\n</mule>\n')
+    fake_maven(monkeypatch, fixture("number-cast"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    [finding] = result["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/sub/nested.xml", 2)
+    assert 'maxConcurrency="${flow.max}" is not a number' in finding["message"]
+    assert "mule-maven-plugin 4.3.0 failed the build" in finding["message"]
+    assert "Fix: write a number" in finding["message"]
+    assert "propose it to the user first" in finding["message"]
+
+
+def test_an_expression_in_max_concurrency_is_named_before_placeholders(project, monkeypatch):
+    write_flows(
+        project,
+        '<mule>\n  <flow name="f" maxConcurrency="${flow.max}">\n'
+        '    <parallel-foreach collection="#[payload]" maxConcurrency="#[vars.max]"/>\n  </flow>\n</mule>\n',
+    )
+    fake_maven(monkeypatch, fixture("number-cast-ast"), 1)
+    [finding] = validate(project)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/sub/nested.xml", 3)
+    assert "mule-maven-plugin 4.10.3 failed the build" in finding["message"]
+
+
+def test_a_number_cast_without_a_text_max_concurrency_names_no_file(project, monkeypatch):
+    write_flows(project, '<mule>\n  <flow name="f" maxConcurrency="2"/>\n</mule>\n')
+    fake_maven(monkeypatch, fixture("number-cast"), 1)
+    [finding] = validate(project)["findings"]
+    assert finding["file"] is None
+    assert "Maven does not name the file" in finding["message"]
+
+
+def test_another_type_incompatibility_is_not_called_a_number_cast(project, monkeypatch):
+    output = fixture("number-cast").replace("class java.lang.Number", "class java.lang.Integer")
+    fake_maven(monkeypatch, output, 1)
+    [finding] = validate(project)["findings"]
+    assert finding["message"].startswith("Maven failed without a recognised error")
+
+
 def test_environment_errors_from_the_command_line_are_capped(tmp_path, capsys):
     (tmp_path / "pom.xml").write_text("<project><packaging>mule-application</packaging></project>\n", encoding="utf-8")
     long_path = "/" + "/".join("d" * 120 for _ in range(10)) + "/mvn"
@@ -977,4 +1021,38 @@ def test_a_release_sorts_after_its_snapshot():
         "2.5.11",
         "2.5.4",
         "2.5.4-SNAPSHOT",
+    ]
+
+
+def test_a_placeholder_is_not_blamed_on_a_plugin_where_placeholders_built(project, monkeypatch):
+    write_flows(project, '<mule>\n  <flow name="f" maxConcurrency="${flow.max}"/>\n</mule>\n')
+    fake_maven(monkeypatch, fixture("number-cast-ast"), 1)
+    [finding] = validate(project)["findings"]
+    assert finding["file"] is None
+    assert "a placeholder in maxConcurrency built with 4.5.3, 4.6.1 and 4.10.3" in finding["message"]
+
+
+def test_a_commented_max_concurrency_is_skipped_and_single_quotes_are_read(project, monkeypatch):
+    write_flows(
+        project,
+        '<mule>\n  <!-- <flow name="old" maxConcurrency="#[1]"/> -->\n'
+        "  <flow name=\"f\" maxConcurrency='#[vars.n]'/>\n</mule>\n",
+    )
+    fake_maven(monkeypatch, fixture("number-cast-ast"), 1)
+    [finding] = validate(project)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/main/mule/sub/nested.xml", 3)
+    assert 'maxConcurrency="#[vars.n]"' in finding["message"]
+
+
+def test_both_text_forms_are_named_on_plugin_430(project, monkeypatch):
+    write_flows(
+        project,
+        '<mule>\n  <flow name="f" maxConcurrency="${flow.max}">\n'
+        '    <parallel-foreach collection="#[payload]" maxConcurrency="#[vars.max]"/>\n  </flow>\n</mule>\n',
+    )
+    fake_maven(monkeypatch, fixture("number-cast"), 1)
+    findings = validate(project)["findings"]
+    assert [(f["file"], f["line"]) for f in findings] == [
+        ("src/main/mule/sub/nested.xml", 3),
+        ("src/main/mule/sub/nested.xml", 2),
     ]

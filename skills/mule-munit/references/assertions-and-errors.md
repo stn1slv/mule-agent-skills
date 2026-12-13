@@ -1,6 +1,6 @@
 # Assertions and errors
 
-Measured on Mule 4.9.9 with MUnit 3.4.0, with the flows in [suites-and-events.md](suites-and-events.md).
+Measured on Mule 4.9.9 with MUnit 3.4.0, and again with MUnit 3.7.5 on Mule 4.9.9 and 4.9.22 with the same results, with the flows in [suites-and-events.md](suites-and-events.md).
 
 ## assert-that
 
@@ -17,7 +17,7 @@ Measured on Mule 4.9.9 with MUnit 3.4.0, with the flows in [suites-and-events.md
 - **Compare structured payloads with a DataWeave value, not with a string.** A JSON payload compared with the object `{id: 'A1', total: 10}` passes. Compared with the string `'{"id": "A1", "total": 10}'`, it fails, because the payload is read as an object.
 - **With an XML or CSV payload, start an expression that selects a value or calls a function with `output application/java ---`.** Without it, `#[payload.order.sku]`, `#[sizeOf(payload)]` or `#[payload.^raw as String]` fails with an error from the payload's writer: "CSV Structure should be either an `Array<Object>` or an `Object` but got String" or "Trying to output non-whitespace characters outside main element tree". `#[output application/java --- payload.order.sku]` passes.
 - **Compare a whole payload with `#[payload]`, without the directive.** An XML payload compared with `MunitTools::equalTo(readUrl('classpath://expected.xml', 'application/xml'))` passes, and fails when an attribute differs. With `#[output application/java --- payload]`, the same comparison fails even on identical XML ("Expected: Attributes { id: "1" }"), because the Java output drops the attributes. On a CSV payload, `#[payload]` compared with an array of objects passes.
-- The writer is chosen when an expression first runs, and later tests with the same expression text keep it. `#[payload.^raw as String]` on a JSON payload failed with the XML error after an earlier test had used the same expression on an XML payload, and passed on its own. So a test can pass alone and fail in the full suite; the directive above avoids this.
+- The writer is chosen when an expression first runs, and later tests with the same expression text keep it. `#[payload.^raw as String]` on a JSON payload failed with the XML error after an earlier test had used the same expression on an XML payload, and passed on its own. This holds across all suites of one run, and MUnit did not run the tests in file order; the order also differed between MUnit 3.4.0 and 3.7.5. So a test can pass alone and fail in the full run, and which test fails can change with the MUnit version; the directive above avoids this.
 - To compare with a file, read it as a value: `MunitTools::equalTo(readUrl('classpath://testdata/get-order/response.json'))`.
 - Leave out fields that change on every run (IDs, timestamps) before you compare: `expression="#[payload - 'createdAt']"`.
 - A variable set with `value="409"` holds the string `'409'`: `vars.httpStatus` then needs `MunitTools::equalTo('409')`. With `value="#[409]"` it is a number.

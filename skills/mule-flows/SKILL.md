@@ -57,6 +57,7 @@ Load only the reference you need:
 | Flows, sub-flows, loops over pages (use `foreach`, not a flow that calls itself), variables, properties (also optional ones read with `p()`), expressions, plain-text attribute values, what each script of one `ee:transform` reads | [flows-and-properties.md](references/flows-and-properties.md) |
 | SOAP services: Web Service Consumer or HTTP, RPC WSDLs, the envelope and WS-Security, reading replies and faults | [soap.md](references/soap.md) |
 | `foreach`, `parallel-foreach` and `scatter-gather` when an item fails (report failed items, call several systems at once), what they return, which variables survive, `maxConcurrency`, a collection that may be null or a single object; duplicate messages (idempotency, deduplication) with `idempotent-message-validator` and an object store | [loops-parallel-and-duplicates.md](references/loops-parallel-and-duplicates.md) |
+| Object store operations and expiry (`entryTtl`, `expirationInterval`), a watermark for a scheduled sync, `batch:job` (failed records, `acceptPolicy`, `on-complete`, the Enterprise runtime in tests, tests that wait for a job) | [object-store-and-batch.md](references/object-store-and-batch.md) |
 | Kafka listener, batch listener, publish, consume: ack modes and redelivery, retry and dead-letter publish, defaults that can lose records, binary headers | [kafka.md](references/kafka.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 

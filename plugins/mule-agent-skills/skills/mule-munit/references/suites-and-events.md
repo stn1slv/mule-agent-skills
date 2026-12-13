@@ -1,6 +1,6 @@
 # Suites, tests and events
 
-Measured on Mule 4.9.9 with MUnit 3.4.0. The examples test this application flow, which reads an order from a system API and returns two of its fields:
+Measured on Mule 4.9.9 with MUnit 3.4.0, and again with MUnit 3.7.5 on Mule 4.9.9 and 4.9.22 with the same results. The examples test this application flow, which reads an order from a system API and returns two of its fields:
 
 ```xml
 <flow name="get-order-flow">
@@ -49,7 +49,7 @@ A suite is a Mule configuration file in `src/test/munit` whose name ends with th
 
 Add the namespace and schema location of every other prefix the suite uses, for example `http` for HTTP entry tests.
 
-Give the global elements of a suite, such as an HTTP request configuration for tests, names that no other suite and no application file uses. Measured: two suites that both declared `orders-api-client` failed with "Two (or more) configuration elements have been defined with the same global name. Global name 'orders-api-client' must be unique". When the clashing name was in a parameterized suite, the error did not appear.
+Give the global elements of a suite, such as an HTTP request configuration for tests, names that no other suite and no application file uses. Measured: two suites that both declared `orders-api-client` failed with "Two (or more) configuration elements have been defined with the same global name. Global name 'orders-api-client' must be unique". It appeared only when a test used the configuration: two suites that declared it without using it passed. When the clashing name was in a parameterized suite, the error did not appear.
 
 ## Parameterized suites
 
@@ -105,9 +105,10 @@ A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a
 
 - **Name:** the conventions' `test-name` pattern. With the default `{suite}-{flow}-{scenario}`, `{suite}` is the suite file name without `.xml`, so `orders-suite.xml` gives `orders-suite-get-order-flow-open-order`. Names must be unique in the suite.
 - **Tags:** from the conventions' `tags` (by default `smoke` for the main path, `error-handling` for error tests).
-- **Order:** `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Each is optional, but another order is a schema error that stops the whole run (`cvc-complex-type.2.4.d: Invalid content was found starting with element 'munit:behavior'`).
+- **Order:** `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Each is optional, but another order is a schema error that stops the whole run: `cvc-complex-type.2.4.d: Invalid content was found starting with element 'munit:behavior'` for `munit:behavior` after `munit:validation`, and `cvc-complex-type.2.4.a` with "One of ... is expected" for `munit:behavior` after `munit:execution`.
 - **Never** `ignore="true"`: a disabled test hides a failure.
-- **Stopped flows:** a flow with `initialState="stopped"` cannot be called with `flow-ref` (measured: "Cannot process event as ... is stopped"). MUnit starts no flow source unless a test enables it, so a scheduler or listener flow can stay started and be called with `flow-ref`; do not stop it only for the tests.
+- **Stopped flows:** a flow with `initialState="stopped"` cannot be called with `flow-ref` when all flows start (measured with `--check-all-flows` and `--test` for that test: "Cannot process event as ... is stopped"). In a default run the same call worked. With two or more suites, `--check-all-flows` takes the test results from a normal run, so the test passed there too, unless it was in the first suite, which starts every flow. A passing test does not show that the call works when all flows start. MUnit starts no flow source unless a test enables it, so a scheduler or listener flow can stay started and be called with `flow-ref`; do not stop it only for the tests.
+- **Batch jobs:** a flow with `batch:job` does not wait for the job, so a test must wait for `on-complete`, and batch needs the Enterprise runtime. Both are in the mule-flows skill, references/object-store-and-batch.md.
 
 ## The event
 
@@ -175,7 +176,7 @@ Test through the listener when the behaviour is in the listener or the router: s
 
 - The listener port must be a dynamic port in `pom.xml` (`<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration), so tests never clash with a port in use.
 - The mock matches the request by `doc:name`, so the test's own `http:request` (no `doc:name`) is not mocked.
-- With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answers `APIKIT:NOT_IMPLEMENTED`.
+- With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answered `APIKIT:NOT_IMPLEMENTED` when the implementation flow was in another file; in the same file as the router, the call worked. Enable both either way.
 - Keep the response validator: it accepts every status, so the validation can read error responses.
 - Send a JSON body as JSON: `<http:body><![CDATA[#[output application/json --- {id: 'A1'}]]]></http:body>`. Without `output application/json`, the body is a Java object, and APIkit answered 415 (`APIKIT:UNSUPPORTED_MEDIA_TYPE`) in the measurement. The same holds for a body loaded with `readUrl(...)`.
 - The test's request sends escapes in a literal `path` as written. Measured with HTTP connector 1.11.1: `path="/plain/products/ABCD%0A/price"` arrived with `attributes.rawRequestPath` `/plain/products/ABCD%0A/price`, not encoded again. So a test can send a line feed (`%0A`) or an encoded slash (`%2F`). Values passed in `http:uri-params` were not measured.

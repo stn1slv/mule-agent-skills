@@ -1,0 +1,57 @@
+[INFO] --- munit:3.7.5:test (test) @ orders-app ---
+[INFO] Acquiring dynamic ports...
+[INFO] Dynamic port definition [DONE]
+[INFO] About to fetch required dependencies for artifact: com.example:orders-app:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Copying files to /work/orders-app/target/munitworkingdir-1387983035185541/orders-app
+[INFO] 11 files copied to /work/orders-app/target/munitworkingdir-1387983035185541/orders-app
+[INFO] Running MULE_EE with version 4.9.9
+[INFO] --add-opens: java.base/java.lang.invoke=munit.starter
+[INFO] --add-opens: java.base/java.lang.reflect=munit.starter
+[INFO] --add-opens: java.base/java.lang=munit.starter
+[INFO] --add-opens: java.base/sun.security.ssl=munit.starter
+[INFO] --add-opens: java.base/sun.security.util=munit.starter
+[INFO] --add-opens: java.sql/java.sql=munit.starter
+[INFO] --add-opens: java.naming/javax.naming=munit.starter
+[LayerStarter] WARNING: sun.security.provider is not open to module munit.starter
+[LayerStarter] WARNING: sun.management is not open to module munit.starter
+[LayerStarter] WARNING: com.sun.management.internal is not open to module munit.starter
+
+
+2026-12-13T15:21:09.119696Z Embedded ERROR Couldn't find configuration property value for key ${missing.property.key}
+org.mule.runtime.config.internal.model.dsl.config.PropertyNotFoundException: Couldn't find configuration property value for key ${missing.property.key}
+
+2026-12-13T15:21:09.159118Z Embedded ERROR Failed to deploy artifact [orders-app]
+org.mule.runtime.deployment.model.api.DeploymentException: Failed to deploy artifact [orders-app]
+Caused by: org.mule.runtime.api.exception.MuleRuntimeException: org.mule.runtime.deployment.model.api.DeploymentInitException: PropertyNotFoundException: Couldn't find configuration property value for key ${missing.property.key}
+Caused by: org.mule.runtime.deployment.model.api.DeploymentInitException: PropertyNotFoundException: Couldn't find configuration property value for key ${missing.property.key}
+Caused by: org.mule.runtime.core.api.config.ConfigurationException: Couldn't find configuration property value for key ${missing.property.key}
+Caused by: org.mule.runtime.config.internal.model.dsl.config.PropertyNotFoundException: Couldn't find configuration property value for key ${missing.property.key}
+
+
+
+
+
+[INFO] ====================================================================================
+[INFO] MUnit Run Summary - Product: MULE_EE, Version: 4.9.9
+[INFO] ====================================================================================
+[INFO]  >> a-prop-suite.xml (No tests run) <<< ERROR (org.mule.munit.remote.exception.DeploymentExceptio...)
+[INFO] 	
+[INFO] ====================================================================================
+[INFO]  > Tests:   	0
+[INFO]  > Errors:  	0
+[INFO]  > Failures:	0
+[INFO]  > Skipped: 	0
+[INFO] ====================================================================================
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  8.801 s
+[INFO] Finished at: 2026-12-13T16:21:10+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal com.mulesoft.munit.tools:munit-maven-plugin:3.7.5:test (test) on project orders-app: Build Failed: MUnit Tests Failed -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+[ERROR] Re-run Maven using the -X switch to enable full debug logging.
+[ERROR] 
+[ERROR] For more information about the errors and possible solutions, please read the following articles:
+[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
