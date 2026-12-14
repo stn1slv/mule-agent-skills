@@ -1,0 +1,6 @@
+{
+  "description": "Batch jobs: accept policies, the default maxFailedRecords, aggregator sizes, variables in steps and on-complete. Needs the EE runtime.",
+  "claims": ["skills/mule-flows/references/object-store-and-batch.md"],
+  "check": "munit",
+  "status": "passed"
+}

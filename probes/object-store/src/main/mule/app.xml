@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <os:object-store name="plainStore" persistent="false"/>
+  <os:object-store name="watermarkStore" persistent="false"/>
+  <os:object-store name="clearStore" persistent="false"/>
+
+  <flow name="retrieve-missing">
+    <os:retrieve key="missing" objectStore="plainStore"/>
+  </flow>
+  <flow name="retrieve-default">
+    <os:retrieve key="missing-with-default" objectStore="plainStore" target="got">
+      <os:default-value>#['fallback']</os:default-value>
+    </os:retrieve>
+    <os:contains key="missing-with-default" objectStore="plainStore"/>
+    <set-payload value="#[{got: vars.got, storedAfter: payload}]"/>
+  </flow>
+  <flow name="store-null">
+    <os:store key="null-value" objectStore="plainStore"><os:value>#[null]</os:value></os:store>
+  </flow>
+  <flow name="store-null-ignored">
+    <os:store key="kept" objectStore="plainStore"><os:value>#['old']</os:value></os:store>
+    <os:store key="kept" objectStore="plainStore" failOnNullValue="false"><os:value>#[null]</os:value></os:store>
+    <os:retrieve key="kept" objectStore="plainStore"/>
+  </flow>
+  <flow name="store-fail-if-present">
+    <os:store key="present" objectStore="plainStore"><os:value>#['a']</os:value></os:store>
+    <os:store key="present" objectStore="plainStore" failIfPresent="true"><os:value>#['b']</os:value></os:store>
+  </flow>
+  <flow name="clear-store">
+    <os:clear objectStore="clearStore"/>
+    <os:store key="k" objectStore="clearStore"><os:value>#['v']</os:value></os:store>
+    <os:clear objectStore="clearStore"/>
+    <os:contains key="k" objectStore="clearStore"/>
+  </flow>
+
+  <!-- A watermark as the docs show it: read with a default, process the newer records, store the newest. -->
+  <flow name="watermark-run">
+    <os:retrieve key="wm" objectStore="watermarkStore" target="watermark">
+      <os:default-value>#['2026-01-01T00:00:00Z']</os:default-value>
+    </os:retrieve>
+    <set-payload value="#[vars.records filter ((r) -> r.updated > vars.watermark)]"/>
+    <foreach>
+      <choice><when expression="#[payload.fail default false]"><raise-error type="APP:PROCESSING"/></when></choice>
+    </foreach>
+    <os:store key="wm" objectStore="watermarkStore" failOnNullValue="false">
+      <os:value>#[max(payload map $.updated)]</os:value>
+    </os:store>
+    <os:retrieve key="wm" objectStore="watermarkStore"/>
+  </flow>
+</mule>

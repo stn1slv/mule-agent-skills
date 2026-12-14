@@ -1,0 +1,7 @@
+{
+  "description": "mule-maven-plugin 4.3.0 stops the build on a placeholder in flow maxConcurrency; mule_validate.py must name the file and line.",
+  "claims": ["skills/mule-flows/references/loops-parallel-and-duplicates.md", "shared/scripts/mule_validate.py"],
+  "check": "validate",
+  "status": "errors",
+  "findings": ["maxConcurrency", "app.xml"]
+}

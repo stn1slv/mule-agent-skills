@@ -1,4 +1,4 @@
-.PHONY: setup test lint format build release-check clean upgrade-deps
+.PHONY: setup test lint format build release-check probes clean upgrade-deps
 
 setup:
 	uv sync
@@ -18,6 +18,10 @@ format:
 
 build:
 	uv run python tools/build.py
+
+# Offline Maven runs of the probes in probes/; needs the artifacts in the local repository. Never in CI.
+probes:
+	uv run python tools/probes.py
 
 release-check:
 	@test -n "$(VERSION)" || { echo "usage: make release-check VERSION=x.y.z"; exit 2; }

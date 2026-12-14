@@ -1,0 +1,21 @@
+# Probes
+
+Each folder here is a small Mule 4 application whose MUnit tests measure a behaviour that a reference or a script of this plugin relies on. `probe.json` says which files state the behaviour and what the plugin's script must report on the probe. The assertions hold when the statement holds, so a probe that passes confirms it.
+
+| Probe | What it checks | Script |
+|---|---|---|
+| `object-store` | Object Store errors, default values, null values, `failIfPresent`, `os:clear`, a watermark kept on an empty run and on a failure | `munit_run.py` |
+| `batch` | accept policies, the default `maxFailedRecords`, aggregator sizes, variables in steps and `on-complete` | `munit_run.py` |
+| `max-concurrency-placeholder` | mule-maven-plugin 4.3.0 stops the build on `maxConcurrency="${...}"`, and the finding names the file and line | `mule_validate.py` |
+| `missing-property` | with every flow initialised, a missing property stops the start, and the finding names the property | `munit_run.py --check-all-flows` |
+
+Run them all, or some by name:
+
+```
+make probes
+uv run python tools/probes.py batch object-store
+```
+
+Each probe runs offline in a temporary copy, so no build output stays here. Maven must find every artifact in the local repository: Mule 4.9.22, MUnit 3.7.5, mule-maven-plugin 4.10.3 and 4.3.0, the Object Store connector 1.3.4, and for `batch` the Enterprise Edition runtime, which needs access to the MuleSoft Enterprise repository. A run online once, outside this tool, fills the local repository. A probe whose script reports `environment`, for example because an artifact is missing, shows as "not run", not as a difference. CI never runs probes.
+
+To add a probe, see "Checking behaviour with a probe" in [CONTRIBUTING.md](../CONTRIBUTING.md). Put only deterministic values in the assertions: a count that changes from run to run belongs in the reference text, not in a probe.

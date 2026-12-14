@@ -1,0 +1,8 @@
+{
+  "description": "A flow uses a property that no file defines; with every flow initialised, munit_run.py must name the property.",
+  "claims": ["shared/scripts/munit_run.py"],
+  "check": "munit",
+  "options": ["--check-all-flows"],
+  "status": "failed",
+  "findings": ["missing.property.key"]
+}

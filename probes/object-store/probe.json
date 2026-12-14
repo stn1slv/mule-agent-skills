@@ -1,0 +1,6 @@
+{
+  "description": "Object Store operations and a watermark: errors, default values, null values, failIfPresent, clear.",
+  "claims": ["skills/mule-flows/references/object-store-and-batch.md"],
+  "check": "munit",
+  "status": "passed"
+}
