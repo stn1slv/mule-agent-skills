@@ -44,6 +44,7 @@ Read `pom.xml` (connector versions, MUnit configuration, system properties for t
 - Reuse the global elements that exist. Before you add a configuration, check whether one with the same purpose is there, usually in the global configuration file named in the conventions.
 - Keep the names the project uses. Flow names that an APIkit router or a test refers to must not change.
 - Change `pom.xml`, `mule-artifact.json`, the API specification and existing tests only when the task asks for it.
+- When `src/test/munit` has tests, run them now with the MUnit check of Step 4, before you change any file and before any `dw_run.py` call. Note which tests pass. A test that passes here and fails later shows a break that your change caused. When some tests fail already, or the run cannot finish, note that, go on, and report it in your answer; fix those failures only when the task asks for it.
 
 ## Step 3: Write the change
 
@@ -68,6 +69,8 @@ When the task needs DataWeave scripts and `.dwl` modules, MUnit tests, new proje
 ## Step 4: Check, fix, check again
 
 Run the three checks in this order before you finish, also after a small change such as a rename, a new logger or a pom.xml edit. Fix what a check reports, then run the checks again from the first one. Stop only when all three pass.
+
+When the project had tests in Step 2, do not wait for the end. Run the lint and the MUnit check after your first change to an existing flow, and after each change to a sub-flow that more than one flow calls, before you change anything else. Fix a test that passed in Step 2 and fails now first.
 
 A refused script, pipe or combined command does not mean that the check commands are refused: run each check anyway, as a single call in the form shown. This holds for `python3` too: when your own `python3` command, such as an inline script, was refused, the `python3 <skill-dir>/scripts/...` checks are still separate commands, so try them before you report that they cannot run. Do not finish without the check results unless a check command itself was refused, and then say which one.
 
