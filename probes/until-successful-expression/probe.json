@@ -1,0 +1,6 @@
+{
+  "description": "A DataWeave error inside until-successful is retried and arrives as MULE:RETRY_EXHAUSTED; the same transform after the scope runs once and keeps MULE:EXPRESSION.",
+  "claims": ["skills/mule-flows/references/error-handling.md"],
+  "check": "munit",
+  "status": "passed"
+}
