@@ -29,4 +29,9 @@ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/htt
     <http:request config-ref="self" method="GET" path="/xml"/>
     <ee:transform><ee:message><ee:set-payload>output text/plain --- write(payload, "application/xml", {writeDeclaration: false})</ee:set-payload></ee:message></ee:transform>
   </flow>
+  <!-- outputMimeType="text/plain" on the request: the response is text, so as String works. -->
+  <flow name="xml-response-as-text">
+    <http:request config-ref="self" method="GET" path="/xml" outputMimeType="text/plain"/>
+    <ee:transform><ee:message><ee:set-payload>output text/plain --- payload as String</ee:set-payload></ee:message></ee:transform>
+  </flow>
 </mule>

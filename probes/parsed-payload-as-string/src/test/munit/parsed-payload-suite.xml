@@ -43,4 +43,11 @@ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/htt
       <munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::containsString('&lt;id&gt;1&lt;/id&gt;')]"/>
     </munit:validation>
   </munit:test>
+  <munit:test name="t-xml-response-as-text">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="xml-response-as-text"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::containsString('&lt;id&gt;1&lt;/id&gt;')]"/>
+    </munit:validation>
+  </munit:test>
 </mule>
