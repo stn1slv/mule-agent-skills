@@ -45,6 +45,8 @@ Scripts of `ee:transform` go in `ee:message/ee:set-payload` or `ee:variables/ee:
 
 ## Step 3: Run it on sample inputs
 
+In an existing project with MUnit tests, run those tests (the MUnit check of `mule-flows`) before your first change and again after you change a script in a sub-flow that more than one flow calls. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
+
 Write sample inputs as files: the example from the task, and the cases the task implies, such as an empty list, a missing or `null` field, one element versus several, and a value at a boundary. Put them in the test data folder of the conventions (`src/test/resources/testdata/<flow>/` by default), so MUnit tests can use them later. Then run the script on all of them in one call; each call takes about 15 seconds. A helper script or input that you write only for a check goes under `target/`, for example `target/dw-scratch/`, never in `src/` or the project root: `dw_run.py` reads `--script` and `--input` from there (measured), and a delete that is refused later then leaves nothing in `src/` or in the packaged application.
 
 A script in a `.dwl` file:
@@ -88,7 +90,7 @@ python3 <skill-dir>/scripts/mule_validate.py --project .
 python3 <skill-dir>/scripts/munit_run.py --project . --check-all-flows
 ```
 
-The lint warns about a DataWeave module that does not exist (`dw-module`), and reports `contains`, `startsWith`, `endsWith` or `matches` that runs into an `and` or `or` without parentheses (`infix-precedence`, an error). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
+The lint warns about a DataWeave module that does not exist (`dw-module`) and about a script that reads a variable set in the same `ee:transform` (`transform-variable`: it gets the value from before the transform), and reports `contains`, `startsWith`, `endsWith` or `matches` that runs into an `and` or `or` without parentheses (`infix-precedence`, an error). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
 
 A refused script, pipe or combined command does not mean that these commands are refused: run each one anyway, as a single call in the form shown. Do not finish without the results of `dw_run.py` and the checks, unless a command itself was refused, and then say which one.
 

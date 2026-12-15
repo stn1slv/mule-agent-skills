@@ -63,7 +63,7 @@ Stop and wait for answers only when the request asks for a plan first, or when a
 
 ## Step 3: Build
 
-Work one application at a time, callee before caller. In each one:
+Work one application at a time, callee before caller. When the application exists and has MUnit tests, run them with the MUnit check of `mule-flows` before you change any file, after your first change to an existing flow, and after each change to a sub-flow that more than one flow calls. A test that passed before your change and fails after it shows a break that you caused: fix it before you go on. Report a test that failed already before your change; fix it only when the task asks for it. In each application:
 
 1. `pom.xml`, `mule-artifact.json` and the property files: load `mule-project` first.
 2. A new or revised contract, when the plan has one: write it before the flows that implement it.
