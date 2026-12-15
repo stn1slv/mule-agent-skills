@@ -91,6 +91,8 @@ Measured with the same mock: the request ran once, and the flow raised `APP:REJE
 
 An error raised inside the scope is retried in the same way. Measured with `maxRetries="2"`: a `raise-error`, a `flow-ref` to a flow that raises the error, and a `try` whose `on-error-propagate` handles it each ran 3 times and ended with `MULE:RETRY_EXHAUSTED`; a `try` whose `on-error-continue` handles it ran once. So raise an error inside the scope on purpose only to poll, for example while a status is still pending. Raise an error that a retry cannot fix after the scope, as above.
 
+A DataWeave error inside the scope is retried in the same way, and its type is lost too. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: an `ee:transform` inside the scope whose script failed (`vars.missing as Date`) ran 3 times, and the flow raised `MULE:RETRY_EXHAUSTED`; the same transform after the scope ran once, and the flow raised `MULE:EXPRESSION`. So keep only the outbound call and its status check inside `until-successful`, and map the response after the scope.
+
 ## A reply that cannot be read
 
 A reply whose body does not match its `Content-Type`, for example an HTML error page sent as `application/json`, does not fail the `http:request`. It fails the first processor that parses the payload, with `MULE:EXPRESSION`. Measured on such a body: `payload.field` and `write(payload, "application/json")` failed; a core `<logger message="#[payload]"/>` did not. A shared logging step that serializes the payload parses it too. When a system may answer with an unreadable body, parse the reply once, right after the request and before anything else reads it, and turn a failure into your own error:

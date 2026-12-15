@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="until-successful-expression-suite.xml"/>
+  <munit:test name="t-map-inside">
+    <munit:execution>
+      <try><flow-ref name="map-inside"/>
+        <error-handler><on-error-continue type="ANY"><set-variable variableName="err" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.err]" is="#[MunitTools::equalTo('MULE:RETRY_EXHAUSTED')]"/>
+      <munit-tools:verify-call processor="ee:transform" times="3"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Map inside"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="3"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call inside"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-map-after">
+    <munit:execution>
+      <try><flow-ref name="map-after"/>
+        <error-handler><on-error-continue type="ANY"><set-variable variableName="err" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.err]" is="#[MunitTools::equalTo('MULE:EXPRESSION')]"/>
+      <munit-tools:verify-call processor="ee:transform" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Map after"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call after"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+</mule>
