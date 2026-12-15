@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- A DataWeave error inside until-successful is retried and arrives as MULE:RETRY_EXHAUSTED. -->
+  <flow name="map-inside">
+    <until-successful maxRetries="2" millisBetweenRetries="10">
+      <logger level="DEBUG" doc:name="Call inside" message="call"/>
+      <ee:transform doc:name="Map inside">
+        <ee:message><ee:set-payload>output application/java --- vars.missing as Date</ee:set-payload></ee:message>
+      </ee:transform>
+    </until-successful>
+  </flow>
+  <!-- The same transform after the scope runs once and keeps its error type. -->
+  <flow name="map-after">
+    <until-successful maxRetries="2" millisBetweenRetries="10">
+      <logger level="DEBUG" doc:name="Call after" message="call"/>
+    </until-successful>
+    <ee:transform doc:name="Map after">
+      <ee:message><ee:set-payload>output application/java --- vars.missing as Date</ee:set-payload></ee:message>
+    </ee:transform>
+  </flow>
+</mule>
