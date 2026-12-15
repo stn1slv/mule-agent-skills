@@ -8,6 +8,7 @@ Each folder here is a small Mule 4 application whose MUnit tests measure a behav
 | `batch` | accept policies, the default `maxFailedRecords`, aggregator sizes, variables in steps and `on-complete` | `munit_run.py` |
 | `max-concurrency-placeholder` | mule-maven-plugin 4.3.0 stops the build on `maxConcurrency="${...}"`, and the finding names the file and line | `mule_validate.py` |
 | `missing-property` | with every flow initialised, a missing property stops the start, and the finding names the property | `munit_run.py --check-all-flows` |
+| `transform-variables` | a script of an `ee:transform` reads a variable that a sibling `ee:set-variable` sets: null or the old value, also with `default` and a conversion; a self-read, a swap and a later transform | `munit_run.py` |
 
 Run them all, or some by name:
 

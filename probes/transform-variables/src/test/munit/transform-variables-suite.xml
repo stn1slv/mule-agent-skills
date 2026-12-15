@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="transform-variables-suite.xml"/>
+  <munit:test name="t-sibling-first"><munit:execution><flow-ref name="sibling-first"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.a]" is="#[MunitTools::equalTo('A')]"/><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::nullValue()]"/></munit:validation></munit:test>
+  <munit:test name="t-sibling-after"><munit:execution><flow-ref name="sibling-after"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.a]" is="#[MunitTools::equalTo('A')]"/><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::nullValue()]"/></munit:validation></munit:test>
+  <munit:test name="t-sibling-existing"><munit:execution><flow-ref name="sibling-existing"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.a]" is="#[MunitTools::equalTo('new')]"/><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::equalTo('old')]"/></munit:validation></munit:test>
+  <munit:test name="t-payload-reads-sibling"><munit:execution><flow-ref name="payload-reads-sibling"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.a]" is="#[MunitTools::equalTo('A')]"/><munit-tools:assert-that expression="#[payload.seen]" is="#[MunitTools::nullValue()]"/></munit:validation></munit:test>
+  <munit:test name="t-self-read"><munit:execution><flow-ref name="self-read"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.n]" is="#[MunitTools::equalTo(2)]"/></munit:validation></munit:test>
+  <munit:test name="t-sibling-bracket"><munit:execution><flow-ref name="sibling-bracket"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::nullValue()]"/></munit:validation></munit:test>
+  <munit:test name="t-swap"><munit:execution><flow-ref name="swap"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.a]" is="#[MunitTools::equalTo('2')]"/><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::equalTo('1')]"/></munit:validation></munit:test>
+  <munit:test name="t-later-transform"><munit:execution><flow-ref name="later-transform"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::equalTo('A')]"/></munit:validation></munit:test>
+  <munit:test name="t-sibling-conversion" expectedErrorType="MULE:EXPRESSION"><munit:execution><flow-ref name="sibling-conversion"/></munit:execution></munit:test>
+  <munit:test name="t-doc-example" expectedErrorType="MULE:EXPRESSION"><munit:execution><flow-ref name="doc-example"/></munit:execution></munit:test>
+  <munit:test name="t-doc-fix"><munit:execution><flow-ref name="doc-fix"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.dueDate]" is="#[MunitTools::equalTo(|2027-01-14|)]"/></munit:validation></munit:test>
+  <munit:test name="t-sibling-default"><munit:execution><flow-ref name="sibling-default"/></munit:execution><munit:validation><munit-tools:assert-that expression="#[vars.b]" is="#[MunitTools::equalTo(0)]"/></munit:validation></munit:test>
+</mule>

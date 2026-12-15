@@ -1,0 +1,6 @@
+{
+  "description": "What each script of one ee:transform reads: a variable set by a sibling ee:set-variable is null or its old value, default hides it, a conversion fails, a later transform sees the new value.",
+  "claims": ["skills/mule-flows/references/flows-and-properties.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}
