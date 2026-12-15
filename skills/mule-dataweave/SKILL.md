@@ -45,6 +45,8 @@ Scripts of `ee:transform` go in `ee:message/ee:set-payload` or `ee:variables/ee:
 
 ## Step 3: Run it on sample inputs
 
+In an existing project with MUnit tests, run those tests (the MUnit check of `mule-flows`) before your first change and again after you change a script in a sub-flow that more than one flow calls. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
+
 Write sample inputs as files: the example from the task, and the cases the task implies, such as an empty list, a missing or `null` field, one element versus several, and a value at a boundary. Put them in the test data folder of the conventions (`src/test/resources/testdata/<flow>/` by default), so MUnit tests can use them later. Then run the script on all of them in one call; each call takes about 15 seconds. A helper script or input that you write only for a check goes under `target/`, for example `target/dw-scratch/`, never in `src/` or the project root: `dw_run.py` reads `--script` and `--input` from there (measured), and a delete that is refused later then leaves nothing in `src/` or in the packaged application.
 
 A script in a `.dwl` file:
