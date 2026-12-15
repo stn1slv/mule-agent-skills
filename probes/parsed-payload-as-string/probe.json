@@ -1,0 +1,6 @@
+{
+  "description": "A payload with a structured media type (an HTTP body with text/csv, an HTTP response with application/xml) is parsed when a script reads it: payload as String fails, write() gives the text.",
+  "claims": ["skills/mule-dataweave/SKILL.md", "skills/mule-dataweave/scripts/dw_run.py"],
+  "check": "munit",
+  "status": "passed"
+}

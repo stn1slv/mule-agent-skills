@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <munit:config name="parsed-payload-suite.xml"/>
+  <munit:test name="t-csv-body-as-string-fails">
+    <munit:enable-flow-sources><munit:enable-flow-source value="as-string-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="POST" path="/as-string">
+        <http:body>#[output text/plain --- "id,amount\n1,10\n"]</http:body>
+        <http:headers>#[{"Content-Type": "text/csv"}]</http:headers>
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(500)]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-csv-body-write">
+    <munit:enable-flow-sources><munit:enable-flow-source value="write-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="self" method="POST" path="/write">
+        <http:body>#[output text/plain --- "id,amount\n1,10\n"]</http:body>
+        <http:headers>#[{"Content-Type": "text/csv"}]</http:headers>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('id,amount\n1,10\n')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-xml-response-as-string-fails" expectedErrorType="MULE:EXPRESSION">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="xml-response-as-string"/></munit:execution>
+  </munit:test>
+  <munit:test name="t-xml-response-write">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="xml-response-write"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::containsString('&lt;id&gt;1&lt;/id&gt;')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
