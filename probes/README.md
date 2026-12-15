@@ -10,6 +10,7 @@ Each folder here is a small Mule 4 application whose MUnit tests measure a behav
 | `missing-property` | with every flow initialised, a missing property stops the start, and the finding names the property | `munit_run.py --check-all-flows` |
 | `transform-variables` | a script of an `ee:transform` reads a variable that a sibling `ee:set-variable` sets: null or the old value, also with `default` and a conversion; a self-read, a swap and a later transform | `munit_run.py` |
 | `until-successful-expression` | a DataWeave error inside `until-successful` is retried and arrives as `MULE:RETRY_EXHAUSTED`; after the scope it runs once and keeps `MULE:EXPRESSION` | `munit_run.py` |
+| `parsed-payload-as-string` | an HTTP body with `text/csv` and an HTTP response with `application/xml` arrive parsed: `payload as String` fails, `write()` gives the text | `munit_run.py` |
 
 Run them all, or some by name:
 

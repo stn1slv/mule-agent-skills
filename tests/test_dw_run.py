@@ -407,3 +407,24 @@ def test_the_script_of_a_variable_is_found_and_a_payloadless_transform_names_its
         dw_run.transform_script(config, "Read response", project)
     with pytest.raises(dw_run.UsageError, match="no variable 'other'"):
         dw_run.transform_script(config, "Read response", project, "other")
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "warned"),
+    [
+        pytest.param("orders.csv", "text/plain", True, id="csv as text"),
+        pytest.param("order.xml", "text/plain; charset=UTF-8", True, id="xml as text with a parameter"),
+        pytest.param("order.json", "application/json", False, id="json as json"),
+        pytest.param("orders.csv", "text/csv", False, id="csv as text/csv"),
+        pytest.param("notes.txt", "text/plain", False, id="a text file"),
+    ],
+)
+def test_a_structured_file_read_as_text_gets_a_warning(project, monkeypatch, name, kind, warned):
+    (project / "in" / name).write_text("x", encoding="utf-8")
+    fake_maven(monkeypatch, fixture("outputs-and-errors"), 1)
+    result = dw_run.run(project, ["mvn"], SCRIPT, [(project / "in" / name, kind)])
+    case = result["cases"][0]
+    assert ("warning" in case) is warned
+    if warned:
+        assert "arrives parsed" in case["warning"]
+        assert "write(payload, " in case["warning"]

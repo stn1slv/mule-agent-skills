@@ -24,6 +24,11 @@ covers all inputs; it takes about 15 seconds.
 - --var NAME=FILE: a variable for every run, read as a value (readUrl) with the
   media type of the file extension. --attributes FILE: a JSON object used as
   the message attributes.
+- A .json, .xml, .csv or .yaml input read as text/plain with --input-type
+  gets a "warning" in its case (a .txt copy of such a file is not detected):
+  the script then sees a String, while a flow gives such a payload parsed (an HTTP body or
+  response with that Content-Type), so payload as String passes here and
+  fails in the flow (measured on Mule 4.9.22).
 
 The output of each run is the exact text the script's writer produced, so
 writer properties such as indent=false or separator=";" are kept. Output with
@@ -82,6 +87,14 @@ MEDIA_TYPES = {
     ".yml": "application/yaml",
     ".txt": "text/plain",
 }
+# What a structured input read as text/plain hides: in a flow the same payload arrives parsed.
+TEXT_WARNING = (
+    "This {suffix} file was read as text/plain, so the script got a String. In a flow, a payload with a "
+    "structured media type, such as an HTTP body or response with Content-Type {media}, arrives parsed: "
+    'payload as String then fails with "Cannot coerce ... to String" (measured on Mule 4.9.22). Run the script '
+    "with the media type that the flow gives. When the flow needs the text of a parsed payload, use "
+    'write(payload, "{media}").'
+)
 EE = "{http://www.mulesoft.org/schema/mule/ee/core}"
 DOC_NAME = "{http://www.mulesoft.org/schema/mule/documentation}name"
 # A script that does not compile stops the start; Mule names the script's line and column.
@@ -412,6 +425,9 @@ def run(
     for number, (case, (path, kind)) in enumerate(zip(cases, inputs), start=1):
         case["input"] = path.name
         case["input_type"] = kind
+        structured = MEDIA_TYPES.get(path.suffix.lower(), "text/plain")
+        if kind.split(";")[0].strip().lower() == "text/plain" and structured != "text/plain":
+            case["warning"] = TEXT_WARNING.format(suffix=path.suffix.lower(), media=structured)
         if "error" in case:
             case["error"]["message"] = _masked(case["error"]["message"], properties)
         if "output" in case:
