@@ -29,7 +29,7 @@ DataWeave reserved words cannot be unquoted object keys or field names: `and`, `
 
 Inside one `ee:transform`, every script reads the event as it was before the transform. An `ee:set-variable` script sees the old payload, not the payload that `ee:set-payload` builds in the same transform. Measured: with `ee:set-payload` writing `{built: true}`, an `ee:set-variable` with the script `payload` kept the incoming `{original: true}`. A value that depends on the new payload needs a separate processor after the transform, for example a `set-variable`.
 
-The same holds for variables: a script does not see a variable that another `ee:set-variable` of the same transform sets. Measured on Mule 4.9.22 with MUnit 3.7.5: `vars.a` in the script of variable `b`, or in `ee:set-payload`, was null when `a` did not exist before the transform, whether `a` came before or after `b`, and with `vars["a"]` too. When `a` existed before, the script got its old value. A conversion of such a value fails: `vars.a as Date` ended with `MULE:EXPRESSION`. So this does not work:
+The same holds for variables: a script does not see a variable that another `ee:set-variable` of the same transform sets. Measured on Mule 4.9.22 with MUnit 3.7.5: `vars.a` in the script of variable `b`, or in `ee:set-payload`, was null when `a` did not exist before the transform, whether `a` came before or after `b`, and with `vars["a"]` too. When `a` existed before, the script got its old value. A conversion of such a value fails: `vars.a as Date` ended with `MULE:EXPRESSION`. A `default` hides the problem: `sizeOf(vars.a default [])` gave 0 without an error, although `a` was set to three items. So this does not work:
 
 ```xml
 <ee:transform>
