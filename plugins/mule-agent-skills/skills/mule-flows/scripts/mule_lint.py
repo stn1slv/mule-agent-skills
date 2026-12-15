@@ -71,6 +71,14 @@ cheap to find before Maven runs:
   variable, with ``set-variable`` or ``ee:set-variable``, to a map that names
   credentials; headers built in other ways are not seen.
 
+- ``transform-variable``: a script of an ``ee:transform`` reads a variable
+  (``vars.name``, ``vars."name"`` or ``vars["name"]``) that another
+  ``ee:set-variable`` of the same transform sets. Warning: every script of one
+  transform reads the event as it was before the transform, so it gets null
+  when the variable did not exist, or its old value (measured on Mule 4.9.22).
+  A script that reads its own variable is not reported. Scripts loaded with
+  ``resource=`` are read from src/main/resources.
+
 - ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
   a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
   name of another element and refuses a ``#[...]`` value, so the application
@@ -193,6 +201,7 @@ REGEX_KEYWORDS = frozenset(
 PROPERTY_ESCAPES = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}
 KNOWN_NAMES_LIMIT = 20
 PROPERTY_SUFFIXES = (".yaml", ".yml", ".properties")
+TRANSFORM_SCRIPTS = ("set-payload", "set-attributes", "set-variable")  # the script elements of an ee:transform
 
 
 @dataclass
@@ -232,6 +241,9 @@ class ConfigFile:
     requests: list[list[Any]] = field(default_factory=list)
     credential_variables: set[str] = field(default_factory=set)  # variables set to a map with a credential header
     kafka_attributes: list[tuple[str, str, int]] = field(default_factory=list)  # (element, attribute, line)
+    # Per ee:transform, its scripts: [variable name or None for the payload and attributes, resource or None,
+    # inline DataWeave text, first line]
+    transforms: list[list[list[Any]]] = field(default_factory=list)
 
 
 class _UnsupportedError(Exception):
@@ -266,6 +278,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     bodies: list[list[str]] = []  # per open element: its text
     request_config: list[str] = []  # the open http:request-config, by name
     variables: list[str] = []  # the open ee:set-variable elements, by variable name
+    transforms: list[list[list[Any]]] = []  # the open ee:transform elements and their scripts
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -314,6 +327,11 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         ):
             _, follow, first = config.request_configs[request_config[-1]]
             config.request_configs[request_config[-1]] = (True, follow, first)
+        if uri == EE and local == "transform":
+            transforms.append([])
+        elif transforms and uri == EE and local in TRANSFORM_SCRIPTS:
+            name = attributes.get("variableName", "") if local == "set-variable" else None
+            transforms[-1].append([name, attributes.get("resource"), "", line])
         starts.append(None)
         bodies.append([])
         if depth == 2 and "name" in attributes:
@@ -350,7 +368,11 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.error_handlers.append(handlers.pop())
         elif tag == HTTP + SEPARATOR + "request-config":
             request_config.pop()
+        elif tag == EE + SEPARATOR + "transform":
+            config.transforms.append(transforms.pop())
         first, body = starts.pop(), "".join(bodies.pop())
+        if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
+            transforms[-1][-1][2:] = [body, first]
         name = variables.pop() if tag == EE + SEPARATOR + "set-variable" else None
         if first is None or not body.strip():
             return
@@ -986,6 +1008,48 @@ def check_kafka_attributes(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+# A variable read: vars.name, vars."name" or vars["name"]. Not a longer path such as payload.vars.name.
+VARIABLE_READ = re.compile(
+    rf"(?<![\w.$@#])vars\s*(?:\.\s*(?:(?P<name>{NAME})|(?P<q>[\"'])(?P<quoted>[^\"'\n]+)(?P=q))"
+    rf"|\[\s*(?P<q2>[\"'])(?P<key>[^\"'\n]+)(?P=q2)\s*\])"
+)
+
+
+def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """A script of an ee:transform that reads a variable another ee:set-variable of the same transform sets."""
+    resources = project / "src" / "main" / "resources"
+    findings = []
+    for config in configs:
+        for scripts in config.transforms:
+            set_here = {name for name, *_ in scripts if name}
+            for owner, resource, body, first in scripts:
+                file, text, start = config.path, body, first
+                if resource and not body.strip():
+                    local = None if "${" in resource else _local_file(project, (resources,), resource)
+                    text = (_read_text(local) if local else None) or ""
+                    file, start = (_relative(project, local) if local else file), 1
+                masked, with_strings = _mask(text), _mask(text, keep_strings=True)
+                reported: set[str] = set()
+                for match in VARIABLE_READ.finditer(with_strings):
+                    name = match.group("name") or match.group("quoted") or match.group("key")
+                    if masked[match.start()] == " " or name == owner or name not in set_here or name in reported:
+                        continue  # inside a string or comment, the script's own variable, or set elsewhere
+                    reported.add(name)
+                    message = (
+                        f"This script reads vars.{name}, which another ee:set-variable of the same ee:transform "
+                        "sets. Every script of one ee:transform reads the event as it was before the transform, so "
+                        f"this read gets null when {name} did not exist before, or its old value, whichever script "
+                        f"comes first (measured on Mule 4.9.22; a conversion such as vars.{name} as Date then fails "
+                        f"with MULE:EXPRESSION, and a default hides the null, so the value is wrong without an "
+                        f"error). To use the new value, read vars.{name} in a later processor, or "
+                        "compute the value in this script too. A read of the old value on purpose, such as a swap of "
+                        "two variables, can stay."
+                    )
+                    line = start + text.count("\n", 0, match.start())
+                    findings.append(Finding(CHECK, "warning", message, file, line, rule="transform-variable"))
+    return findings
+
+
 # The reference that explains a rule, named once per rule: (skill, file in its references folder).
 RULE_REFERENCES = {
     "credentials-redirect": ("mule-flows", "http-and-apikit.md"),
@@ -993,6 +1057,7 @@ RULE_REFERENCES = {
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
+    "transform-variable": ("mule-flows", "flows-and-properties.md"),
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
 }
@@ -1052,6 +1117,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_kafka_attributes(configs)
     findings += check_status_code_text(configs, project)
     findings += check_infix_precedence(configs, project)
+    findings += check_transform_variables(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read

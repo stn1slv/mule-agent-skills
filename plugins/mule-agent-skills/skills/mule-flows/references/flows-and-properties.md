@@ -29,6 +29,20 @@ DataWeave reserved words cannot be unquoted object keys or field names: `and`, `
 
 Inside one `ee:transform`, every script reads the event as it was before the transform. An `ee:set-variable` script sees the old payload, not the payload that `ee:set-payload` builds in the same transform. Measured: with `ee:set-payload` writing `{built: true}`, an `ee:set-variable` with the script `payload` kept the incoming `{original: true}`. A value that depends on the new payload needs a separate processor after the transform, for example a `set-variable`.
 
+The same holds for variables: a script does not see a variable that another `ee:set-variable` of the same transform sets. Measured on Mule 4.9.22 with MUnit 3.7.5: `vars.a` in the script of variable `b`, or in `ee:set-payload`, was null when `a` did not exist before the transform, whether `a` came before or after `b`, and with `vars["a"]` too. When `a` existed before, the script got its old value. A conversion of such a value fails: `vars.a as Date` ended with `MULE:EXPRESSION`. So this does not work:
+
+```xml
+<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="orderDate">payload.order.date</ee:set-variable>
+    <!-- vars.orderDate is still null here -->
+    <ee:set-variable variableName="dueDate">vars.orderDate as Date + |P30D|</ee:set-variable>
+  </ee:variables>
+</ee:transform>
+```
+
+Read the variable in a later processor, such as a second `ee:transform`, which saw the new value in the same measurement, or compute it again from the payload in the same script: `payload.order.date as Date + |P30D|`. A script that reads its own variable gets the old value, which is fine for a counter (`vars.count + 1` gave 2 after `count` was 1), and two variables can swap their values in one transform. `mule_lint.py` warns about such a read (`transform-variable`); its own variable is not reported.
+
 An inline expression without an `output` directive writes its result in the media type of the current payload. When the payload is XML, a `set-variable` or `set-payload` expression that returns a string or a number fails. Measured on Mule 4.9.9: with an XML payload, `set-variable` and `set-payload` with `#[payload.order.id]` failed with "Trying to output non-whitespace characters outside main element tree", and so did a `set-variable` with `#[write(payload, 'application/xml')]`. A logger with the same expression did not fail. Start such an expression with its output: `value="#[output application/java --- payload.Envelope.Body.Response.code]"`. An `ee:transform` script states its output, so it does not have this problem.
 
 An inline expression that builds a value from `attributes` (Java) and a JSON `payload` needs an `output` directive too. Measured on Mule 4.9.9 after an `http:request` with a JSON answer: a `set-variable` with `#[attributes.statusCode ++ ' ' ++ payload.status]` failed with "Unable to infer a output media type as more than one is being used: application/java,application/json", and so did the same kind of expression in an MUnit `assert-that`. A `choice` condition that read both, `#[attributes.statusCode == 200 and payload.status == 'ok']`, worked. Start such a value expression with `output application/java ---`, as a stub's status check often needs.

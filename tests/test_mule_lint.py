@@ -778,3 +778,67 @@ def test_the_first_finding_of_a_rule_names_its_reference(project):
     first, second = findings(project, "error-mapping-any")
     assert first["message"].endswith("See references/error-handling.md of the mule-flows skill.")
     assert "See references/" not in second["message"]
+
+
+def transform(variables: str, payload: str = "") -> str:
+    message = f"<ee:message><ee:set-payload>{payload}</ee:set-payload></ee:message>" if payload else ""
+    return f'<flow name="f">\n<ee:transform>{message}<ee:variables>{variables}</ee:variables></ee:transform>\n</flow>'
+
+
+def set_variable(name: str, script: str) -> str:
+    return f'<ee:set-variable variableName="{name}">{script}</ee:set-variable>'
+
+
+@pytest.mark.parametrize(
+    ("body", "reported"),
+    [
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "vars.a")), ["a"], id="sibling before"),
+        pytest.param(transform(set_variable("b", "vars.a") + set_variable("a", '"A"')), ["a"], id="sibling after"),
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", 'vars["a"]')), ["a"], id="brackets"),
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "vars.'a'")), ["a"], id="quoted name"),
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "vars . a")), ["a"], id="spaces"),
+        pytest.param(transform(set_variable("a", '"A"'), payload="{seen: vars.a}"), ["a"], id="the payload script"),
+        pytest.param(
+            transform(set_variable("a", "vars.b") + set_variable("b", "vars.a")), ["b", "a"], id="a swap, both"
+        ),
+        pytest.param(
+            transform(set_variable("a", '"A"') + set_variable("b", "vars.a ++ vars.a as String")),
+            ["a"],
+            id="one finding per variable and script",
+        ),
+        pytest.param(transform(set_variable("n", "vars.n + 1")), [], id="its own variable"),
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "vars.ab")), [], id="a longer name"),
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "payload.vars.a")), [], id="a field"),
+        pytest.param(transform(set_variable("a", '"A"') + set_variable("b", '"vars.a"')), [], id="inside a string"),
+        pytest.param(
+            transform(set_variable("a", '"A"') + set_variable("b", "// vars.a\n1")), [], id="inside a comment"
+        ),
+        pytest.param(
+            transform(set_variable("a", '"A"')) + transform(set_variable("b", "vars.a")).replace('"f"', '"g"'),
+            [],
+            id="a later transform",
+        ),
+    ],
+)
+def test_a_variable_read_in_the_transform_that_sets_it_is_a_warning(project, body, reported):
+    config(project, body)
+    found = findings(project, "transform-variable")
+    assert [f["message"].split("vars.")[1].split(",")[0] for f in found] == reported
+    assert all(f["severity"] == "warning" and f["line"] == 3 for f in found)
+    if found:
+        assert found[0]["message"].endswith("See references/flows-and-properties.md of the mule-flows skill.")
+    assert mule_lint.lint(project)["status"] == "clean"
+
+
+def test_a_transform_script_loaded_from_a_resource_is_read(project):
+    write(project, "src/main/resources/dw/b.dwl", "%dw 2.0\noutput application/java\n---\nvars.a as Date\n")
+    resource = '<ee:set-variable variableName="b" resource="dw/b.dwl"/>'
+    config(project, transform(set_variable("a", '"2026-12-15"') + resource))
+    found = findings(project, "transform-variable")
+    assert [(f["file"], f["line"]) for f in found] == [("src/main/resources/dw/b.dwl", 4)]
+
+
+def test_a_variable_set_only_by_a_resource_script_counts(project):
+    write(project, "src/main/resources/dw/a.dwl", '%dw 2.0\n---\n"A"\n')
+    config(project, transform('<ee:set-variable variableName="a" resource="dw/a.dwl"/>' + set_variable("b", "vars.a")))
+    assert [f["line"] for f in findings(project, "transform-variable")] == [3]
