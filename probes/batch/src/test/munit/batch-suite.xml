@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="batch-suite.xml"/>
+  <!-- The flow does not wait for the job, so each test waits for the result that on-complete stores. -->
+
+  <munit:test name="t-accept-policies-choose-the-records" timeOut="120000">
+    <munit:execution>
+      <flow-ref name="accept-policies"/>
+      <until-successful maxRetries="300" millisBetweenRetries="200"><os:retrieve key="accept-policies" objectStore="results"/></until-successful>
+      <os:retrieve-all objectStore="trace" target="all"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals
+          actual="#[%dw 2.0 var ids = (step) -> ((vars.all filterObject ((v, k) -> (k as String) startsWith ('p:' ++ step ++ ':'))) pluck ((v) -> v as Number)) orderBy $ --- {s1: ids('s1'), s2: ids('s2'), s3: ids('s3'), s4: ids('s4'), s5: ids('s5'), result: payload}]"
+          expected="#[{s1: [1, 3, 4, 5], s2: [1, 3, 4, 5], s3: [2], s4: [1, 2, 3, 4, 5], s5: [4, 5], result: {processed: '5', successful: '4', failed: '1'}}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="t-default-max-failed-records-stops-the-job" timeOut="120000">
+    <munit:execution>
+      <flow-ref name="default-max-failed"/>
+      <until-successful maxRetries="300" millisBetweenRetries="200"><os:retrieve key="default-max-failed" objectStore="results"/></until-successful>
+      <os:retrieve-all objectStore="trace" target="all"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals
+          actual="#[%dw 2.0 var ids = (step) -> ((vars.all filterObject ((v, k) -> (k as String) startsWith ('d:' ++ step ++ ':'))) pluck ((v) -> v as Number)) orderBy $ --- {s1: ids('s1'), s2: ids('s2'), result: payload}]"
+          expected="#[{s1: [1, 3, 4, 5], s2: [], result: {processed: '0', successful: '0', failed: '1'}}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="t-aggregator-size-2-gives-2-2-1" timeOut="120000">
+    <munit:execution>
+      <flow-ref name="aggregator"/>
+      <until-successful maxRetries="300" millisBetweenRetries="200"><os:retrieve key="aggregator" objectStore="results"/></until-successful>
+      <os:retrieve-all objectStore="trace" target="all"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals
+          actual="#[((vars.all filterObject ((v, k) -> (k as String) startsWith 'a:')) pluck ((v, k) -> {first: ((k as String) splitBy ':')[1] as Number, size: v as Number}) orderBy $.first) map $.size]"
+          expected="#[[2, 2, 1]]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="t-variables-flow-into-steps-and-on-complete" timeOut="120000">
+    <munit:execution>
+      <flow-ref name="variables"/>
+      <until-successful maxRetries="300" millisBetweenRetries="200"><os:retrieve key="variables" objectStore="results"/></until-successful>
+      <os:retrieve-all objectStore="trace" target="all"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals
+          actual="#[{onComplete: payload, steps: ((vars.all filterObject ((v, k) -> (k as String) startsWith 'v:')) mapObject ((v, k) -> {(k): v as String})) orderBy $$}]"
+          expected="#[{onComplete: 'before', steps: {'v:s1:1': 'record 1', 'v:s1:2': 'before', 'v:s1:3': 'before', 'v:s2:1': 'record 1', 'v:s2:2': 'before', 'v:s2:3': 'before'}}]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

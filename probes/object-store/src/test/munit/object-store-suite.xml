@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="object-store-suite.xml"/>
+
+  <munit:test name="t-retrieve-missing-raises-key-not-found" expectedErrorType="OS:KEY_NOT_FOUND">
+    <munit:execution><flow-ref name="retrieve-missing"/></munit:execution>
+  </munit:test>
+
+  <munit:test name="t-default-value-is-returned-not-stored">
+    <munit:execution><flow-ref name="retrieve-default"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload]" expected="#[{got: 'fallback', storedAfter: false}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="t-storing-null-raises-null-value" expectedErrorType="OS:NULL_VALUE">
+    <munit:execution><flow-ref name="store-null"/></munit:execution>
+  </munit:test>
+
+  <munit:test name="t-null-with-fail-on-null-off-keeps-old-value">
+    <munit:execution><flow-ref name="store-null-ignored"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['old']"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t-fail-if-present-raises-key-already-exists" expectedErrorType="OS:KEY_ALREADY_EXISTS">
+    <munit:execution><flow-ref name="store-fail-if-present"/></munit:execution>
+  </munit:test>
+
+  <munit:test name="t-clear-empties-the-store-and-works-when-empty">
+    <munit:execution><flow-ref name="clear-store"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[false]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t-watermark-kept-on-empty-run-and-on-failure">
+    <munit:execution>
+      <set-variable variableName="records" value="#[[{id: 1, updated: '2026-02-01T00:00:00Z'}, {id: 2, updated: '2026-03-01T00:00:00Z'}]]"/>
+      <flow-ref name="watermark-run" target="afterRecords"/>
+      <set-variable variableName="records" value="#[[]]"/>
+      <flow-ref name="watermark-run" target="afterEmpty"/>
+      <set-variable variableName="records" value="#[[{id: 3, updated: '2026-04-01T00:00:00Z'}, {id: 4, updated: '2026-05-01T00:00:00Z', fail: true}]]"/>
+      <try>
+        <flow-ref name="watermark-run" target="afterFailure"/>
+        <error-handler><on-error-continue><set-variable variableName="afterFailure" value="#[error.errorType.identifier]"/></on-error-continue></error-handler>
+      </try>
+      <set-variable variableName="records" value="#[[{id: 3, updated: '2026-04-01T00:00:00Z'}]]"/>
+      <flow-ref name="watermark-run" target="afterRetry"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals
+          actual="#[{afterRecords: vars.afterRecords, afterEmpty: vars.afterEmpty, afterFailure: vars.afterFailure, afterRetry: vars.afterRetry}]"
+          expected="#[{afterRecords: '2026-03-01T00:00:00Z', afterEmpty: '2026-03-01T00:00:00Z', afterFailure: 'PROCESSING', afterRetry: '2026-04-01T00:00:00Z'}]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

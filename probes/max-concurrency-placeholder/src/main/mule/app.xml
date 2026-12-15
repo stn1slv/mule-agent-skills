@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <configuration-properties file="config.yaml"/>
+  <!-- mule-maven-plugin 4.3.0 stops the build: a placeholder in maxConcurrency is read as a String. -->
+  <flow name="limited" maxConcurrency="${limit}">
+    <logger level="INFO" message="#[payload]"/>
+  </flow>
+</mule>

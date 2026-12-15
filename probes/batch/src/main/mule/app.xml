@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd">
+  <!-- Batch needs the EE runtime: the pom sets runtimeProduct MULE_EE for MUnit. -->
+  <os:object-store name="trace" persistent="false"/>
+  <os:object-store name="results" persistent="false"/>
+
+  <!-- Record 2 fails in step 1; the job allows any number of failed records. -->
+  <flow name="accept-policies">
+    <set-payload value="#[(1 to 5) map ((i) -> {id: i})]"/>
+    <batch:job jobName="accept-policies-job" maxFailedRecords="-1">
+      <batch:process-records>
+        <batch:step name="p-s1">
+          <choice><when expression="#[payload.id == 2]"><raise-error type="APP:BAD"/></when></choice>
+          <os:store key="#['p:s1:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+        <batch:step name="p-s2-no-failures">
+          <os:store key="#['p:s2:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+        <batch:step name="p-s3-only-failures" acceptPolicy="ONLY_FAILURES">
+          <os:store key="#['p:s3:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+        <batch:step name="p-s4-all" acceptPolicy="ALL">
+          <os:store key="#['p:s4:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+        <batch:step name="p-s5-expression" acceptExpression="#[payload.id &gt; 3]">
+          <os:store key="#['p:s5:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+      </batch:process-records>
+      <batch:on-complete>
+        <os:store key="accept-policies" objectStore="results">
+          <os:value>#[{processed: payload.processedRecords as String, successful: payload.successfulRecords as String, failed: payload.failedRecords as String}]</os:value>
+        </os:store>
+      </batch:on-complete>
+    </batch:job>
+  </flow>
+
+  <!-- maxFailedRecords keeps its default of 0; record 2 fails in the first of two steps. -->
+  <flow name="default-max-failed">
+    <set-payload value="#[(1 to 5) map ((i) -> {id: i})]"/>
+    <batch:job jobName="default-max-failed-job">
+      <batch:process-records>
+        <batch:step name="d-s1">
+          <choice><when expression="#[payload.id == 2]"><raise-error type="APP:BAD"/></when></choice>
+          <os:store key="#['d:s1:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+        <batch:step name="d-s2">
+          <os:store key="#['d:s2:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[payload.id]</os:value></os:store>
+        </batch:step>
+      </batch:process-records>
+      <batch:on-complete>
+        <os:store key="default-max-failed" objectStore="results">
+          <os:value>#[{processed: payload.processedRecords as String, successful: payload.successfulRecords as String, failed: payload.failedRecords as String}]</os:value>
+        </os:store>
+      </batch:on-complete>
+    </batch:job>
+  </flow>
+
+  <flow name="aggregator">
+    <set-payload value="#[(1 to 5) map ((i) -> {id: i})]"/>
+    <batch:job jobName="aggregator-job">
+      <batch:process-records>
+        <batch:step name="a-s1">
+          <batch:aggregator size="2">
+            <os:store key="#['a:' ++ (payload[0].id as String)]" objectStore="trace"><os:value>#[sizeOf(payload)]</os:value></os:store>
+          </batch:aggregator>
+        </batch:step>
+      </batch:process-records>
+      <batch:on-complete>
+        <os:store key="aggregator" objectStore="results"><os:value>#[payload.successfulRecords]</os:value></os:store>
+      </batch:on-complete>
+    </batch:job>
+  </flow>
+
+  <!-- A variable set before the job, and one set for record 1 only. -->
+  <flow name="variables">
+    <set-variable variableName="v" value="#['before']"/>
+    <set-payload value="#[(1 to 3) map ((i) -> {id: i})]"/>
+    <batch:job jobName="variables-job">
+      <batch:process-records>
+        <batch:step name="v-s1">
+          <choice><when expression="#[payload.id == 1]"><set-variable variableName="v" value="#['record 1']"/></when></choice>
+          <os:store key="#['v:s1:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[vars.v default 'none']</os:value></os:store>
+        </batch:step>
+        <batch:step name="v-s2">
+          <os:store key="#['v:s2:' ++ (payload.id as String)]" objectStore="trace"><os:value>#[vars.v default 'none']</os:value></os:store>
+        </batch:step>
+      </batch:process-records>
+      <batch:on-complete>
+        <os:store key="variables" objectStore="results"><os:value>#[vars.v default 'none']</os:value></os:store>
+      </batch:on-complete>
+    </batch:job>
+  </flow>
+</mule>

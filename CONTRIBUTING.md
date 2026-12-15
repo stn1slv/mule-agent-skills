@@ -45,6 +45,7 @@ A probe is the default way to check what Mule does and how the scripts report it
 3. When the result may depend on versions, run it on more than one version set, changing only the versions in `pom.xml`. The version sets that the references use are in `skills/mule-project/references/pom-and-artifact.md`. Name the sets in the text.
 4. Write the statement only as wide as the probe: name the elements, versions and cases you measured, and mark the rest as not measured.
 5. Turn a real log that a script must read into a test fixture: keep the lines the script needs and replace local paths and names.
+6. When a reference or a script relies on the behaviour, keep the probe in `probes/`: tests whose assertions hold when the statement holds, and a `probe.json` with the status and findings the script must report. `make probes` runs every probe offline and compares; see [probes/README.md](probes/README.md).
 
 Run Maven offline (`-o`, or `--offline` for the scripts) once the artifacts are in the local repository, so that a probe does not download other versions without notice.
 

@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+import probes
+
+
+def test_every_probe_in_the_repository_has_a_valid_spec():
+    folders = [p for p in probes.PROBES.iterdir() if p.is_dir()]
+    assert folders
+    for folder in folders:
+        spec = probes.load(folder)
+        assert (folder / "pom.xml").is_file()
+        for claim in spec.get("claims") or []:
+            assert (probes.ROOT / claim).exists(), claim
+
+
+def test_compare_checks_status_and_findings():
+    spec = {"check": "validate", "status": "errors", "findings": ["maxConcurrency", "app.xml"]}
+    found = {"status": "errors", "findings": [{"message": "flow maxConcurrency ...", "file": "src/main/mule/app.xml"}]}
+    assert probes.compare(spec, found) == []
+    assert probes.compare(spec, {"status": "clean", "findings": []}) == [
+        "status clean, expected errors",
+        "no finding names 'maxConcurrency'",
+        "no finding names 'app.xml'",
+    ]
+
+
+def test_a_bad_spec_is_refused(tmp_path):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "probe.json").write_text(json.dumps({"check": "other", "status": "passed"}), encoding="utf-8")
+    with pytest.raises(probes.ProbeError, match="needs check"):
+        probes.load(tmp_path / "p")
+
+
+def test_the_command_runs_the_script_offline_with_the_options(tmp_path):
+    spec = {"check": "munit", "status": "failed", "options": ["--check-all-flows"]}
+    command = probes.command(spec, tmp_path, "/opt/mvn")
+    assert command[0] == sys.executable
+    assert Path(command[1]).name == "munit_run.py"
+    assert command[2:] == ["--project", str(tmp_path), "--offline", "--maven", "/opt/mvn", "--check-all-flows"]
+
+
+def test_a_probe_runs_in_a_copy_and_leaves_no_build_output(tmp_path, monkeypatch):
+    folder = tmp_path / "probe"
+    (folder / "src").mkdir(parents=True)
+    (folder / "pom.xml").write_text("<project/>", encoding="utf-8")
+    (folder / "probe.json").write_text(json.dumps({"check": "munit", "status": "passed"}), encoding="utf-8")
+    seen = {}
+
+    def fake_run(command: list[str]) -> str:
+        project = Path(command[command.index("--project") + 1])
+        seen["copy"] = project
+        (project / "target").mkdir()
+        return json.dumps({"status": "passed", "findings": []})
+
+    monkeypatch.setattr(probes, "run_script", fake_run)
+    report = probes.run_probe(folder, None)
+    assert report == {"probe": "probe", "matched": True, "status": "passed", "problems": []}
+    assert seen["copy"] != folder
+    assert not (folder / "target").exists()
+    assert not seen["copy"].exists()
+
+
+def test_an_environment_result_is_not_run_not_a_mismatch(tmp_path, monkeypatch):
+    folder = tmp_path / "probe"
+    folder.mkdir()
+    (folder / "probe.json").write_text(json.dumps({"check": "munit", "status": "passed"}), encoding="utf-8")
+    result = {"status": "environment", "findings": [{"message": "artifact not in the local repository"}]}
+    monkeypatch.setattr(probes, "run_script", lambda _command: json.dumps(result))
+    report = probes.run_probe(folder, None)
+    assert report["matched"] is None
+    assert report["problems"] == ["artifact not in the local repository"]
+
+
+def test_a_script_that_runs_too_long_is_stopped_with_its_children(monkeypatch):
+    monkeypatch.setattr(probes, "TIMEOUT", 1)
+    assert probes.run_script([sys.executable, "-c", "import time; time.sleep(30)"]) is None
+    assert probes.run_script([sys.executable, "-c", "print('{}')"]) == "{}\n"

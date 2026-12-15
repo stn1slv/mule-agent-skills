@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- 1. b reads a, set before it in the same transform; a did not exist before. -->
+  <flow name="sibling-first">
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">"A"</ee:set-variable>
+      <ee:set-variable variableName="b">vars.a</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 2. b reads a, set after it in the same transform. -->
+  <flow name="sibling-after">
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="b">vars.a</ee:set-variable>
+      <ee:set-variable variableName="a">"A"</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 3. a existed before: b gets the old value. -->
+  <flow name="sibling-existing">
+    <set-variable variableName="a" value="old"/>
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">"new"</ee:set-variable>
+      <ee:set-variable variableName="b">vars.a</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 4. set-payload reads a variable set in the same transform. -->
+  <flow name="payload-reads-sibling">
+    <set-payload value="start"/>
+    <ee:transform>
+      <ee:message><ee:set-payload>output application/java --- {seen: vars.a}</ee:set-payload></ee:message>
+      <ee:variables><ee:set-variable variableName="a">"A"</ee:set-variable></ee:variables>
+    </ee:transform>
+  </flow>
+  <!-- 5. A variable reads its own old value. -->
+  <flow name="self-read">
+    <set-variable variableName="n" value="#[1]"/>
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="n">vars.n + 1</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 6. Bracket selector. -->
+  <flow name="sibling-bracket">
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">"A"</ee:set-variable>
+      <ee:set-variable variableName="b">vars["a"]</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 7. Two variables swap their values in one transform. -->
+  <flow name="swap">
+    <set-variable variableName="a" value="1"/>
+    <set-variable variableName="b" value="2"/>
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">vars.b</ee:set-variable>
+      <ee:set-variable variableName="b">vars.a</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 8. The fix: read the variable in a later processor. -->
+  <flow name="later-transform">
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">"A"</ee:set-variable>
+    </ee:variables></ee:transform>
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="b">vars.a</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 9. A conversion: the sibling value is null, and a conversion fails. -->
+  <flow name="sibling-conversion">
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">"2026-12-15"</ee:set-variable>
+      <ee:set-variable variableName="b">vars.a as Date</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+  <!-- 10. The reference example, and its fix. -->
+  <flow name="doc-example">
+    <set-payload value='#[output application/java --- {order: {date: "2026-12-15"}}]'/>
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="orderDate">payload.order.date</ee:set-variable>
+        <ee:set-variable variableName="dueDate">vars.orderDate as Date + |P30D|</ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+  </flow>
+  <flow name="doc-fix">
+    <set-payload value='#[output application/java --- {order: {date: "2026-12-15"}}]'/>
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="orderDate">payload.order.date</ee:set-variable>
+        <ee:set-variable variableName="dueDate">payload.order.date as Date + |P30D|</ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+  </flow>
+  <!-- 11. default hides the null. -->
+  <flow name="sibling-default">
+    <ee:transform><ee:variables>
+      <ee:set-variable variableName="a">[1, 2, 3]</ee:set-variable>
+      <ee:set-variable variableName="b">sizeOf(vars.a default [])</ee:set-variable>
+    </ee:variables></ee:transform>
+  </flow>
+</mule>
