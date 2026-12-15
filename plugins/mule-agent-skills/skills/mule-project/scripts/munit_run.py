@@ -178,7 +178,9 @@ PARAM_VALUE_ERROR = "Exception thrown for param value @ "
 EXCEPTION_LINE = re.compile(r"^(?:[\w$]+\.)+[\w$]*(?:Exception|Error): (?P<text>\S.*)$")
 DEPLOYER_LOGGER = re.compile(r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication$")
 # Mule lists every configuration problem of a failed start in one exception, one "[file.xml:N]: text" per line.
-CONFIG_PROBLEM = re.compile(r"^\[[^\]\s:]+\.xml:\d+\]: \S")
+# A problem with several places lists them all: "[suite.xml:10; suite.xml:11]: ..." (measured on Mule 4.9.22).
+_PLACES = r"[^\]\s:;]+\.xml:\d+(?:; [^\]\s:;]+\.xml:\d+)*"
+CONFIG_PROBLEM = re.compile(rf"^\[{_PLACES}\]: \S")
 # Problems Mule lists with the real error although they do not stop the start (measured on Mule 4.9.9).
 KNOWN_WARNINGS = ("Connection is not secure. Should use `HTTPS`",)
 # The test error MUnit reports for a suite whose application could not be deployed.
@@ -196,10 +198,11 @@ RUNTIME_TOO_OLD = re.compile(
 )
 # The exception text that log4j prints after the log line, in any layout: the cause when no log line is readable.
 PLAIN_CONFIG_ERROR = re.compile(
-    r"^(?:Caused by: )?(?:[\w.$]+: )*?(?P<message>(?:[\w.$]+\.)?ConfigurationException: \[[^\]\s:]+\.xml:\d+\]: .+)$",
+    r"^(?:Caused by: )?(?:[\w.$]+: )*?(?P<message>(?:[\w.$]+\.)?ConfigurationException: \[" + _PLACES + r"\]: .+)$",
     re.MULTILINE,
 )
-CONFIG_LOCATION = re.compile(r"\[(?P<file>[^\]\s:]+\.xml):(?P<line>\d+)\]")
+# The first place of a problem: its file and line.
+CONFIG_LOCATION = re.compile(r"\[(?P<file>[^\]\s:;]+\.xml):(?P<line>\d+)(?:; [^\]\s:;]+\.xml:\d+)*\]")
 TEST_LOCATION = re.compile(r"at file: \[(?P<file>[^\]]+)\], line: \[(?P<line>\d+)\]")
 SKIPPED = re.compile(
     r"Run of \S+ skipped\. Property \[\w+\] was set to true|Skipping execution of munit because it has already been run"
@@ -364,10 +367,12 @@ def read_reports(project: Path, before: dict[Path, float], properties: dict[str,
             first = "\n".join(lines[:4])
             if file and line and not TEST_LOCATION.search(text):
                 # The location skips known warnings; keep the located problem in the shown text.
-                mark = f"{Path(file).name}:{line}]"
-                located = next((entry for entry in lines if mark in entry), None)
-                if located and located not in lines[:4]:
-                    first = f"{located}\n{first}"
+                marks = (f"{Path(file).name}:{line}]", f"{Path(file).name}:{line};")
+                located = next((entry for entry in lines if any(mark in entry for mark in marks)), None)
+                if located and located != lines[0]:
+                    # Put the located problem first: Mule can list warnings, such as an HTTP connection without
+                    # HTTPS, before the problem that stopped the start.
+                    first = "\n".join([located, *(entry for entry in lines[:4] if entry != located)])
             built = not (error and BEAN_ERROR in text)
             causes = [] if built else [entry for entry in text.splitlines() if entry.startswith("Caused by: ")]
             if causes:

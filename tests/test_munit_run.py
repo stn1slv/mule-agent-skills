@@ -1262,3 +1262,47 @@ def test_a_test_pattern_after_the_hash_gets_a_hint(project, monkeypatch):
     fake_maven(monkeypatch, output, 1)
     [finding] = run(project, test="orders-suite.xml#orders-.*")["findings"]
     assert "must be the exact test name" in finding["message"]
+
+
+SEVERAL_PLACES = (
+    "[app.xml:7]: Connection is not secure. Should use `HTTPS`\n"
+    "[app.xml:8]: Connection is not secure. Should use `HTTPS`\n"
+    "[orders-suite.xml:10; orders-suite.xml:11]: The configuration element 'munit:before-test' can only appear once."
+)
+
+
+def test_a_startup_problem_with_several_places_is_the_error_not_the_warnings(project):
+    # Measured on Mule 4.9.22 with MUnit 3.7.5: a suite with two before-test elements and an HTTP listener.
+    (project / "src" / "main" / "mule" / "app.xml").write_text("<mule/>\n", encoding="utf-8")
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    output = (
+        "2026-12-15T16:57:01.530988Z Embedded ERROR org.mule.runtime.core.api.config.ConfigurationException: "
+        + SEVERAL_PLACES
+        + "\n\n2026-12-15T16:57:01.573823Z Embedded ERROR Failed to deploy artifact [orders]\n"
+    )
+    findings, environment = munit_run._startup_findings(output, project, {}, fallback=True)
+    error, *warnings = findings
+    assert environment is False
+    assert (error.severity, error.file, error.line) == ("error", "src/test/munit/orders-suite.xml", 10)
+    assert "'munit:before-test' can only appear once" in error.message
+    assert [(w.severity, w.line) for w in warnings] == [("warning", 7), ("warning", 8)]
+
+
+def test_a_test_error_shows_a_problem_with_several_places_first(project):
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text("<mule/>\n", encoding="utf-8")
+    text = "&#10;".join(
+        [
+            "org.mule.runtime.core.api.config.ConfigurationException: " + SEVERAL_PLACES.splitlines()[0],
+            *SEVERAL_PLACES.splitlines()[1:],
+        ]
+    )
+    reports = project / "target" / "surefire-reports"
+    reports.mkdir(parents=True)
+    (reports / "TEST-munit.MULE_EE.4.9.22.orders-suite.xml").write_text(
+        '<testsuite><testcase name="orders-suite.xml" classname="munit.MULE_EE.4.9.22.orders-suite">'
+        f'<error message="x">{text}</error></testcase></testsuite>\n',
+        encoding="utf-8",
+    )
+    [(finding, _)] = munit_run.read_reports(project, {}, {})
+    assert (finding.file, finding.line) == ("src/test/munit/orders-suite.xml", 10)
+    assert finding.message.split(": ", 1)[1].startswith("[orders-suite.xml:10; orders-suite.xml:11]: The configuration")
