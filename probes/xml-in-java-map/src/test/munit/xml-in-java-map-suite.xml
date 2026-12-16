@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="xml-in-java-map-suite.xml"/>
+  <munit:test name="t-java-target-collapses">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="java-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 first=2 status=200')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-java-target-drops-attribute">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="java-target-attribute"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('code=null')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-java-variable-collapses">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="java-variable"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 first=2')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-no-target-keeps-xml">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="no-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-plain-target-keeps-xml">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="plain-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-written-target-keeps-xml">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="written-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A status=200')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mock-xml-with-media-type">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/order.xml')]" mediaType="application/xml"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="no-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mock-xml-without-media-type" expectedErrorType="MULE:EXPRESSION">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/order.xml')]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="no-target"/></munit:execution>
+  </munit:test>
+  <munit:test name="t-mock-variable-skips-target-value">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return>
+          <munit-tools:variables><munit-tools:variable key="resp" value="#[{status: 299, body: {order: {item: '9'}}}]"/></munit-tools:variables>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="java-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 first=9 status=299')]"/></munit:validation>
+  </munit:test>
+</mule>
