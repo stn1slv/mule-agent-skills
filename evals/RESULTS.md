@@ -6,13 +6,59 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
 
+**Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected below. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
+
+## A change to an existing application, 0.6.10 against no plugin, 2026-12-15
+
+On one new task that changes an existing Mule 4.9 application, with 6 pairs of runs on Claude Haiku, the plugin passed 98.5% of the hidden tests on average and the baseline 87.8%. The plugin was lower in 1 of 6 pairs, and the sign test gives p=0.375. The baseline was higher than the range the round was planned for, so the round counts only as a check that the plugin does no harm, which it passed. It does not show a gain. On D3 the plugin used 34% fewer tokens and 33% less time.
+
+### Setup
+
+- **Task:** one synthetic task (D3) that changes an existing Mule 4.9 application with an existing MUnit suite. The grader runs 56 hidden MUnit tests: 14 regression tests for behaviour that must not change, and 42 tests for the change. Another AI agent wrote the task, not the one that writes the skills. That agent had read the plugin source before. A blind check found none of the defect classes that the recent plugin changes target among the defects planted in the task.
+- **Guard:** one pair on an older task of the same kind (D1m), descriptive only.
+- **Plugin:** the content of 0.6.10, the same in all 7 plugin runs (one plugin hash).
+- **Runs:** `claude-haiku-5-5`, 6 pairs on D3 and 1 pair on D1m, with limits of 30M streamed-meter tokens and 7200 seconds per run. The condition order alternated. All 14 runs were valid and graded. One baseline run (pair 2) stopped at the token limit, and all other runs ended on their own.
+- **Measure:** the share of hidden tests passed per run (the count score), paired by repetition, with an exact two-sided sign test. With 6 pairs and the spread seen here, the round could detect a mean difference of about 25 percentage points.
+- **Rules:** the analysis was frozen before the first run. After pair 1 the baseline was already above the planned range. The rule for that case was written during pair 2, before its result was read: with a high baseline, the round is a no-harm check only. The release rule was written before the results were read: the plugin must not be more than 10 points below the baseline on D3, and its D1m run must pass at least 80%.
+
+### Results
+
+| | Baseline | Plugin |
+|---|---|---|
+| Hidden tests passed, mean of 6 runs | 87.8% | 98.5% |
+| Runs that passed all 56 tests | 1 of 6 | 4 of 6 |
+| Regression tests passed (14 per run) | 80 of 84 | 84 of 84 |
+| Change tests passed (42 per run) | 215 of 252 | 247 of 252 |
+| Runs that stopped at the token limit | 1 | 0 |
+| Tokens, D3 only (streamed meter, not the CLI total) | 104.6M | 69.4M |
+| Mean run time | 29.0 min | 19.4 min |
+
+Per pair, plugin minus baseline, in percentage points: +7.1, +10.7, +5.4, -3.6, +44.6 and 0.0. The +44.6 pair is a baseline run that broke 4 regression tests. Without pair 2, whose baseline run stopped at the token limit, the mean difference is +10.7 points over 5 pairs.
+
+On D1m, the baseline passed 0 of 67 tests and the plugin 67 of 67. The baseline run is not a fair comparison: after a refused read outside its workspace, the agent concluded that it had no shell. It then wrote 2 files and ended in 10 minutes without a build.
+
+### What the results show
+
+- **The plugin did no harm on this task.** It kept all 14 regression tests in every run. The release rule was met.
+- **The most common defect was the same in both conditions.** An XML response put into a Java map with `targetValue` lost repeated elements and an attribute. It caused 15 of the 46 failed tests (11 of 41 baseline, 4 of 5 plugin), and no plugin check found it. A note about it is on main for 0.6.11.
+- **The plugin worked with fewer checks.** Plugin runs started MUnit 5 to 9 times on D3, baseline runs 13 to 34 times. All 12 D3 runs ran the existing MUnit suite before their first edit.
+
+### Limits
+
+- One task, 6 pairs, one model. The difference is not significant.
+- Claude Code updated itself during pair 2: pair 1 and the plugin run of pair 2 ran on 2.1.347, the other runs on 2.1.348. The harness rule is one CLI version per round. The 4 pairs on 2.1.348 alone give +5.4, -3.6, +44.6 and 0.0.
+- In both conditions, the runs ran the existing suite first. The plugin's step to do so is therefore not measured here. The earlier measurement (3 of 3 runs against 0 of 3, on another task) comes from 3 runs.
+- The plugin tells the agent that a refused read outside the workspace does not mean that all reads are refused. The baseline has no such text, which matters for the D1m baseline run.
+- The token meter misses the output tokens. On D3 the gap to the CLI total was 211k to 360k per run, more in baseline runs, and equal to the output tokens within about 1k. In the D1m plugin run the gap was larger than its output tokens. The CLI total is not available for the run that stopped at the limit.
+- The plugin's note about the XML defect came from this task's failures, so this task can no longer measure that note.
+
 ## Harder tasks, 0.5.3 against no plugin, 2026-12-08
 
 On four harder synthetic tasks with three pairs each, the plugin had 10 of 12 registered passes and the baseline 5 of 12, after the second review. The whole gap is in one requirement class: workspace hygiene, meaning build output or build logs left where the task does not allow them. Without that class, the baseline had 12 of 12 passes and the plugin 10 of 12; the plugin's 2 non-passes are an input boundary defect and a missing final handoff. Before the second review, the counts were 11 and 10. A later check with the same evidence for every run moves the result in both directions, depending on how the class is read (see "The workspace hygiene class"). On behaviour and tests the conditions were close: both caught 36 of 36 planned mutants, and they had 24 and 23 additional minor defects. The plugin used 32% fewer tokens and 25% less time.
 
 ### Setup
 
-- **Tasks:** 4 tasks (C1 to C4), each with 1 to 3 Mule 4.9 applications, and harder than the pilot tasks. Each covers at least three of: batch processing or large payloads, idempotency, retries, partial failures with error reports, SOAP, parallel processing, a scheduler with a watermark, and non-trivial DataWeave. The shape and requirements come from real integrations. All names and domain text were replaced, and the reference solutions were written new. A fresh Claude Opus session wrote and proved the tasks. Another fresh Opus session reviewed them before they were frozen. The tasks have 88 mandatory and 4 advisory requirements in total, and 3 planned mutants each.
+- **Tasks:** 4 tasks (C1 to C4), each with one Mule 4.9 application that the starter already holds, and harder than the pilot tasks. Each covers at least three of: batch processing or large payloads, idempotency, retries, partial failures with error reports, SOAP, parallel processing, a scheduler with a watermark, and non-trivial DataWeave. The shape and requirements come from real integrations. All names and domain text were replaced, and the reference solutions were written new. A fresh Claude Opus session wrote and proved the tasks. Another fresh Opus session reviewed them before they were frozen. The tasks have 88 mandatory and 4 advisory requirements in total, and 3 planned mutants each.
 - **Headroom check:** before the comparison, one no-plugin run per task, with lower limits. C1 failed and stopped at its token limit. C2 and C3 reached the ceiling, and C4 missed one item. All four tasks were kept. No task was chosen or changed on this result, and these runs are not part of the comparison.
 - **Runs:** `claude-sonnet-5-5`, 3 pairs per task, with limits of 30M streamed-meter tokens and 10800 seconds per run. The condition order alternated. All 24 runs were valid, 2 of them after the audit triage. None reached a limit. One plugin run (rep 3, C4) ended with an error exit and no final handoff, and it was graded as delivered. An earlier rep 3 attempt was empty because of a usage limit and was replaced.
 - **Grading:** a fresh Claude Fable agent graded each pair blind, as X and Y, against the frozen material. A fresh Opus session then checked 748 grading decisions blind and disagreed on 21. Another fresh Opus session ruled on the 21: the reviewer stands on 16, the grader on 5, and none stayed disputed. 8 registered passes changed: 6 baseline candidates from pass to fail, 1 plugin candidate from pass to fail, and 1 baseline candidate from fail to pass. The run audit flagged 4 gradings, and all 4 were false alarms.
@@ -41,7 +87,7 @@ Each task limits what a run may leave in the workspace. All 7 baseline non-passe
 
 - **As graded:** the row failed for 7 baseline runs and 0 plugin runs. The evidence confirms all 5 failures that rested on a report.
 - **Same evidence for every run:** all 12 baseline runs left something in the workspace root, in 9 of them an empty build folder. No plugin run did. 3 baseline runs that did not report a leftover passed the row, and so did 2 that reported one. With this reading, registered passes are 0 for the baseline and 10 for the plugin.
-- **Cause, as the check attributes it:** the baseline runs started their builds from the workspace root. The plugin's check scripts start the build in the project folder. Baseline runs tried to delete the root leftovers in 6 runs, and the sandbox denied every attempt.
+- **Cause, as the check attributes it:** the baseline runs started their builds from the workspace root. The plugin's check scripts start the build in the project folder. Baseline runs tried to delete the root leftovers in 6 runs, and the permission rules refused every attempt.
 - **Strict reading, where build output inside the delivered project also counts:** every plugin run left build output in the project and none removed it. 6 baseline runs removed theirs, but each baseline run still had a root leftover. With this reading, all 24 runs fail the row, and registered passes are 0 for both conditions.
 - **Uneven rulings:** the same root build folder was graded major, minor or met in different pairs. The same build log inside the project failed the row in 2 tasks and was only an additional finding in 1, although the rule text is the same in all four tasks.
 
@@ -64,7 +110,7 @@ The same four tasks were run 3 times each with the official MuleSoft skill packa
 
 ### Setup
 
-- **Condition:** the package's 23 skills in the workspace, with the condition's own home folder, as in the pilot. Up to 3 fixed approval replies were allowed, and none was used. The runs had network access to 6 platform and repository hosts, which the other two conditions did not have. Delete commands ran in these runs, while the sandbox denied every delete attempt in the other two conditions. The CLI version was 2.1.340, against 2.1.337 and 2.1.339 for the other runs.
+- **Condition:** the package's 23 skills in the workspace, with the condition's own home folder, as in the pilot. Up to 3 fixed approval replies were allowed, and none was used. The runs had network access to 6 platform and repository hosts, which the other two conditions did not have. Delete commands ran in these runs, while the permission rules refused every delete attempt in the other two conditions. The CLI version was 2.1.340, against 2.1.337 and 2.1.339 for the other runs.
 - **Runs:** `claude-sonnet-5-5`, 3 runs per task, the same limits of 30M streamed-meter tokens and 10800 seconds. All 12 runs were valid and none reached a limit. 5 are valid after an audit correction approved by the user. In 5 more, the flagged paths fall into audit classes added on 2026-12-09, such as text that only looks like a path, glob fragments and relative paths the sandbox cannot read. The new classes apply to every condition. A recheck of all earlier flagged runs changed the class only for official runs.
 - **Workflow:** every run called the package's build skill once. None ran its prerequisite check, although the setup proof showed that the check passes in this sandbox. 1 run called a package script once, and 1 run used the platform CLI 6 times.
 - **Grading:** a fresh Claude Fable agent graded each run alone, not in blind pairs, against the same frozen material. A fresh Opus session checked 374 grading decisions and disagreed on 2, both in rep 2. Another fresh Opus session ruled that the reviewer stands on both. 1 registered pass changed: rep 2, C1, from pass to fail. Both readings were applied to the official candidates only, and the C1 change rests on an extra case that was run only on this candidate. The audit flagged 1 grading, and the flag was accepted under a grading rule added the same day.
