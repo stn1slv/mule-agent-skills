@@ -28,7 +28,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-# Copilot tools that reach the web, start subagents or workflows, or keep data outside the run.
+# Copilot tools that reach the web, start subagents or workflows, or keep data outside the run, and the code search
+# tools that Claude Code does not have (they are deferred, so excluding them also drops the tool search prompt).
 EXCLUDED_TOOLS = (
     "web_fetch",
     "fetch_copilot_cli_documentation",
@@ -42,6 +43,8 @@ EXCLUDED_TOOLS = (
     "session_store_sql",
     "image_generation",
     "tool_search_tool",
+    "lexical_code_search",
+    "semantic_code_search",
 )
 # "shell(mvn)" alone allows only a bare "mvn": Copilot names Maven calls with their goal, so ":*" is needed.
 # Copilot's create tool does not make missing folders, as Claude Code's Write does, so mkdir is allowed too.
@@ -63,6 +66,9 @@ TOOL_NAMES = {
 # The texts of a refused tool call: by a deny rule, or by a rule that needs a user who is not there in -p mode.
 REFUSALS = ("Permission to run this tool was denied", "Permission denied because no interactive user response")
 SHELL_EXIT = re.compile(r"<shellId: \S+ completed with exit code (\d+)>")
+# A bash call in async mode returns at once; read_bash (or a later call) shows the exit of the shell it started.
+SHELL_STARTED = re.compile(r"<command started in background with shellId: ([^>]+)>")
+SHELL_DONE = re.compile(r"<shellId: (\S+) completed with exit code (\d+)>")
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
 
 
@@ -212,7 +218,9 @@ def normalize(events: list[dict[str, Any]], report: dict[str, Any] | None = None
     """Copilot's events in Claude Code's stream-json shape: init, assistant tool calls, tool results, result.
 
     A tool result is an error when Copilot says the call failed or a shell command ended with a non-zero exit code.
-    A refusal gets Claude's refusal text in front, so eval_run treats it as a call that never ran.
+    A refusal gets Claude's refusal text in front, so eval_run treats it as a call that never ran. The exit of a
+    command started in the background is the bash call's own: when a later result shows it, the bash call gets a
+    second result with that exit, and the later call is an error only if Copilot says it failed.
     """
     start = next((e.get("data") or {} for e in events if e.get("type") == "session.start"), None)
     skills = next(
@@ -225,6 +233,8 @@ def normalize(events: list[dict[str, Any]], report: dict[str, Any] | None = None
     skill_names = {str(s.get("name")): str(s.get("commandName")) for s in skills if s.get("source") == "plugin"}
     out: list[dict[str, Any]] = [] if start is None else [_init_event(start, skills, servers)]
     calls: dict[str, int] = {}  # Copilot call id -> how many Claude calls it became
+    names: dict[str, str] = {}  # Copilot call id -> Copilot tool name
+    background: dict[str, str] = {}  # shell id -> the bash call that started it
     turns, last_text, error = 0, "", ""
     for event in events:
         kind, data = event.get("type"), event.get("data") or {}
@@ -235,7 +245,7 @@ def normalize(events: list[dict[str, Any]], report: dict[str, Any] | None = None
             for request in data.get("toolRequests") or []:
                 name, call = str(request.get("name")), str(request.get("toolCallId"))
                 inputs = _claude_input(name, request.get("arguments"), skill_names)
-                calls[call] = len(inputs)
+                calls[call], names[call] = len(inputs), name
                 for index, given in enumerate(inputs):
                     block_id = call if index == 0 else f"{call}#{index}"
                     blocks.append(
@@ -257,7 +267,15 @@ def normalize(events: list[dict[str, Any]], report: dict[str, Any] | None = None
         elif kind == "tool.execution_complete":
             call = str(data.get("toolCallId"))
             text = _text(data.get("result") or data.get("error"))
-            exits = SHELL_EXIT.findall(text)
+            started = SHELL_STARTED.search(text)
+            if started and names.get(call) == "bash":
+                background[started.group(1)] = call
+            owners = [(background.pop(shell), code) for shell, code in SHELL_DONE.findall(text) if shell in background]
+            for owner, code in owners:
+                if owner != call:
+                    result = {"type": "tool_result", "tool_use_id": owner, "is_error": code != "0", "content": text}
+                    out.append({"type": "user", "message": {"content": [result]}})
+            exits = [] if any(owner != call for owner, _ in owners) else SHELL_EXIT.findall(text)
             failed = data.get("success") is not True or (bool(exits) and exits[-1] != "0")
             if text.startswith(REFUSALS):
                 text = "Permission to use this tool was denied: " + text

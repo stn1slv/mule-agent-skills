@@ -121,6 +121,23 @@ def test_shell_exit_code_decides_an_error_and_a_build():
     assert (counts["builds"], counts["builds_ok"], counts["failed"]) == (2, 1, 1)
 
 
+def test_a_background_build_gets_its_exit_from_read_bash():
+    def background(call_id: str, shell: str) -> list[dict[str, Any]]:
+        arguments = {"command": "mvn -q test", "mode": "async", "shellId": shell}
+        return _call(call_id, "bash", arguments, f"<command started in background with shellId: {shell}>")
+
+    raw = [
+        *_start(),
+        *background("c1", "a"),
+        *_call("c2", "read_bash", {"shellId": "a"}, "BUILD FAILURE\n<shellId: a completed with exit code 1>"),
+        *background("c3", "b"),
+        *_call("c4", "read_bash", {"shellId": "b"}, "BUILD SUCCESS\n<shellId: b completed with exit code 0>"),
+        *_end(),
+    ]
+    counts = eval_run.call_counts(eval_copilot.normalize(raw, REPORT))
+    assert (counts["builds"], counts["builds_ok"], counts["failed"]) == (2, 1, 1)
+
+
 def test_apply_patch_names_each_file(tmp_path):
     workspace = tmp_path / "ws"
     workspace.mkdir()
