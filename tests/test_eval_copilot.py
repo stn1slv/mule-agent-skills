@@ -265,7 +265,10 @@ def test_command_keeps_the_agent_to_the_run(tmp_path: Path):
     assert "web_fetch" in command
     assert "task" in command
     assert not any(part.startswith(("--allow-all", "--yolo")) for part in command)
-    assert "--plugin-dir" not in eval_copilot.command("copilot", "x", "m", None, None, tmp_path / "u.json", 30)
+    assert command[command.index("--max-ai-credits") + 1] == "300"
+    plain = eval_copilot.command("copilot", "x", "m", None, None, tmp_path / "u.json", None)
+    assert "--plugin-dir" not in plain
+    assert "--max-ai-credits" not in plain
 
 
 @pytest.mark.parametrize("key", ["CLAUDE_CONFIG_DIR", "CLAUDE_TMPDIR"])

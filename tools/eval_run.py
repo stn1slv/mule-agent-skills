@@ -976,7 +976,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--agent", choices=["claude", "copilot"], default="claude", help="the CLI that runs the agent")
     parser.add_argument("--reasoning-effort", help="Copilot only: the model's reasoning effort, such as high")
     parser.add_argument(
-        "--max-ai-credits", type=int, default=300, help="Copilot only: AI credits a run may use (it has no token meter)"
+        "--max-ai-credits",
+        type=int,
+        help="Copilot only: AI credits a run may use; Copilot then shows the agent its spend, so none by default",
     )
     args = parser.parse_args(argv)
     for problem in tool_problems(MAVEN_HOME, JAVA_HOME):

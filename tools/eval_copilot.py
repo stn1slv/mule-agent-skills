@@ -17,8 +17,9 @@ connection. The audit lists the python3 commands that are not plugin checks (oth
 
 Copilot's event stream (--output-format json) has another shape than Claude Code's. normalize() turns it into the
 Claude shape, so eval_run's audit (outside paths, foreign context, call counts, skill calls, stop cause) runs
-unchanged. The stream has no input token counts per request, so a run is capped by AI credits (--max-ai-credits),
-not by the token meter; its totals come from the file of --usage-output-file.
+unchanged. The stream has no input token counts per request, so the token meter does not apply; the totals come
+from the file of --usage-output-file. A run has no AI credit cap by default: with --max-ai-credits, Copilot shows the
+agent the share of the cap it has used after each tool call, and a model can stop early to save credits.
 """
 
 from __future__ import annotations
@@ -109,7 +110,7 @@ def command(
     effort: str | None,
     plugin: Path | None,
     usage_file: Path,
-    max_credits: int,
+    max_credits: int | None,
 ) -> list[str]:
     return [
         executable,
@@ -131,8 +132,7 @@ def command(
         *[f"--deny-tool={rule}" for rule in DENIED_TOOLS],
         "--usage-output-file",
         str(usage_file),
-        "--max-ai-credits",
-        str(max_credits),
+        *(["--max-ai-credits", str(max_credits)] if max_credits else []),
     ]
 
 
