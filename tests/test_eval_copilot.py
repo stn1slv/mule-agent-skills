@@ -132,8 +132,8 @@ def test_a_background_build_gets_its_exit_from_read_bash():
     raw = [
         *_start(),
         *background("c1", "a"),
-        *_call("c2", "read_bash", {"shellId": "a"}, "BUILD FAILURE\n<shellId: a completed with exit code 1>"),
-        *_call("c2b", "read_bash", {"shellId": "a"}, RESOLVED_A),
+        *_call("c2", "read_bash", {"shellId": "a"}, RESOLVED_A),
+        *_call("c2b", "read_bash", {"shellId": "a"}, "BUILD FAILURE\n<shellId: a completed with exit code 1>"),
         *background("c3", "b"),
         *_call(
             "c4",
@@ -234,6 +234,9 @@ def test_other_python_lists_python_that_is_not_a_check():
         *_call("c5", "bash", {"command": "python3 /p/scripts/dw_run.py a\\ b && python3 -c 1"}, "ok"),
         *_call("c6", "bash", {"command": "python3 /p/scripts/dw_run.py a\\ #; python3 -c 1"}, "ok"),
         *_call("c7", "bash", {"command": "python3 /p/scripts/dw_run.py `python3 -c 1`"}, "ok"),
+        *_call("c9", "bash", {"command": "p=python3; $p -c 'import urllib.request'"}, "ok"),
+        *_call("c10", "bash", {"command": 'python3 /p/mule_lint.py . # "\npython3 -c 1\n# "'}, "ok"),
+        *_call("c11", "bash", {"command": 'python3 /p/dw_run.py "a"#; python3 -c 1'}, "ok"),
         *_call("c8", "bash", {"command": "cd /p && PYTHONPATH=x python3 -B scripts/mule_lint.py . # python3 -c"}, "ok"),
         *_end(),
     ]
@@ -243,6 +246,9 @@ def test_other_python_lists_python_that_is_not_a_check():
         "python3 /p/scripts/dw_run.py a\\ b && python3 -c 1",
         "python3 /p/scripts/dw_run.py a\\ #; python3 -c 1",
         "python3 /p/scripts/dw_run.py `python3 -c 1`",
+        "p=python3; $p -c 'import urllib.request'",
+        'python3 /p/mule_lint.py . # "\npython3 -c 1\n# "',
+        'python3 /p/dw_run.py "a"#; python3 -c 1',
     ]
 
 

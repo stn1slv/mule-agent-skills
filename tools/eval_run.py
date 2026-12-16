@@ -500,25 +500,19 @@ def shell_commands(command: str) -> list[list[str]]:
     """
     if "\\" in command.replace("\\ ", "") or "<<" in command:
         return []
-    command = command.replace("\\ ", ESCAPED_SPACE)
+    command = _without_comments(command.replace("\\ ", ESCAPED_SPACE))
     lexer = shlex.shlex(command, posix=False, punctuation_chars=SHELL_OPERATORS)  # keeps quotes, so ';' is a word
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    lexer.commenters = ""  # shlex would cut a word at any "#", such as a#b
+    lexer.commenters = ""  # comments are gone; shlex would cut a word at any "#", such as a#b
     try:
         words = list(lexer)
     except ValueError:  # unbalanced quotes: not a command this tool can read
         return []
     commands: list[list[str]] = [[]]
-    target = comment = False
+    target = False
     for word in words:
-        if comment:
-            comment = not (set(word) <= set(SHELL_OPERATORS) and "\n" in word)
-            if not comment:
-                commands.append([])
-        elif word.startswith("#"):
-            comment = True
-        elif set(word) <= set(SHELL_OPERATORS) and ("<" in word or ">" in word):
+        if set(word) <= set(SHELL_OPERATORS) and ("<" in word or ">" in word):
             target = True  # the next word is a file, not a command
         elif set(word) <= set(SHELL_OPERATORS):
             commands.append([])
@@ -531,6 +525,24 @@ def shell_commands(command: str) -> list[list[str]]:
         while words_ and "=" in words_[0].split("/")[0]:  # VAR=value before the program
             words_.pop(0)
     return [c for c in commands if c]
+
+
+def _without_comments(command: str) -> str:
+    """The line without its comments: outside quotes, a "#" at the start of a word up to the new line."""
+    kept, quote, index = [], "", 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or command[index - 1] in " \t\r" + SHELL_OPERATORS):
+            end = command.find("\n", index)
+            index = len(command) if end < 0 else end
+            continue
+        kept.append(char)
+        index += 1
+    return "".join(kept)
 
 
 def check_script(command: str) -> str | None:
@@ -576,7 +588,7 @@ def other_python(events: list[dict[str, Any]]) -> list[str]:
                 continue
             parts = shell_commands(command)
             named = [words for words in parts if any("python" in word for word in words)]
-            known = bool(parts) and "`" not in command and all(_check_of(words) for words in named)
+            known = bool(named) and "`" not in command and all(_check_of(words) for words in named)
             if "python" in command and not known:
                 found.append(command[:300])
     return found

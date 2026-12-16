@@ -66,7 +66,7 @@ TOOL_NAMES = {
 # The texts of a refused tool call: by a deny rule, or by a rule that needs a user who is not there in -p mode.
 REFUSALS = ("Permission to run this tool was denied", "Permission denied because no interactive user response")
 # A bash call in async mode returns at once; read_bash (or a later call) shows the exit of the shell it started.
-SHELL_STARTED = re.compile(r"<command started in background with shellId: (\S+)>")
+SHELL_STARTED = re.compile(r"<command started in background with shellId: ([^\s>]+)>")
 SHELL_TOOLS = ("bash", "read_bash", "write_bash", "stop_bash")
 SHELL_DONE = re.compile(r"<shellId: (\S+) completed with exit code (\d+)>")
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
