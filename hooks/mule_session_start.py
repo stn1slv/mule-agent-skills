@@ -1,4 +1,4 @@
-"""SessionStart hook: in a Mule 4 project, remind the agent to load the plugin's skills.
+"""SessionStart hook: in a Mule 4 project, remind the agent to load the plugin's skills for changes.
 
 Claude Code and GitHub Copilot CLI both run this hook from the plugin. It reads the session's folder from the JSON on
 stdin and prints nothing outside a Mule project. Copilot takes the text from the top-level additionalContext, Claude
@@ -13,24 +13,36 @@ import sys
 from pathlib import Path
 
 NOTE = (
-    "This folder holds a Mule 4 project. Before you read or change its flows, DataWeave, MUnit tests or pom.xml, "
-    "load the matching mule-agent-skills skill (mule-interface for a whole interface from a spec; mule-flows, "
-    "mule-dataweave, mule-munit or mule-project for one part) and follow it, including its checks."
+    "This folder holds a Mule 4 project. When you write, change or fix its flows, DataWeave, MUnit tests or pom.xml, "
+    "or build an interface from a spec, first load the matching mule-agent-skills skill (mule-interface for a whole "
+    "interface; mule-flows, mule-dataweave, mule-munit or mule-project for one part) and follow it, including its checks."
 )
+SKIPPED = {"target", "node_modules", "build", "dist"}
+MAX_SUBFOLDERS = 20  # a folder with more, such as a home or a source root, is not one workspace
+
+
+def _is_app(folder: Path) -> bool:
+    try:
+        if (folder / "src" / "main" / "mule").is_dir():
+            return True
+        pom = (folder / "pom.xml").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    return "<packaging>mule-application</packaging>" in "".join(pom.split())
 
 
 def is_mule_project(folder: Path) -> bool:
-    """A Mule application in the folder or one level below: its pom packaging, or a src/main/mule folder."""
-    for root in (folder, *sorted(p for p in folder.iterdir() if p.is_dir())) if folder.is_dir() else ():
-        if (root / "src" / "main" / "mule").is_dir():
-            return True
-        try:
-            pom = (root / "pom.xml").read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        if "<packaging>mule-application</packaging>" in "".join(pom.split()):
-            return True
-    return False
+    """A Mule application in the folder, or in a direct subfolder when the folder has a few of them."""
+    if _is_app(folder):
+        return True
+    try:
+        subfolders = [
+            p for p in folder.iterdir()
+            if not p.name.startswith(".") and p.name not in SKIPPED and not p.is_symlink() and p.is_dir()
+        ]
+    except OSError:
+        return False
+    return len(subfolders) <= MAX_SUBFOLDERS and any(_is_app(p) for p in subfolders)
 
 
 def main() -> int:
@@ -39,7 +51,7 @@ def main() -> int:
         data = json.loads(raw) if raw.strip() else {}
     except ValueError:
         data = {}
-    folder = Path(str(data.get("cwd") or os.getcwd()))
+    folder = Path(str(data.get("cwd") or os.getcwd())) if isinstance(data, dict) else Path.cwd()
     if is_mule_project(folder):
         output = {"additionalContext": NOTE, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": NOTE}}
         print(json.dumps(output))
