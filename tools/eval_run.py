@@ -496,6 +496,7 @@ def shell_commands(command: str) -> list[list[str]]:
 
     This reads only plain shell: a here-document or a backslash makes the line unknown, so text
     is never taken for a command that ran. The one backslash it reads is an escaped space in a word.
+    As in the shell, "#" starts a comment only at the start of a word, and the comment ends at a new line.
     """
     if "\\" in command.replace("\\ ", "") or "<<" in command:
         return []
@@ -503,14 +504,21 @@ def shell_commands(command: str) -> list[list[str]]:
     lexer = shlex.shlex(command, posix=False, punctuation_chars=SHELL_OPERATORS)  # keeps quotes, so ';' is a word
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
+    lexer.commenters = ""  # shlex would cut a word at any "#", such as a#b
     try:
         words = list(lexer)
     except ValueError:  # unbalanced quotes: not a command this tool can read
         return []
     commands: list[list[str]] = [[]]
-    target = False
+    target = comment = False
     for word in words:
-        if set(word) <= set(SHELL_OPERATORS) and ("<" in word or ">" in word):
+        if comment:
+            comment = not (set(word) <= set(SHELL_OPERATORS) and "\n" in word)
+            if not comment:
+                commands.append([])
+        elif word.startswith("#"):
+            comment = True
+        elif set(word) <= set(SHELL_OPERATORS) and ("<" in word or ">" in word):
             target = True  # the next word is a file, not a command
         elif set(word) <= set(SHELL_OPERATORS):
             commands.append([])
@@ -528,24 +536,31 @@ def shell_commands(command: str) -> list[list[str]]:
 def check_script(command: str) -> str | None:
     """The check script that one part of a command runs with Python, or None."""
     for words in shell_commands(command):
-        if not PYTHON.fullmatch(os.path.basename(words[0])):
-            continue
-        arguments = words[1:]
-        while arguments and arguments[0].startswith("-"):
-            if not arguments[0].startswith("--") and set(arguments[0][1:]) & {"c", "m"}:
-                arguments = []  # code or a module, not a script file
-                break
-            arguments.pop(0)
-        found = CHECK_SCRIPTS.fullmatch(os.path.basename(arguments[0])) if arguments else None
+        found = _check_of(words)
         if found:
-            return found.group(1)
+            return found
     return None
+
+
+def _check_of(words: list[str]) -> str | None:
+    """The check script that one simple command runs with Python, or None."""
+    if not PYTHON.fullmatch(os.path.basename(words[0])):
+        return None
+    arguments = words[1:]
+    while arguments and arguments[0].startswith("-"):
+        if not arguments[0].startswith("--") and set(arguments[0][1:]) & {"c", "m"}:
+            return None  # code or a module, not a script file
+        arguments.pop(0)
+    found = CHECK_SCRIPTS.fullmatch(os.path.basename(arguments[0])) if arguments else None
+    return found.group(1) if found else None
 
 
 def other_python(events: list[dict[str, Any]]) -> list[str]:
     """Bash calls that ran Python with something other than a plugin check script, such as python3 -c.
 
-    The Copilot runs allow python3 as a whole (eval_copilot), so these are the calls to read for network use.
+    The Copilot runs allow python3 as a whole (eval_copilot), so these are the calls to read for network use. A call
+    that names Python is left out only when the line can be read, has no backtick, and every simple command in it
+    that names Python runs a check script: a check script chained with other Python still counts.
     """
     denied = _denied(events)
     found = []
@@ -559,8 +574,10 @@ def other_python(events: list[dict[str, Any]]) -> list[str]:
             command = str(raw.get("command", "")) if isinstance(raw, dict) else ""
             if str(block.get("id")) in denied or not command:
                 continue
-            runs_python = any(PYTHON.fullmatch(os.path.basename(words[0])) for words in shell_commands(command))
-            if (runs_python or "python" in command) and check_script(command) is None:
+            parts = shell_commands(command)
+            named = [words for words in parts if any("python" in word for word in words)]
+            known = bool(parts) and "`" not in command and all(_check_of(words) for words in named)
+            if "python" in command and not known:
                 found.append(command[:300])
     return found
 

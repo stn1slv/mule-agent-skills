@@ -65,9 +65,9 @@ TOOL_NAMES = {
 }
 # The texts of a refused tool call: by a deny rule, or by a rule that needs a user who is not there in -p mode.
 REFUSALS = ("Permission to run this tool was denied", "Permission denied because no interactive user response")
-SHELL_EXIT = re.compile(r"<shellId: \S+ completed with exit code (\d+)>")
 # A bash call in async mode returns at once; read_bash (or a later call) shows the exit of the shell it started.
-SHELL_STARTED = re.compile(r"<command started in background with shellId: ([^>]+)>")
+SHELL_STARTED = re.compile(r"<command started in background with shellId: (\S+)>")
+SHELL_TOOLS = ("bash", "read_bash", "write_bash", "stop_bash")
 SHELL_DONE = re.compile(r"<shellId: (\S+) completed with exit code (\d+)>")
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
 
@@ -154,7 +154,8 @@ def _claude_input(name: str, arguments: object, skill_names: dict[str, str]) -> 
         given["skill"] = skill_names.get(str(given["skill"]), given["skill"])
     if name in ("grep", "rg", "glob") and "paths" in given:  # one input for each folder or file it searches
         paths = given.pop("paths")
-        return [{**given, "path": path} for path in (paths if isinstance(paths, list) else [paths])] or [given]
+        paths = [*([given.pop("path")] if "path" in given else []), *(paths if isinstance(paths, list) else [paths])]
+        return [{**given, "path": path} for path in paths] or [given]
     return [given]
 
 
@@ -219,8 +220,9 @@ def normalize(events: list[dict[str, Any]], report: dict[str, Any] | None = None
 
     A tool result is an error when Copilot says the call failed or a shell command ended with a non-zero exit code.
     A refusal gets Claude's refusal text in front, so eval_run treats it as a call that never ran. The exit of a
-    command started in the background is the bash call's own: when a later result shows it, the bash call gets a
-    second result with that exit, and the later call is an error only if Copilot says it failed.
+    command started in the background is the bash call's own: when a later shell tool result shows it, the bash call
+    gets a second result with only that exit tag. Only a bash call's own exit makes it an error; for read_bash and
+    the other tools it is what Copilot says. A background command whose exit is never shown counts as no error.
     """
     start = next((e.get("data") or {} for e in events if e.get("type") == "session.start"), None)
     skills = next(
@@ -267,16 +269,20 @@ def normalize(events: list[dict[str, Any]], report: dict[str, Any] | None = None
         elif kind == "tool.execution_complete":
             call = str(data.get("toolCallId"))
             text = _text(data.get("result") or data.get("error"))
+            tool, exits = names.get(call, ""), []
             started = SHELL_STARTED.search(text)
-            if started and names.get(call) == "bash":
+            if started and tool == "bash":
                 background[started.group(1)] = call
-            owners = [(background.pop(shell), code) for shell, code in SHELL_DONE.findall(text) if shell in background]
-            for owner, code in owners:
-                if owner != call:
-                    result = {"type": "tool_result", "tool_use_id": owner, "is_error": code != "0", "content": text}
+            for shell, code in SHELL_DONE.findall(text) if tool in SHELL_TOOLS else []:
+                owner = background.pop(shell, call)
+                if owner == call:
+                    exits.append(code)
+                else:
+                    tag = f"<shellId: {shell} completed with exit code {code}>"
+                    result = {"type": "tool_result", "tool_use_id": owner, "is_error": code != "0", "content": tag}
                     out.append({"type": "user", "message": {"content": [result]}})
-            exits = [] if any(owner != call for owner, _ in owners) else SHELL_EXIT.findall(text)
-            failed = data.get("success") is not True or (bool(exits) and exits[-1] != "0")
+            own = tool == "bash" and bool(exits) and exits[-1] != "0"
+            failed = data.get("success") is not True or own
             if text.startswith(REFUSALS):
                 text = "Permission to use this tool was denied: " + text
             for index in range(calls.get(call, 1)):

@@ -121,6 +121,9 @@ def test_shell_exit_code_decides_an_error_and_a_build():
     assert (counts["builds"], counts["builds_ok"], counts["failed"]) == (2, 1, 1)
 
 
+RESOLVED_A = "a.jar could not be resolved\n<shellId: a completed with exit code 1>"
+
+
 def test_a_background_build_gets_its_exit_from_read_bash():
     def background(call_id: str, shell: str) -> list[dict[str, Any]]:
         arguments = {"command": "mvn -q test", "mode": "async", "shellId": shell}
@@ -130,12 +133,23 @@ def test_a_background_build_gets_its_exit_from_read_bash():
         *_start(),
         *background("c1", "a"),
         *_call("c2", "read_bash", {"shellId": "a"}, "BUILD FAILURE\n<shellId: a completed with exit code 1>"),
+        *_call("c2b", "read_bash", {"shellId": "a"}, RESOLVED_A),
         *background("c3", "b"),
-        *_call("c4", "read_bash", {"shellId": "b"}, "BUILD SUCCESS\n<shellId: b completed with exit code 0>"),
+        *_call(
+            "c4",
+            "bash",
+            {"command": "mvn -q verify"},
+            "<shellId: b completed with exit code 0>\n<shellId: 7 completed with exit code 1>",
+        ),
+        *_call("c5", "view", {"path": "log.txt"}, "<shellId: x completed with exit code 1>"),
         *_end(),
     ]
-    counts = eval_run.call_counts(eval_copilot.normalize(raw, REPORT))
-    assert (counts["builds"], counts["builds_ok"], counts["failed"]) == (2, 1, 1)
+    events = eval_copilot.normalize(raw, REPORT)
+    counts = eval_run.call_counts(events)
+    assert (counts["builds"], counts["builds_ok"], counts["failed"]) == (3, 1, 2)
+    assert counts["resolution_errors"] == 1
+    results = [b for e in events if e["type"] == "user" for b in e["message"]["content"]]
+    assert [b["content"] for b in results if b["tool_use_id"] == "c1"][-1] == "<shellId: a completed with exit code 1>"
 
 
 def test_apply_patch_names_each_file(tmp_path):
@@ -161,10 +175,12 @@ def test_search_paths_are_checked(tmp_path):
         *_start(),
         *_call("c1", "rg", {"pattern": "flow", "paths": ["src", str(tmp_path / "other")]}, "No matches"),
         *_call("c2", "glob", {"pattern": "**/*.xml", "paths": "../other"}, "No files"),
+        *_call("c3", "grep", {"pattern": "x", "path": "../other/a", "paths": ["src"]}, "No matches"),
         *_end(),
     ]
     events = eval_copilot.normalize(raw, REPORT)
-    assert sorted(eval_run.outside_paths(events, workspace)) == sorted([str(tmp_path / "other"), "../other"])
+    expected = [str(tmp_path / "other"), "../other", "../other/a"]
+    assert sorted(eval_run.outside_paths(events, workspace)) == sorted(expected)
 
 
 def test_skill_calls_get_the_plugin_name():
@@ -215,11 +231,18 @@ def test_other_python_lists_python_that_is_not_a_check():
         *_call("c2", "bash", {"command": "python3 /p/skills/mule-flows/scripts/mule_lint.py ."}, "ok"),
         *_call("c3", "bash", {"command": "python3 /p/scripts/dw_run.py --name a\\ b"}, "ok"),
         *_call("c4", "bash", {"command": "python3 /p/scripts/dw_run.py a\\; python3 -c 1"}, "ok"),
+        *_call("c5", "bash", {"command": "python3 /p/scripts/dw_run.py a\\ b && python3 -c 1"}, "ok"),
+        *_call("c6", "bash", {"command": "python3 /p/scripts/dw_run.py a\\ #; python3 -c 1"}, "ok"),
+        *_call("c7", "bash", {"command": "python3 /p/scripts/dw_run.py `python3 -c 1`"}, "ok"),
+        *_call("c8", "bash", {"command": "cd /p && PYTHONPATH=x python3 -B scripts/mule_lint.py . # python3 -c"}, "ok"),
         *_end(),
     ]
     assert eval_run.other_python(eval_copilot.normalize(raw, REPORT)) == [
         "python3 -c 'import urllib.request'",
         "python3 /p/scripts/dw_run.py a\\; python3 -c 1",
+        "python3 /p/scripts/dw_run.py a\\ b && python3 -c 1",
+        "python3 /p/scripts/dw_run.py a\\ #; python3 -c 1",
+        "python3 /p/scripts/dw_run.py `python3 -c 1`",
     ]
 
 
