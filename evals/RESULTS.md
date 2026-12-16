@@ -8,6 +8,46 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected below. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
 
+## A second change task, main after 0.6.10 against no plugin, 2026-12-16
+
+On a new task that changes an existing Mule 4.9 application, with 6 pairs of runs on Claude Haiku, the baseline passed all 60 hidden tests in every run. The plugin did the same in 5 of 6 runs and missed one change test in the sixth. Both conditions are at the ceiling, so the round counts only as a check that the plugin does no harm, which it passed. It shows neither a gain nor a loss. Tokens and run time were about the same.
+
+### Setup
+
+- **Task:** one synthetic task (D4) that changes an existing Mule 4.9 application with an existing MUnit suite and two back ends, one JSON and one XML. The grader runs 60 hidden MUnit tests: 15 regression tests and 45 tests for the change. A new Claude agent wrote the task from a short brief by the plugin author, without the context of the session that writes the skills. The task was not used to tune the plugin. A blind check found none of the defect classes that the recent plugin changes target among the defects planted in the task.
+- **Plugin:** main at d1ad62e, which is the content of 0.6.10 plus the note on XML responses in Java values (#40). It was the same in all 6 plugin runs (one plugin hash).
+- **Runs:** `claude-haiku-5-5`, 6 pairs, with limits of 30M streamed-meter tokens and 7200 seconds per run. The condition order alternated. Claude Code was pinned to 2.1.348, and every run reported that version. All 12 runs were valid and graded, and all ended on their own. In both conditions the runner added the harness note after the task prompt: a refused path outside the workspace does not block the file tools and Maven inside it.
+- **Measure:** as in the section below: the share of hidden tests passed per run, paired by repetition, with an exact two-sided sign test.
+- **Rules:** the analysis and the release rule were frozen before the first run. The round could test a gain only if a pilot baseline run passed 30% to 80% of the tests. Above 80%, the task got one revision and one more pilot, and the pairs then ran as a no-harm check only. The two pilots passed 59 and 60 of 60. The release rule: the plugin must not be more than 10 points below the baseline, and must not lose regression tests in more runs than the baseline.
+
+### Results
+
+| | Baseline | Plugin |
+|---|---|---|
+| Hidden tests passed, mean of 6 runs | 100% | 99.7% |
+| Runs that passed all 60 tests | 6 of 6 | 5 of 6 |
+| Regression tests passed (15 per run) | 90 of 90 | 90 of 90 |
+| Change tests passed (45 per run) | 270 of 270 | 269 of 270 |
+| Tokens, CLI total | 64.5M | 65.9M |
+| Mean run time | 20.2 min | 21.0 min |
+
+Per pair, plugin minus baseline, in percentage points: 0, 0, 0, -1.7, 0 and 0. Only one pair differs, so the sign test gives p=1.0. The failed test checks the error status after the retries to the JSON back end run out.
+
+### What the results show
+
+- **The plugin did no harm on this task.** It kept all regression tests in every run. The release rule was met.
+- **The task was too easy to compare the conditions.** Both conditions solved it almost every time, so the score cannot show a difference smaller than one test in either direction.
+- **The plugin runs used its checks.** They called `dw_run.py` 31 times, the linter 11 times and the other plugin checks 18 times. In one run the linter found a script that reads a variable set by a sibling `ee:set-variable` of the same transform (`transform-variable`), and the agent fixed it in that run. No final workspace in either condition has such a read.
+- **Both conditions ran the existing suite first** in most runs: baseline 6 of 6, plugin 5 of 6.
+- **One plugin run did not use the plugin.** It had the plugin loaded but made no skill call and no plugin script call. It passed 60 of 60.
+
+### Limits
+
+- One task, 6 pairs, one model, and a ceiling in both conditions.
+- The XML note (#40) was not tested. The XML responses in D4 have no repeated elements and no attributes, so a Java value keeps all their data. All 12 runs kept the XML response in a Java value, as the starter does, and no hidden test failed in the XML back end's area.
+- The task writer is a Claude agent started by the plugin author's session, and the brief asked for an XML back end. Before the runs, the plugin author saw a generic list of the defect classes planted in the task. The plugin did not change until the last run.
+- The harness note is new in this round, so this round and the one below are not directly comparable.
+
 ## A change to an existing application, 0.6.10 against no plugin, 2026-12-15
 
 On one new task that changes an existing Mule 4.9 application, with 6 pairs of runs on Claude Haiku, the plugin passed 98.5% of the hidden tests on average and the baseline 87.8%. The plugin was lower in 1 of 6 pairs, and the sign test gives p=0.375. The baseline was higher than the range the round was planned for, so the round counts only as a check that the plugin does no harm, which it passed. It does not show a gain. On D3 the plugin used 34% fewer tokens and 33% less time.
