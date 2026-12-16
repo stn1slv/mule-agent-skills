@@ -32,7 +32,7 @@ var o = vars.resp.body.order
     <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
 var o = vars.resp.body.order
 ---
-"count=$(sizeOf(o.*item default [])) first=$(o.item default 'null')"]]></ee:set-payload></ee:message></ee:transform>
+"count=$(sizeOf(o.*item default [])) first=$(o.item default 'null') code=$(o.item.@code default 'null')"]]></ee:set-payload></ee:message></ee:transform>
   </flow>
   <!-- Fix a: no target, the payload stays XML; the status goes to a variable. -->
   <flow name="no-target">
@@ -41,7 +41,7 @@ var o = vars.resp.body.order
       <ee:message><ee:set-payload><![CDATA[output text/plain
 var o = payload.order
 ---
-"count=$(sizeOf(o.*item default [])) code=$(o.item.@code default 'null')"]]></ee:set-payload></ee:message>
+"count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',')"]]></ee:set-payload></ee:message>
       <ee:variables><ee:set-variable variableName="status"><![CDATA[output application/java --- attributes.statusCode]]></ee:set-variable></ee:variables>
     </ee:transform>
   </flow>
@@ -51,7 +51,7 @@ var o = payload.order
     <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
 var o = vars.resp.order
 ---
-"count=$(sizeOf(o.*item default [])) code=$(o.item.@code default 'null')"]]></ee:set-payload></ee:message></ee:transform>
+"count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',')"]]></ee:set-payload></ee:message></ee:transform>
   </flow>
   <!-- Fix c: targetValue keeps the XML text with write(), and a later script reads it again. -->
   <flow name="written-target">
@@ -60,6 +60,6 @@ var o = vars.resp.order
     <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
 var o = read(vars.resp.body, "application/xml").order
 ---
-"count=$(sizeOf(o.*item default [])) code=$(o.item.@code default 'null') status=$(vars.resp.status)"]]></ee:set-payload></ee:message></ee:transform>
+"count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',') status=$(vars.resp.status)"]]></ee:set-payload></ee:message></ee:transform>
   </flow>
 </mule>

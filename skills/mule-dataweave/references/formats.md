@@ -55,4 +55,6 @@ B,3
 
 `output application/java` produces Java objects (maps, lists, strings, numbers), for example to set a variable that later processors read with selectors. It has no text form: `dw_run.py` shows it as DataWeave, with `media_type` `application/dw`.
 
+Do not put an XML value into Java output. It becomes Java maps: a repeated element keeps only its last occurrence, and attributes are lost, without an error (measured on Mule 4.9.22 with an `http:request` `targetValue` and an `ee:set-variable`). Select the fields you need from the XML in the script, keep the XML as the payload or in a `target` without `targetValue`, or keep its text with `write(payload, "application/xml")`.
+
 `skipNullOn` is a JSON and XML writer option. Measured with `dw_run.py` on Mule 4.9.9: `output application/java skipNullOn="everywhere"` failed at run time with "Option `skipNullOn` is not valid". To leave out a null field in Java output, write the key conditionally: `(middleName: payload.middleName) if (payload.middleName != null)`.

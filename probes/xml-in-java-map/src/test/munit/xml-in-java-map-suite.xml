@@ -19,22 +19,22 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <munit:test name="t-java-variable-collapses">
     <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="java-variable"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 first=2')]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 first=2 code=null')]"/></munit:validation>
   </munit:test>
   <munit:test name="t-no-target-keeps-xml">
     <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="no-target"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A')]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/><munit-tools:assert-that expression="#[vars.status]" is="#[MunitTools::equalTo(200)]"/></munit:validation>
   </munit:test>
   <munit:test name="t-plain-target-keeps-xml">
     <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="plain-target"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A')]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
   </munit:test>
   <munit:test name="t-written-target-keeps-xml">
     <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="written-target"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A status=200')]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B status=200')]"/></munit:validation>
   </munit:test>
   <munit:test name="t-mock-xml-with-media-type">
     <munit:behavior>
@@ -45,7 +45,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       </munit-tools:mock-when>
     </munit:behavior>
     <munit:execution><flow-ref name="no-target"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 code=A')]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
   </munit:test>
   <munit:test name="t-mock-xml-without-media-type" expectedErrorType="MULE:EXPRESSION">
     <munit:behavior>
