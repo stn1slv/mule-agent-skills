@@ -1119,3 +1119,19 @@ def test_preflight_reports_only_dependency_resolution(tmp_path, monkeypatch, cod
     assert seen["command"][1:4] == ["-o", "-B", "-s"]
     assert seen["command"][-1] == "-Dmunit.test=eval-preflight-suite.xml"
     assert seen["env"]["MAVEN_OPTS"] == eval_run.MAVEN_OPTS
+
+
+def test_cli_tokens_sums_the_usage_and_names_the_output():
+    usage = {"input_tokens": 5, "cache_creation_input_tokens": 10, "cache_read_input_tokens": 100, "output_tokens": 20}
+    assert eval_run.cli_tokens(usage) == {"cli_tokens": 135, "output_tokens": 20}
+
+
+def test_cli_tokens_is_none_for_a_run_without_usage():
+    assert eval_run.cli_tokens(None) == {"cli_tokens": None, "output_tokens": None}
+    assert eval_run.cli_tokens({}) == {"cli_tokens": None, "output_tokens": None}
+
+
+def test_the_prompt_ends_with_the_harness_note():
+    prompt = eval_run.task_prompt("Change the flow.\n\n")
+    assert prompt.startswith("Change the flow.\n\nNote from the test harness:")
+    assert prompt.endswith("keep working.\n")

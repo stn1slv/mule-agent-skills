@@ -275,6 +275,35 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 POLL_SECONDS = 0.5
 
 
+def cli_tokens(usage: dict[str, Any] | None) -> dict[str, int | None]:
+    """The CLI's own token total and output tokens, or None for a run without a result event, such as a stopped run.
+
+    The stream meter misses almost all output tokens, thinking included, so the report gives both meters.
+    """
+    if not usage:
+        return {"cli_tokens": None, "output_tokens": None}
+    output = usage.get("output_tokens")
+    return {
+        "cli_tokens": sum(value for key in USAGE_KEYS if isinstance(value := usage.get(key), int)),
+        "output_tokens": output if isinstance(output, int) else None,
+    }
+
+
+# Added to every task prompt, in both conditions. Claude Code's refusal of a path outside the workspace names the
+# whole tool ("Permission to use Bash has been denied"), and a baseline run once took that to mean it had no shell
+# and ended without a build. The plugin tells its agent the same in mule-interface, so both conditions now have it.
+PROMPT_NOTE = (
+    "Note from the test harness: the permission rules of this run refuse tools and commands on paths outside your "
+    "workspace folder. A refusal applies only to that path or command: the file tools inside the workspace and "
+    "Maven (`mvn`) keep working."
+)
+
+
+def task_prompt(text: str) -> str:
+    """The task's prompt with the harness note after it."""
+    return text.rstrip("\n") + "\n\n" + PROMPT_NOTE + "\n"
+
+
 class TokenMeter:
     """Sums the usage of the assistant messages in a growing event stream, each message once."""
 
@@ -899,7 +928,7 @@ def main(argv: list[str] | None = None) -> int:
         build.build(run_dir / "build")  # a fresh copy outside the repository, for this run only
         plugin = run_dir / "build" / "claude-plugin"
     digest = plugin_hash(plugin) if plugin is not None else None  # before the agent runs anything in it
-    prompt = (task_dir / task["prompt"]).read_text(encoding="utf-8")
+    prompt = task_prompt((task_dir / task["prompt"]).read_text(encoding="utf-8"))
     java_tmp, cli_tmp = run_dir / "tmp", run_dir / "cli-tmp"
     java_tmp.mkdir()
     cli_tmp.mkdir()
@@ -956,6 +985,7 @@ def main(argv: list[str] | None = None) -> int:
         "stopped_early": meta["stopped_early"],
         "cli_version": version,
         "streamed_tokens": outcome["streamed_tokens"],
+        **cli_tokens(meta["usage"]),
         "seconds": outcome["seconds"],
         "success": graded["success"],
         "score": graded.get("score"),
