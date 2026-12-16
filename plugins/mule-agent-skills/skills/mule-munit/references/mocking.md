@@ -45,7 +45,7 @@ A mock must return what the real processor returns, in the same type. Measured w
 | `value="#[write({id: 1}, 'application/json')]"` with `mediaType="application/json"` | a String: `payload.id` fails |
 | the same `write(...)` value without `mediaType` | Binary with media type `*/*`, holding a JSON string literal of the JSON text: encoded twice |
 | `value="#[MunitTools::getResourceAsString('testdata/order.xml')]"` with `mediaType="application/xml"` | XML: repeated elements and attributes read as with a real XML response (Mule 4.9.22, MUnit 3.7.5) |
-| the same XML value without `mediaType` | a String: `payload.order` fails with `MULE:EXPRESSION` (Mule 4.9.22, MUnit 3.7.5) |
+| the same XML value without `mediaType` | the media type of the payload before the call: XML after an XML payload; after a JSON payload or none, `payload.order` fails with `MULE:EXPRESSION` (Mule 4.9.22, MUnit 3.7.5) |
 
 Use `getResourceAsString` with the reply's `mediaType` for a JSON or XML reply, and the binary form for a binary source. Do not mock with `write(...)` alone.
 

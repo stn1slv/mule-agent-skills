@@ -73,4 +73,31 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><flow-ref name="java-selected"/></munit:execution>
     <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
   </munit:test>
+  <munit:test name="t-mock-xml-without-media-type-after-xml">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/order.xml')]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <set-payload value="&lt;x/&gt;" mimeType="application/xml"/>
+      <flow-ref name="no-target"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mock-xml-without-media-type-after-json" expectedErrorType="MULE:EXPRESSION">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return>
+          <munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/order.xml')]"/>
+        </munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <set-payload value='{"x": 1}' mimeType="application/json"/>
+      <flow-ref name="no-target"/>
+    </munit:execution>
+  </munit:test>
 </mule>
