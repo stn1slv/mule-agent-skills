@@ -237,6 +237,7 @@ def test_other_python_lists_python_that_is_not_a_check():
         *_call("c9", "bash", {"command": "p=python3; $p -c 'import urllib.request'"}, "ok"),
         *_call("c10", "bash", {"command": 'python3 /p/mule_lint.py . # "\npython3 -c 1\n# "'}, "ok"),
         *_call("c11", "bash", {"command": 'python3 /p/dw_run.py "a"#; python3 -c 1'}, "ok"),
+        *_call("c12", "bash", {"command": 'python3 /p/dw_run.py "$(python3 -c 1)"'}, "ok"),
         *_call("c8", "bash", {"command": "cd /p && PYTHONPATH=x python3 -B scripts/mule_lint.py . # python3 -c"}, "ok"),
         *_end(),
     ]
@@ -249,6 +250,7 @@ def test_other_python_lists_python_that_is_not_a_check():
         "p=python3; $p -c 'import urllib.request'",
         'python3 /p/mule_lint.py . # "\npython3 -c 1\n# "',
         'python3 /p/dw_run.py "a"#; python3 -c 1',
+        'python3 /p/dw_run.py "$(python3 -c 1)"',
     ]
 
 

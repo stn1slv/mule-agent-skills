@@ -571,8 +571,9 @@ def other_python(events: list[dict[str, Any]]) -> list[str]:
     """Bash calls that ran Python with something other than a plugin check script, such as python3 -c.
 
     The Copilot runs allow python3 as a whole (eval_copilot), so these are the calls to read for network use. A call
-    that names Python is left out only when the line can be read, has no backtick, and every simple command in it
-    that names Python runs a check script: a check script chained with other Python still counts.
+    that names Python is left out only when the line can be read, has no backtick or "$", and every simple command
+    in it that names Python runs a check script: a check script chained with other Python still counts. This is a
+    list to read by hand, not a boundary: the agent's Python is not confined.
     """
     denied = _denied(events)
     found = []
@@ -588,7 +589,8 @@ def other_python(events: list[dict[str, Any]]) -> list[str]:
                 continue
             parts = shell_commands(command)
             named = [words for words in parts if any("python" in word for word in words)]
-            known = bool(named) and "`" not in command and all(_check_of(words) for words in named)
+            plain = "`" not in command and "$" not in command  # no command substitution
+            known = bool(named) and plain and all(_check_of(words) for words in named)
             if "python" in command and not known:
                 found.append(command[:300])
     return found
