@@ -136,6 +136,20 @@ def test_apply_patch_names_each_file(tmp_path):
     assert eval_run.outside_paths(events, workspace) == ["../other"]
 
 
+def test_search_paths_are_checked(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "other").mkdir()
+    raw = [
+        *_start(),
+        *_call("c1", "rg", {"pattern": "flow", "paths": ["src", str(tmp_path / "other")]}, "No matches"),
+        *_call("c2", "glob", {"pattern": "**/*.xml", "paths": "../other"}, "No files"),
+        *_end(),
+    ]
+    events = eval_copilot.normalize(raw, REPORT)
+    assert sorted(eval_run.outside_paths(events, workspace)) == sorted([str(tmp_path / "other"), "../other"])
+
+
 def test_skill_calls_get_the_plugin_name():
     raw = [
         *_start(),

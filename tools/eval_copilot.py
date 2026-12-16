@@ -136,7 +136,7 @@ def _text(result: object) -> str:
 
 
 def _claude_input(name: str, arguments: object, skill_names: dict[str, str]) -> list[dict[str, Any]]:
-    """The Claude-shaped input of one Copilot call; apply_patch gives one input for each file it names."""
+    """The Claude-shaped input of one Copilot call; apply_patch, grep, rg and glob give one for each path."""
     if name == "apply_patch":
         texts = arguments.values() if isinstance(arguments, dict) else [arguments]
         patch = "\n".join(text for text in texts if isinstance(text, str))
@@ -146,6 +146,9 @@ def _claude_input(name: str, arguments: object, skill_names: dict[str, str]) -> 
         given["file_path"] = given.pop("path")
     if name == "skill" and "skill" in given:
         given["skill"] = skill_names.get(str(given["skill"]), given["skill"])
+    if name in ("grep", "rg", "glob") and "paths" in given:  # one input for each folder or file it searches
+        paths = given.pop("paths")
+        return [{**given, "path": path} for path in (paths if isinstance(paths, list) else [paths])] or [given]
     return [given]
 
 
