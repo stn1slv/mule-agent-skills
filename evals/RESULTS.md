@@ -8,6 +8,50 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected below. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
 
+## A change to an existing application, 0.6.10 against no plugin, 2026-12-15
+
+On one new task that changes an existing Mule 4.9 application, with 6 pairs of runs on Claude Haiku, the plugin passed 98.5% of the hidden tests on average and the baseline 87.8%. The plugin was lower in 1 of 6 pairs, and the sign test gives p=0.375. The baseline was higher than the range the round was planned for, so the round counts only as a check that the plugin does no harm, which it passed. It does not show a gain. On D3 the plugin used 34% fewer tokens and 33% less time.
+
+### Setup
+
+- **Task:** one synthetic task (D3) that changes an existing Mule 4.9 application with an existing MUnit suite. The grader runs 56 hidden MUnit tests: 14 regression tests for behaviour that must not change, and 42 tests for the change. Another AI agent wrote the task, not the one that writes the skills. That agent had read the plugin source before. A blind check found none of the defect classes that the recent plugin changes target among the defects planted in the task.
+- **Guard:** one pair on an older task of the same kind (D1m), descriptive only.
+- **Plugin:** the content of 0.6.10, the same in all 7 plugin runs (one plugin hash).
+- **Runs:** `claude-haiku-5-5`, 6 pairs on D3 and 1 pair on D1m, with limits of 30M streamed-meter tokens and 7200 seconds per run. The condition order alternated. All 14 runs were valid and graded. One baseline run (pair 2) stopped at the token limit, and all other runs ended on their own.
+- **Measure:** the share of hidden tests passed per run (the count score), paired by repetition, with an exact two-sided sign test. With 6 pairs and the spread seen here, the round could detect a mean difference of about 25 percentage points.
+- **Rules:** the analysis was frozen before the first run. After pair 1 the baseline was already above the planned range, and the rule for that case was written then, before the result of pair 2 was read: with a high baseline, the round is a no-harm check only. The release rule was written before the results were read: the plugin must not be more than 10 points below the baseline on D3, and its D1m run must pass at least 80%.
+
+### Results
+
+| | Baseline | Plugin |
+|---|---|---|
+| Hidden tests passed, mean of 6 runs | 87.8% | 98.5% |
+| Runs that passed all 56 tests | 1 of 6 | 4 of 6 |
+| Regression tests passed (14 per run) | 80 of 84 | 84 of 84 |
+| Change tests passed (42 per run) | 215 of 252 | 247 of 252 |
+| Runs that stopped at the token limit | 1 | 0 |
+| Tokens, D3 only (streamed meter, not the CLI total) | 104.6M | 69.4M |
+| Mean run time | 29.0 min | 19.4 min |
+
+Per pair, plugin minus baseline, in percentage points: +7.1, +10.7, +5.4, -3.6, +44.6 and 0.0. The +44.6 pair is a baseline run that broke 4 regression tests. Without pair 2, whose baseline run stopped at the token limit, the mean difference is +10.7 points over 5 pairs.
+
+On D1m, the baseline passed 0 of 67 tests and the plugin 67 of 67. The baseline run is not a fair comparison: after a refused read outside its workspace, the agent concluded that it had no shell. It then wrote 2 files and ended in 10 minutes without a build.
+
+### What the results show
+
+- **The plugin did no harm on this task.** It kept all 14 regression tests in every run. The release rule was met.
+- **The most common defect was the same in both conditions.** An XML response put into a Java map with `targetValue` lost repeated elements and an attribute. It caused 15 of the 44 failed tests (11 baseline, 4 plugin), and no plugin check found it. A note about it is on main for 0.6.11.
+- **The plugin worked with fewer checks.** Plugin runs started MUnit 5 to 9 times on D3, baseline runs 13 to 34 times. All 12 D3 runs ran the existing MUnit suite before their first edit.
+
+### Limits
+
+- One task, 6 pairs, one model. The difference is not significant.
+- Claude Code updated itself during pair 2: pair 1 and the plugin run of pair 2 ran on 2.1.347, the other runs on 2.1.348. The harness rule is one CLI version per round. The 4 pairs on 2.1.348 alone give +5.4, -3.6, +44.6 and 0.0.
+- In both conditions, the runs ran the existing suite first. The plugin's step to do so is therefore not measured here. The earlier measurement (3 of 3 runs against 0 of 3, on another task) comes from 3 runs.
+- The plugin tells the agent that a refused read outside the workspace does not mean that all reads are refused. The baseline has no such text, which matters for the D1m baseline run.
+- The token meter misses the output tokens, between 155k and 361k per run here, more in baseline runs. The CLI total is not available for the run that stopped at the limit.
+- The plugin's note about the XML defect came from this task's failures, so this task can no longer measure that note.
+
 ## Harder tasks, 0.5.3 against no plugin, 2026-12-08
 
 On four harder synthetic tasks with three pairs each, the plugin had 10 of 12 registered passes and the baseline 5 of 12, after the second review. The whole gap is in one requirement class: workspace hygiene, meaning build output or build logs left where the task does not allow them. Without that class, the baseline had 12 of 12 passes and the plugin 10 of 12; the plugin's 2 non-passes are an input boundary defect and a missing final handoff. Before the second review, the counts were 11 and 10. A later check with the same evidence for every run moves the result in both directions, depending on how the class is read (see "The workspace hygiene class"). On behaviour and tests the conditions were close: both caught 36 of 36 planned mutants, and they had 24 and 23 additional minor defects. The plugin used 32% fewer tokens and 25% less time.
