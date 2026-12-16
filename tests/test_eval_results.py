@@ -144,3 +144,42 @@ def test_one_file_given_twice_stops_the_tool(tmp_path, capsys):
     (tmp_path / "link.jsonl").symlink_to(path)
     assert eval_results.main([str(path), str(tmp_path / "link.jsonl")]) == 2
     assert "given twice" in capsys.readouterr().err
+
+
+def test_a_run_that_stopped_early_is_listed_apart(tmp_path):
+    result = summary(
+        tmp_path,
+        [run("a", "baseline", True, 100), run("a", "skill", False, 0, stopped_early="usage limit")],
+    )
+    assert result["models"]["m"]["conditions"]["skill"]["runs"] == 0
+    assert [(o["status"], o["note"]) for o in result["others"]] == [("stopped early", "usage limit")]
+
+
+def test_mixed_claude_code_versions_in_one_file_are_reported(tmp_path):
+    records = [
+        run("a", "baseline", True, 100, cli_version="2.1.337"),
+        run("a", "skill", True, 120, cli_version="2.1.340"),
+    ]
+    result = summary(tmp_path, records)
+    assert result["mixed_cli_versions"] == {"results.jsonl": ["2.1.337", "2.1.340"]}
+    assert "mixes Claude Code versions" in eval_results.markdown(result)
+    same = summary(
+        tmp_path, [run("a", "baseline", True, 100, cli_version="v"), run("a", "skill", True, 1, cli_version="v")]
+    )
+    assert same["mixed_cli_versions"] == {}
+
+
+def test_the_count_metric_is_summarized_per_condition_and_pair(tmp_path):
+    records = [
+        run("a", "baseline", True, 100, score={"passed": 5, "total": 10}),
+        run("a", "skill", True, 100, score={"passed": 8, "total": 10}),
+        run("b", "baseline", True, 100, score={"passed": 4, "total": 4}),
+        run("b", "skill", False, 100, score={"passed": 4, "total": 4}),
+    ]
+    score = summary(tmp_path, records)["models"]["m"]["score"]
+    assert score["conditions"]["baseline"]["mean"] == pytest.approx(0.75)
+    assert score["conditions"]["skill"]["mean"] == pytest.approx(0.9)
+    assert (score["pairs"], score["skill_higher"], score["skill_lower"], score["equal"]) == (2, 1, 0, 1)
+    assert score["mean_difference"] == pytest.approx(0.15)
+    plain = summary(tmp_path, [run("a", "baseline", True, 100), run("a", "skill", True, 100)])
+    assert plain["models"]["m"]["score"] is None

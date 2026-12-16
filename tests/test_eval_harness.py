@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -141,7 +142,8 @@ def test_the_agent_environment_holds_only_what_the_run_needs(tmp_path, monkeypat
     monkeypatch.setenv("ANTHROPIC_API_KEY", "should-not-leak")
     env = eval_run.agent_environment(tmp_path / "config", tmp_path / "tmp", tmp_path / "cli-tmp")
     allowed = {"HOME", "USER", "LOGNAME", "TMPDIR", "PATH", "JAVA_HOME", "JAVA_TOOL_OPTIONS", "CLAUDE_CODE_TMPDIR"}
-    assert set(env) <= allowed | {"CLAUDE_TMPDIR", "CLAUDE_CONFIG_DIR", "LANG", "TERM"}
+    assert set(env) <= allowed | {"CLAUDE_TMPDIR", "CLAUDE_CONFIG_DIR", "LANG", "TERM", "MAVEN_OPTS"}
+    assert env["MAVEN_OPTS"] == eval_run.MAVEN_OPTS  # cached artifacts resolve without the hidden settings file
     assert "ANTHROPIC_API_KEY" not in env
     assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "config")
     assert env["PATH"].split(":")[0] == str(eval_run.MAVEN_HOME / "bin")
@@ -507,8 +509,10 @@ def test_the_default_grade_keeps_its_result_shape(task, tmp_path, monkeypatch):
         munit_run, "run_tests", lambda work, maven, **options: {"status": "passed", "tests": counts, "findings": []}
     )
     result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
-    assert set(result) == {"task", "success", "protected_changes", "lint", "validate", "tests"}
+    assert set(result) == {"task", "graded", "success", "score", "protected_changes", "lint", "validate", "tests"}
+    assert result["graded"] is True
     assert result["success"] is True
+    assert result["score"] == {"passed": 2, "total": 2}
 
 
 def _with(task: Path, keys: dict[str, Any]) -> Path:
@@ -582,6 +586,7 @@ def test_a_maven_failure_in_a_later_environment_fails_the_grade(task, tmp_path, 
     assert result["success"] is False
     assert result["tests"]["status"] == "environment"
     assert "port in use" in result["tests"]["findings"][0]
+    assert result["graded"] is False  # graded again, not counted
 
 
 def test_a_validation_that_maven_could_not_run_fails_without_a_run(task, tmp_path, monkeypatch):
@@ -600,6 +605,7 @@ def test_a_validation_that_maven_could_not_run_fails_without_a_run(task, tmp_pat
     assert result["success"] is False
     assert result["runs"] == []
     assert result["tests"]["findings"] == ["packaging mule-plugin"]
+    assert result["graded"] is False
 
 
 def test_a_validation_reported_as_environment_fails_the_grade(task, tmp_path, monkeypatch):
@@ -613,6 +619,21 @@ def test_a_validation_reported_as_environment_fails_the_grade(task, tmp_path, mo
     )
     result = eval_grade.grade(task, workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>"}), ["mvn"], overlay=True)
     assert result["success"] is False
+    assert result["graded"] is False
+    assert result["score"]["passed"] == 0
+
+
+def test_a_protected_change_scores_zero(task, tmp_path, monkeypatch):
+    monkeypatch.setattr(mule_lint, "lint", lambda work: {"status": "clean", "findings": []})
+    monkeypatch.setattr(mule_validate, "validate", lambda work, maven, offline: {"status": "clean", "complete": True})
+    counts = {"tests": 2, "errors": 0, "failures": 0, "skipped": 0}
+    monkeypatch.setattr(
+        munit_run, "run_tests", lambda work, maven, **options: {"status": "passed", "tests": counts, "findings": []}
+    )
+    changed = workspace(tmp_path, {"src/main/mule/app.xml": "<mule/>", "pom.xml": "<project>changed</project>"})
+    result = eval_grade.grade(task, changed, ["mvn"], overlay=False)
+    assert result["protected_changes"]
+    assert result["score"] == {"passed": 0, "total": 2}
 
 
 MUNIT_SUITE = '<mule xmlns:munit="http://www.mulesoft.org/schema/mule/munit"><munit:config name="s"/>{}</mule>'
@@ -716,6 +737,7 @@ def test_tests_succeed_when_they_pass_and_kill_every_mutant(tests_task, tmp_path
     assert result["success"] is True
     assert result["graded"] is True
     assert result["mutants"] == {"wrong-total": "killed", "no-error": "killed"}
+    assert result["score"] == {"passed": 2, "total": 2}
     assert eager == [True, False, False]  # every flow starts on the correct application
 
 
@@ -741,6 +763,7 @@ def test_a_mutant_that_no_test_fails_on_is_not_killed(tests_task, tmp_path, monk
     assert result["mutants"]["no-error"] == state
     assert result["graded"] is graded
     assert result["mutants_killed"] == 1
+    assert result["score"] == {"passed": 1 if graded else 0, "total": 2}
 
 
 @pytest.mark.parametrize(
@@ -943,3 +966,156 @@ def test_a_second_result_event_adds_its_turns_and_usage():
     assert summary["num_turns"] == 208
     assert summary["usage"]["input_tokens"] == 69
     assert summary["usage"]["output_tokens"] == 170
+
+
+def answer(number: int, text: str, error: bool = False) -> dict[str, Any]:
+    block = {"type": "tool_result", "tool_use_id": f"t{number}", "content": text, "is_error": error}
+    return {"type": "user", "message": {"content": [block]}}
+
+
+def test_call_counts_name_refusals_failures_and_checks():
+    check = "python3 /p/skills/mule-flows/scripts/munit_run.py --project ."
+    events = [
+        tool("Bash", 1, command=check),
+        answer(1, '{"status": "failed"}', error=True),
+        tool("Bash", 2, command=check),
+        answer(2, '{"status": "passed"}'),
+        tool("Bash", 3, command="rm -rf target"),
+        answer(3, "Permission to use Bash with command rm -rf target has been denied."),
+        tool("Read", 4, file_path="/ws/missing.xml"),
+        answer(4, "File does not exist.", error=True),
+        tool("Bash", 5, command="python3 /p/skills/mule-flows/scripts/conventions.py --project ."),
+        answer(5, "{}"),
+        tool("Bash", 1, command=check),  # the same call again in another event of the message
+    ]
+    assert eval_run.call_counts(events) == {
+        "refused": 1,
+        "failed": 2,
+        "checks": 2,
+        "failed_checks": 1,
+        "builds": 2,
+        "builds_ok": 1,
+        "resolution_errors": 0,
+    }
+
+
+def test_call_counts_mark_maven_resolution_errors():
+    events = [
+        tool("Bash", 1, command="mvn -o test"),
+        answer(1, "[ERROR] org.mule:x:jar:1.0 was not found ... present, but unavailable", error=True),
+        tool("Bash", 2, command="mvn -o test"),
+        answer(2, "[INFO] BUILD SUCCESS"),
+    ]
+    counts = eval_run.call_counts(events)
+    assert (counts["builds"], counts["builds_ok"], counts["resolution_errors"]) == (2, 1, 1)
+
+
+def result_event(text: str, error: bool) -> dict[str, Any]:
+    return {"type": "result", "subtype": "success", "is_error": error, "result": text}
+
+
+def worked() -> dict[str, Any]:
+    return {"type": "assistant", "message": {"id": "m1", "usage": {"input_tokens": 5}, "content": []}}
+
+
+@pytest.mark.parametrize(
+    ("events", "cause"),
+    [
+        ([result_event("You've hit your 5-hour limit · resets 11:20pm (Europe/Paris)", True)], "usage limit"),
+        ([worked(), result_event("Claude AI usage limit reached|1765000000", True)], "usage limit"),
+        ([worked(), result_event("API Error: 529 Overloaded", True)], "API error"),
+        ([worked(), result_event("API Error: 500 Internal server error", True)], "API error"),
+        ([worked(), result_event("API Error: 400 prompt is too long", True)], None),  # the run caused it
+        ([result_event("", True)], "no model request"),
+        ([], "no model request"),
+        ([worked(), result_event("Done. The rate limit policy is in place.", False)], None),
+        ([worked(), result_event("Execution error", True)], None),  # an error after work: for the rules file
+        ([worked(), result_event("Done.", False)], None),
+    ],
+)
+def test_stop_cause_names_only_recognised_early_ends(events, cause):
+    assert eval_run.stop_cause(events) == cause
+
+
+def test_a_run_stopped_by_the_runner_has_no_stop_cause():
+    events = [worked(), result_event("You've hit your 5-hour limit", True)]  # from an earlier turn
+    assert eval_run.stop_cause(events, "timeout") is None
+
+
+def test_the_workspace_snapshot_keeps_build_output_apart(tmp_path):
+    starter, work = tmp_path / "starter", tmp_path / "ws"
+    for root in (starter, work):
+        (root / "app").mkdir(parents=True)
+        (root / "app" / "pom.xml").write_text("<project/>", encoding="utf-8")
+        (root / "app" / "flow.xml").write_text("<mule/>", encoding="utf-8")
+        (root / "app" / "old.xml").write_text("<mule/>", encoding="utf-8")
+    (work / "app" / "flow.xml").write_text("<mule>changed</mule>", encoding="utf-8")
+    (work / "app" / "old.xml").unlink()
+    (work / "build.log").write_text("log", encoding="utf-8")
+    (work / "app" / "target" / "classes").mkdir(parents=True)
+    (work / "app" / "target" / "classes" / "a.class").write_bytes(b"1234")
+    (work / "target").mkdir()
+    snapshot = eval_run.workspace_snapshot(work, starter)
+    assert snapshot["added"] == ["build.log"]
+    assert snapshot["removed"] == ["app/old.xml"]
+    assert snapshot["changed"] == ["app/flow.xml"]
+    assert snapshot["build_output"] == [
+        {"path": "app/target", "in_project": True, "files": 1, "bytes": 4},
+        {"path": "target", "in_project": False, "files": 0, "bytes": 0},
+    ]
+    assert eval_run.snapshot_counts(snapshot) == {
+        "added": 1,
+        "removed": 1,
+        "changed": 1,
+        "build_output_in_project": 1,
+        "build_output_outside_project": 1,
+    }
+
+
+def test_the_runs_own_java_temp_folder_is_inside(tmp_path):
+    work, java_tmp = tmp_path / "workspace", tmp_path / "tmp"
+    work.mkdir()
+    java_tmp.mkdir()
+    events = [tool("Read", 1, file_path=f"{java_tmp}/hs_err.log")]
+    assert eval_run.outside_paths(events, work) == [f"{java_tmp}/hs_err.log"]
+    assert eval_run.outside_paths(events, work, java_tmp=java_tmp) == []
+
+
+def test_hidden_score_counts_passed_tests_over_property_sets():
+    task = {"expected_hidden_tests": 4}
+    ok = {"status": "clean"}
+    runs: list[dict[str, Any]] = [
+        {"tests": {"tests": 4, "errors": 1, "failures": 0, "skipped": 0}},
+        {"tests": None},  # the application did not start
+    ]
+    assert eval_grade.hidden_score(task, ok, runs, 2) == {"passed": 3, "total": 8}
+    assert eval_grade.hidden_score(task, {"status": "errors"}, runs, 2) == {"passed": 0, "total": 8}
+
+
+@pytest.mark.parametrize(
+    ("code", "output", "problem"),
+    [
+        (1, "[ERROR] Tests run: 3, Failures: 3\n[ERROR] There are test failures", None),
+        (0, "[INFO] BUILD SUCCESS", None),
+        (
+            1,
+            "[ERROR] Failed to execute goal: com.example:lib:jar:1.0 was cached in the local repository, ...",
+            "[ERROR] Failed to execute goal: com.example:lib:jar:1.0 was cached in the local repository, ...",
+        ),
+    ],
+)
+def test_preflight_reports_only_dependency_resolution(tmp_path, monkeypatch, code, output, problem):
+    starter = tmp_path / "starter"
+    starter.mkdir()
+    (starter / "pom.xml").write_text("<project/>", encoding="utf-8")
+    seen: dict[str, Any] = {}
+
+    def fake_run(command, **kwargs):  # noqa: ANN003
+        seen.update(command=command, env=kwargs["env"])
+        return subprocess.CompletedProcess(command, code, stdout=output, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert eval_run.preflight(starter, {"PATH": "/bin"}) == problem
+    assert seen["command"][1:4] == ["-o", "-B", "-s"]
+    assert seen["command"][-1] == "-Dmunit.test=eval-preflight-suite.xml"
+    assert seen["env"]["MAVEN_OPTS"] == eval_run.MAVEN_OPTS

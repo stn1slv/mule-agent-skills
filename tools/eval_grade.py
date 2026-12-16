@@ -243,6 +243,9 @@ def grade_tests(
         "mutants": mutants,
         "mutants_killed": killed,
         "mutants_total": len(mutants),
+        # The count metric: mutants killed; none when the tests fail on the correct application or a protected file
+        # changed.
+        "score": {"passed": killed if passed and not environment and not protected else 0, "total": len(mutants)},
     }
 
 
@@ -290,9 +293,13 @@ def grade(task_dir: Path, candidate: Path, maven: list[str], *, overlay: bool) -
         (run for run, ok in zip(runs, passed) if not ok),
         runs[-1] if runs else {"status": "environment", "tests": None, "findings": [{"message": aborted}]},
     )
+    score = hidden_score(task, validate, runs, len(environments))
     result: dict[str, Any] = {
         "task": task["id"],
+        # A machine problem (Maven, a port in use) says nothing about the candidate: grade again, do not count.
+        "graded": "environment" not in (validate["status"], *(run["status"] for run in runs)),
         "success": success,
+        "score": {"passed": 0, "total": score["total"]} if protected else score,
         "protected_changes": protected,
         "lint": {"status": lint["status"], "findings": [f["rule"] + ": " + f["message"] for f in lint["findings"]]},
         "validate": {"status": validate["status"], "complete": validate["complete"]},
@@ -314,6 +321,25 @@ def grade(task_dir: Path, candidate: Path, maven: list[str], *, overlay: bool) -
             for properties, run, ok in zip(environments, runs, passed)
         ]
     return result
+
+
+def hidden_score(
+    task: dict[str, Any], validate: dict[str, Any], runs: list[dict[str, Any]], environments: int
+) -> dict[str, int]:
+    """The count metric of a hidden-test task: hidden tests that passed, over every property set.
+
+    A build that fails validation scores 0. A run that did not report counts, such as an application that did not
+    start, adds 0. The total is expected_hidden_tests times the number of property sets.
+    """
+    total = task["expected_hidden_tests"] * environments
+    if validate["status"] in ("errors", "environment"):
+        return {"passed": 0, "total": total}
+    passed = 0
+    for run in runs:
+        counts = run.get("tests") or {}
+        ran = counts.get("tests", 0) - counts.get("errors", 0) - counts.get("failures", 0) - counts.get("skipped", 0)
+        passed += min(max(ran, 0), task["expected_hidden_tests"])
+    return {"passed": passed, "total": total}
 
 
 def _all_hidden_passed(task: dict[str, Any], run: dict[str, Any]) -> bool:

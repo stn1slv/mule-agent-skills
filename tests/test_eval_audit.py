@@ -303,3 +303,44 @@ def test_a_failed_write_does_not_show_the_output_path(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "cannot write" in err
     assert SECRET not in err
+
+
+def test_the_skill_text_the_cli_injects_counts_for_the_skill_call(tmp_path):
+    workspace_read = "/ws/a.xml"
+    events = [
+        request(
+            "m1",
+            1000,
+            [("t1", "Skill", {"skill": "mule-agent-skills:mule-flows"}), ("t2", "Read", {"file_path": workspace_read})],
+        ),
+        result("t1", "Launching skill"),
+        result("t2", "y" * 99),
+        {"type": "user", "isMeta": True, "message": {"content": [{"type": "text", "text": "s" * 900}]}},
+        request("m2", 2000, []),
+    ]
+    audited = eval_audit.audit_run(make_run(tmp_path, events))
+    # 1000 of growth split 915 (15 + 900 + 1) against 100 (99 + 1), not by the 15-character tool result alone
+    assert audited["growth"]["skill load"] == round(1000 * 916 / 1016)
+    assert audited["growth"]["workspace read"] == round(1000 * 100 / 1016)
+
+
+def test_injected_texts_go_to_parallel_skill_calls_in_order(tmp_path):
+    meta = {"type": "user", "isMeta": True}
+    events = [
+        request(
+            "m1",
+            1000,
+            [
+                ("t1", "Skill", {"skill": "mule-agent-skills:mule-flows"}),
+                ("t2", "Skill", {"skill": "mule-agent-skills:mule-flows"}),
+            ],
+        ),
+        result("t1", "a"),
+        {**meta, "message": {"content": [{"type": "text", "text": "s" * 98}]}},
+        result("t2", "b"),
+        {**meta, "message": {"content": "s" * 198}},
+        request("m2", 1300, []),
+    ]
+    audited = eval_audit.audit_run(make_run(tmp_path, events))
+    # 1 + 98 + 1 and 1 + 198 + 1: both are skill loads, so the whole growth goes there
+    assert audited["growth"]["skill load"] == 300

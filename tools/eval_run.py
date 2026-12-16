@@ -17,8 +17,10 @@ through Bash; everything else is denied (--permission-mode dontAsk), including
 web access. Maven 3.9 and JDK 17 come first on the PATH.
 
 Each run is stored under HOME/runs/RUN_ID: the agent's event stream, the final
-workspace, meta.json (versions, limits, usage as the CLI reports it, timing)
-and grade.json. The audit marks a run invalid when the agent's tool calls name
+workspace, meta.json (versions, limits, usage as the CLI reports it, timing,
+the audit with its path classes, the early-stop cause and call counts),
+workspace.json (what the run added, removed, changed and built) and grade.json.
+The audit marks a run invalid when the agent's tool calls name
 a path outside its workspace, other than the CLI's own files for this run, or
 when the run loaded an MCP server, a plugin or a plugin skill from outside the
 plugin under test ("foreign_context").
@@ -44,12 +46,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 import build
 import eval_grade
+import eval_triage
 import mule_validate
 
 DEFAULT_HOME = Path.home() / ".cache" / "mulesoft-skills-eval"
@@ -100,6 +104,17 @@ SKILL_SCRIPTS = ("conventions.py", "mule_lint.py", "mule_validate.py", "munit_ru
 LIBRARY_MODULES = ("mini_yaml.py",)
 
 
+# The sandbox hides ~/.m2/settings.xml. Maven records for each cached artifact the id of the repository it came from,
+# and offline it refuses an artifact whose repository id only that settings file declares ("present, but
+# unavailable"). A tracking file name that does not exist makes it use every cached artifact. Reported once in a run
+# in 2026-12 (no build of the agent could resolve the MUnit runtime); not reproduced since.
+MAVEN_OPTS = "-Daether.enhancedLocalRepository.trackingFilename=eval-no-tracking"
+RESOLUTION_ERROR = re.compile(
+    r"Could not resolve|could not be resolved|has not been downloaded from it before|was cached in the local repository"
+    r"|Cannot access \S+ in offline mode|Could not find artifact"
+)
+
+
 def agent_environment(config_dir: Path, java_tmp: Path, cli_tmp: Path) -> dict[str, str]:
     """A small, explicit environment: nothing of this session leaks into the run.
 
@@ -119,6 +134,7 @@ def agent_environment(config_dir: Path, java_tmp: Path, cli_tmp: Path) -> dict[s
         "PATH": path,
         "JAVA_HOME": str(JAVA_HOME),
         "JAVA_TOOL_OPTIONS": f"-Djava.io.tmpdir={java_tmp}",
+        "MAVEN_OPTS": MAVEN_OPTS,
         "CLAUDE_CODE_TMPDIR": str(cli_tmp),
         "CLAUDE_TMPDIR": str(cli_tmp),
         "CLAUDE_CONFIG_DIR": str(config_dir),
@@ -435,6 +451,61 @@ def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+# The plugin's check scripts as a command names them; eval_audit counts the same calls as checks.
+CHECK_SCRIPTS = re.compile(r"(mule_lint|mule_validate|munit_run|dw_run|project_check|conventions)\.py")
+PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
+SHELL_OPERATORS = ";&|()<>\n"
+
+
+def shell_commands(command: str) -> list[list[str]]:
+    """The simple commands of a shell line, each as its words without quotes; [] when it cannot be read.
+
+    This reads only plain shell: a backslash or a here-document makes the line unknown, so text
+    is never taken for a command that ran.
+    """
+    if "\\" in command or "<<" in command:
+        return []
+    lexer = shlex.shlex(command, posix=False, punctuation_chars=SHELL_OPERATORS)  # keeps quotes, so ';' is a word
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:  # unbalanced quotes: not a command this tool can read
+        return []
+    commands: list[list[str]] = [[]]
+    target = False
+    for word in words:
+        if set(word) <= set(SHELL_OPERATORS) and ("<" in word or ">" in word):
+            target = True  # the next word is a file, not a command
+        elif set(word) <= set(SHELL_OPERATORS):
+            commands.append([])
+        elif target:
+            target = False
+        else:
+            commands[-1].append(word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word)
+    for words_ in commands:
+        while words_ and "=" in words_[0].split("/")[0]:  # VAR=value before the program
+            words_.pop(0)
+    return [c for c in commands if c]
+
+
+def check_script(command: str) -> str | None:
+    """The check script that one part of a command runs with Python, or None."""
+    for words in shell_commands(command):
+        if not PYTHON.fullmatch(os.path.basename(words[0])):
+            continue
+        arguments = words[1:]
+        while arguments and arguments[0].startswith("-"):
+            if not arguments[0].startswith("--") and set(arguments[0][1:]) & {"c", "m"}:
+                arguments = []  # code or a module, not a script file
+                break
+            arguments.pop(0)
+        found = CHECK_SCRIPTS.fullmatch(os.path.basename(arguments[0])) if arguments else None
+        if found:
+            return found.group(1)
+    return None
+
+
 def _denied(events: list[dict[str, Any]]) -> set[str]:
     """Ids of tool calls that the permission mode refused: they never ran."""
     denied = set()
@@ -538,6 +609,7 @@ def outside_paths(
     existing: bool = True,
     cli_tmp: Path | None = None,
     config_dir: Path | None = None,
+    java_tmp: Path | None = None,
 ) -> list[str]:
     """Paths named by the tool calls that ran which lie outside the workspace and the allowed tool folders.
 
@@ -550,7 +622,7 @@ def outside_paths(
     """
     allowed = [workspace, cli_temp_folder(workspace), MAVEN_HOME, JAVA_HOME, Path("/dev/null")]
     allowed += [Path.home() / ".m2" / "repository", *_python_roots()]
-    extra = [path for path in (plugin, cli_tmp) if path is not None]
+    extra = [path for path in (plugin, cli_tmp, java_tmp) if path is not None]
     if config_dir is not None:
         extra.append(cli_project_folder(config_dir, workspace))
     roots = [p.resolve() for p in (*allowed, *extra)]
@@ -573,6 +645,230 @@ def outside_paths(
                 if counts == existing:
                     found.add(text)
     return sorted(found)
+
+
+# Maven output when a dependency could not be resolved. A run in which the agent's builds hit this may have met the
+# in-sandbox resolution fault seen once in the C-series (a cached artifact reported as unavailable), or may have
+# asked for an artifact that is not cached; the count only marks the run for a check.
+RESOLUTION_TEXT = re.compile(
+    r"could not be resolved|present, but unavailable|was cached in the local repository|in offline mode",
+    re.IGNORECASE,
+)
+
+
+# Plugin scripts that run a Maven build of the project.
+BUILD_SCRIPTS = ("munit_run", "mule_validate", "project_check", "dw_run")
+
+
+def _result_text(content: object) -> str:
+    """The text of a tool result, whether it is a string or a list of content blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+    return ""
+
+
+def call_counts(events: list[dict[str, Any]]) -> dict[str, int]:
+    """How the run's tool calls went: refused by the permission rules, failed, check runs and failed check runs.
+
+    builds counts the calls that run Maven, directly (mvn, mvnw) or through a plugin script that builds
+    (BUILD_SCRIPTS); builds_ok those of them that ended without an error. resolution_errors counts the tool results
+    that show a Maven dependency resolution error (RESOLUTION_TEXT).
+
+    A failed call is one whose result has is_error set, refusals left out. A check is Python running one of the
+    plugin's check scripts (check_script) other than conventions.py, the same calls eval_audit counts as checks.
+    A failed check is a non-zero exit of the script: lint findings and failing tests count, not only crashes. For
+    other calls is_error is what the tool reports, so failed calls of different conditions are not the same measure.
+    """
+    denied = _denied(events)
+    errors: set[str] = set()
+    resolution: set[str] = set()
+    for event in events:
+        content = (event.get("message") or {}).get("content") if event.get("type") == "user" else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            if block.get("is_error") is True:
+                errors.add(str(block.get("tool_use_id")))
+            if RESOLUTION_TEXT.search(_result_text(block.get("content"))):
+                resolution.add(str(block.get("tool_use_id")))
+    counts = {
+        "refused": 0,
+        "failed": 0,
+        "checks": 0,
+        "failed_checks": 0,
+        "builds": 0,
+        "builds_ok": 0,
+        "resolution_errors": len(resolution),
+    }
+    seen: set[str] = set()
+    for event in events:
+        if event.get("type") != "assistant":
+            continue
+        for block in (event.get("message") or {}).get("content") or []:
+            if not isinstance(block, dict) or block.get("type") != "tool_use":
+                continue
+            call = str(block.get("id"))
+            if call in seen:  # the same call repeated in another event of the message
+                continue
+            seen.add(call)
+            if call in denied:
+                counts["refused"] += 1
+                continue
+            raw = block.get("input")
+            command = str(raw.get("command", "")) if isinstance(raw, dict) and block.get("name") == "Bash" else ""
+            check = bool(command) and check_script(command) not in (None, "conventions")
+            counts["checks"] += check
+            counts["failed"] += call in errors
+            counts["failed_checks"] += check and call in errors
+            build = (check and check_script(command) in BUILD_SCRIPTS) or any(
+                os.path.basename(words[0]) in ("mvn", "mvnw") for words in shell_commands(command)
+            )
+            counts["builds"] += build
+            counts["builds_ok"] += build and call not in errors
+    return counts
+
+
+# Final messages of a run that ended before its work. The subscription limit text ("You've hit your 5-hour limit")
+# was seen in real runs; "usage limit" and "rate limit" are older wordings. The API error text is not measured: only
+# a server error or an overload counts, never a 4xx such as a prompt that is too long, which the run itself caused.
+LIMIT_TEXT = re.compile(r"hit your [\w -]{0,30}limit|usage limit|rate limit", re.IGNORECASE)
+API_ERROR_TEXT = re.compile(r"^API Error: (?:5\d\d|529)\b|\boverloaded", re.IGNORECASE)
+
+
+def stop_cause(events: list[dict[str, Any]], stopped_by: str | None = None) -> str | None:
+    """Why the run ended before its work, when its events say so; None for a run that ended on its own.
+
+    "usage limit" and "API error" come from the text of the last result event when it is an error; "no model
+    request" when the run has no assistant message with usage. Any other error result, such as an error exit after
+    real work, gives None: whether such a run counts is for the round's rules file to say. A run that the runner
+    stopped at a limit (stopped_by) gives None too: its last result event may come from an earlier turn.
+    """
+    if stopped_by is not None:
+        return None
+    results = [e for e in events if e.get("type") == "result"]
+    last = results[-1] if results else {}
+    text = str(last.get("result") or "").strip()
+    if last.get("is_error") is True and LIMIT_TEXT.search(text):
+        return "usage limit"
+    if last.get("is_error") is True and API_ERROR_TEXT.search(text):
+        return "API error"
+    requests = (
+        e for e in events if e.get("type") == "assistant" and isinstance((e.get("message") or {}).get("usage"), dict)
+    )
+    return "no model request" if next(requests, None) is None else None
+
+
+BUILD_OUTPUT = "target"  # Maven's build output folder
+
+
+def _digests(root: Path) -> dict[str, str]:
+    """SHA-256 of every file under root by relative path, skipping the inside of build output folders."""
+    found: dict[str, str] = {}
+    for folder, names, files in os.walk(root):
+        names[:] = sorted(name for name in names if name != BUILD_OUTPUT)
+        for name in files:
+            path = Path(folder) / name
+            if path.is_file() and not path.is_symlink():
+                found[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def workspace_snapshot(workspace: Path, starter: Path) -> dict[str, Any]:
+    """What the run left in its workspace: files added, removed and changed against the starter, and build output.
+
+    Build output folders (``target``) are listed apart with their size and are not part of the file lists, so a
+    leftover rule can treat them on their own. ``in_project`` says whether the folder sits next to a pom.xml, that
+    is, inside a Maven project; a build started from another folder leaves its output outside a project.
+    """
+    now, before = _digests(workspace), _digests(starter)
+    build_output = []
+    for folder, names, _files in os.walk(workspace):
+        if BUILD_OUTPUT in names:
+            path = Path(folder) / BUILD_OUTPUT
+            files = [p for p in path.rglob("*") if p.is_file() and not p.is_symlink()]
+            build_output.append(
+                {
+                    "path": path.relative_to(workspace).as_posix(),
+                    "in_project": (Path(folder) / "pom.xml").is_file(),
+                    "files": len(files),
+                    "bytes": sum(p.stat().st_size for p in files),
+                }
+            )
+        names[:] = [name for name in names if name != BUILD_OUTPUT]
+    return {
+        "added": sorted(set(now) - set(before)),
+        "removed": sorted(set(before) - set(now)),
+        "changed": sorted(name for name in set(now) & set(before) if now[name] != before[name]),
+        "build_output": sorted(build_output, key=lambda entry: entry["path"]),
+    }
+
+
+def snapshot_counts(snapshot: dict[str, Any]) -> dict[str, int]:
+    """The counts of a workspace snapshot for meta.json; the path lists stay in workspace.json."""
+    outputs = snapshot["build_output"]
+    return {
+        "added": len(snapshot["added"]),
+        "removed": len(snapshot["removed"]),
+        "changed": len(snapshot["changed"]),
+        "build_output_in_project": sum(1 for entry in outputs if entry["in_project"]),
+        "build_output_outside_project": sum(1 for entry in outputs if not entry["in_project"]),
+    }
+
+
+PREFLIGHT_SUITE = """<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd">
+  <munit:config name="eval-preflight-suite.xml"/>
+  <munit:test name="eval-preflight-test">
+    <munit:execution><logger level="INFO" message="pre-flight"/></munit:execution>
+  </munit:test>
+</mule>
+"""
+
+
+def preflight(starter: Path, env: dict[str, str], timeout: int = 1800) -> str | None:
+    """Build a copy of the starter as the agent's Maven will: offline, without the user's settings file.
+
+    One empty MUnit test of its own is added and only that suite runs, so MUnit resolves its runtime and starts the
+    application even when the starter has no test, without running the task's tests (a run of hidden tests on an
+    unsolved starter took about an hour). Returns the first dependency resolution error, or None.
+    """
+    with tempfile.TemporaryDirectory(prefix="eval-preflight-") as folder:
+        copy, settings = Path(folder) / "app", Path(folder) / "settings.xml"
+        shutil.copytree(starter, copy)
+        suite = copy / "src" / "test" / "munit" / "eval-preflight-suite.xml"
+        suite.parent.mkdir(parents=True, exist_ok=True)
+        suite.write_text(PREFLIGHT_SUITE, encoding="utf-8")
+        settings.write_text("<settings/>\n", encoding="utf-8")
+        command = [
+            str(MAVEN_HOME / "bin" / "mvn"),
+            "-o",
+            "-B",
+            "-s",
+            str(settings),
+            "test",
+            "-Dmunit.test=eval-preflight-suite.xml",
+        ]
+        try:
+            done = subprocess.run(  # noqa: S603  # Maven with fixed options
+                command,
+                cwd=copy,
+                env={**env, "MAVEN_OPTS": MAVEN_OPTS},
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return f"the pre-flight build ran over {timeout} s"
+    for line in (done.stdout + done.stderr).splitlines():
+        if done.returncode != 0 and line.startswith("[ERROR]") and RESOLUTION_ERROR.search(line):
+            return line[:400]
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -616,11 +912,19 @@ def main(argv: list[str] | None = None) -> int:
     command = agent_command(prompt, args.model, workspace, plugin, settings)
     log = run_dir / "events.jsonl"
     env = agent_environment(config_dir, java_tmp, cli_tmp)
+    unresolved = preflight(task_dir / "starter", env)
+    if unresolved is not None:
+        # Nothing the agent does could build this starter; a run would measure the machine, not the agent.
+        parser.error(f"pre-flight: the starter cannot resolve its dependencies offline without settings: {unresolved}")
     outcome = run_agent(command, workspace, env, args.timeout, log, args.max_tokens)
     events = read_events(run_dir / "events.jsonl")
-    outside = outside_paths(events, workspace, plugin, cli_tmp=cli_tmp, config_dir=config_dir)
-    missing = outside_paths(events, workspace, plugin, existing=False, cli_tmp=cli_tmp, config_dir=config_dir)
+    own = {"cli_tmp": cli_tmp, "config_dir": config_dir, "java_tmp": java_tmp}
+    outside = outside_paths(events, workspace, plugin, **own)
+    missing = outside_paths(events, workspace, plugin, existing=False, **own)
     foreign = foreign_context(events, plugin_name(plugin))
+    classes = eval_triage.triage(outside, workspace, eval_triage.tool_roots(MAVEN_HOME, JAVA_HOME))
+    snapshot = workspace_snapshot(workspace, task_dir / "starter")  # before grading, which works on a copy
+    (run_dir / "workspace.json").write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
     version = subprocess.run([command[0], "--version"], capture_output=True, text=True, check=False).stdout.strip()  # noqa: S603
     meta = {
         "run_id": run_id,
@@ -636,6 +940,10 @@ def main(argv: list[str] | None = None) -> int:
         "outside_paths": outside,
         "outside_names_not_found": missing,
         "foreign_context": foreign,
+        "outside_classes": {name: count for name, count in classes.items() if count},
+        "stopped_early": stop_cause(events, outcome["stopped_by"]),
+        "calls": call_counts(events),
+        "workspace": snapshot_counts(snapshot),
         "valid": not outside and not foreign,
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -645,7 +953,12 @@ def main(argv: list[str] | None = None) -> int:
     report = {
         "run": run_id,
         "valid": meta["valid"],
+        "stopped_early": meta["stopped_early"],
+        "cli_version": version,
+        "streamed_tokens": outcome["streamed_tokens"],
+        "seconds": outcome["seconds"],
         "success": graded["success"],
+        "score": graded.get("score"),
         "graded": graded.get("graded", True),
         "meta": str(run_dir / "meta.json"),
     }

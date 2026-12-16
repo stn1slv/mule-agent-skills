@@ -13,7 +13,13 @@ count too), `success` is true or false, `alias` and `round` are set and `conditi
 `baseline` or `skill`. `model` may be missing in older batches of one model. Every other
 record is listed separately with its tokens: `excluded` records (with their `note`),
 invalid runs, runs that were not graded or have no result (for example an `error`
-record), and incomplete records. A second
+record), runs with a `stopped_early` cause (set by eval_run.py: a usage
+limit, an API error or no model request; such a run is run again, not
+counted), and incomplete records. When the counted runs of one file name more
+than one `cli_version`, the summary warns: a round should run on one Claude
+Code version. A record may carry `score` (`passed` and `total`, the count metric
+of eval_grade.py: hidden tests passed, or mutants killed); the summary then
+also gives the mean share per condition and the paired differences. A second
 counted record in one file for the same model, task, round and condition is ambiguous:
 the tool stops with exit code 2 and names it, instead of choosing one.
 
@@ -73,6 +79,8 @@ def _status(record: dict[str, Any]) -> str:
         return "excluded"
     if "error" in record:
         return "not graded"
+    if record.get("stopped_early"):
+        return "stopped early"
     if record.get("valid") is not True:
         return "invalid"
     if record.get("graded", True) is not True or not isinstance(record.get("success"), bool):
@@ -121,9 +129,46 @@ def _stats(values: list[float]) -> dict[str, float] | None:
     return {"mean": statistics.mean(values), "median": statistics.median(values)}
 
 
+def _fraction(record: dict[str, Any]) -> float | None:
+    """The count metric of a run as a fraction: score.passed of score.total, or None without a score."""
+    score = record.get("score")
+    if not isinstance(score, dict):
+        return None
+    passed, total = score.get("passed"), score.get("total")
+    if not isinstance(passed, int) or not isinstance(total, int) or total <= 0:
+        return None
+    return passed / total
+
+
+def score_summary(pairs: list[tuple[dict[str, Any], dict[str, Any]]], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The count metric per condition and per pair, for runs whose records carry a score."""
+    per_condition = {}
+    for condition in CONDITIONS:
+        values = [f for r in rows if r.get("condition") == condition and (f := _fraction(r)) is not None]
+        per_condition[condition] = {"runs": len(values), "mean": statistics.mean(values) if values else None}
+    differences = [
+        fs - fb for base, skill in pairs if (fb := _fraction(base)) is not None and (fs := _fraction(skill)) is not None
+    ]
+    higher = sum(1 for d in differences if d > 0)
+    lower = sum(1 for d in differences if d < 0)
+    return {
+        "conditions": per_condition,
+        "pairs": len(differences),
+        "skill_higher": higher,
+        "skill_lower": lower,
+        "equal": len(differences) - higher - lower,
+        "mean_difference": statistics.mean(differences) if differences else None,
+        "sign_test_p": sign_test(higher, lower),
+    }
+
+
 def summarize(counted: list[dict[str, Any]], others: list[dict[str, Any]]) -> dict[str, Any]:
     models = sorted({str(r.get("model")) for r in counted})
-    result: dict[str, Any] = {"models": {}, "others": []}
+    result: dict[str, Any] = {"models": {}, "others": [], "mixed_cli_versions": {}}
+    for batch in sorted({str(r.get("_batch")) for r in counted}):
+        versions = sorted({str(r["cli_version"]) for r in counted if r.get("_batch") == batch and r.get("cli_version")})
+        if len(versions) > 1:
+            result["mixed_cli_versions"][Path(batch).name] = versions
     for model in models:
         rows = [r for r in counted if str(r.get("model")) == model]
         conditions: dict[str, Any] = {}
@@ -159,6 +204,7 @@ def summarize(counted: list[dict[str, Any]], others: list[dict[str, Any]]) -> di
         base_tokens = conditions["baseline"]["tokens"]
         skill_tokens = conditions["skill"]["tokens"]
         result["models"][model] = {
+            "score": score_summary(pairs, rows) if any(_fraction(r) is not None for r in rows) else None,
             "conditions": conditions,
             "pairs": len(pairs),
             "outcomes": outcome,
@@ -185,7 +231,9 @@ def summarize(counted: list[dict[str, Any]], others: list[dict[str, Any]]) -> di
                 "round": record.get("round"),
                 "condition": record.get("condition"),
                 "tokens": record.get("tokens"),
-                "note": record.get("note") or ("an error record without a result" if "error" in record else None),
+                "note": record.get("note")
+                or ("an error record without a result" if "error" in record else None)
+                or (str(record["stopped_early"]) if record.get("stopped_early") else None),
             }
         )
     return result
@@ -193,6 +241,10 @@ def summarize(counted: list[dict[str, Any]], others: list[dict[str, Any]]) -> di
 
 def _k(value: float | None) -> str:
     return "n/a" if value is None else f"{value / 1000:.0f}k"
+
+
+def _share(value: float | None) -> str:
+    return "n/a" if value is None else f"{value * 100:.1f}%"
 
 
 def _pct(value: float | None) -> str:
@@ -235,6 +287,18 @@ def markdown(summary: dict[str, Any]) -> str:
             f"sign test p = {t['sign_test_p']:.3g}.",
             "",
         ]
+        sc = data["score"]
+        if sc:
+            means = {c: sc["conditions"][c]["mean"] for c in CONDITIONS}
+            lines += [
+                f"- Count metric (score passed of total), mean: baseline {_share(means['baseline'])}, "
+                f"skill {_share(means['skill'])}. Pairs: {sc['pairs']}; the skill higher in {sc['skill_higher']}, "
+                f"lower in {sc['skill_lower']}, equal in {sc['equal']}; mean difference "
+                f"{_share(sc['mean_difference'])}; sign test p = {sc['sign_test_p']:.3g}.",
+                "",
+            ]
+    for name, versions in summary["mixed_cli_versions"].items():
+        lines += [f"Warning: {name} mixes Claude Code versions in its counted runs: {', '.join(versions)}.", ""]
     if summary["others"]:
         lines += ["## Not counted", ""]
         for o in summary["others"]:

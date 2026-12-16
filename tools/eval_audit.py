@@ -18,7 +18,8 @@ requests. The tool reports:
   other commands, counted once for every later request that sends it again. This is an
   estimate, not a measured cost per call: the growth also holds the model's own text and call
   arguments, and when one request makes several calls, its growth is split by the length of
-  their results in characters. Refused calls have their own category;
+  their results in characters, and the text of a skill that the CLI adds after a Skill call counts
+  for that call. Refused calls have their own category;
 - check commands: unchanged reruns (the same command again after it passed, with no edit, no
   other command and no other tool in between) and reruns after a failure or a refusal with no
   edit in between. A check counts when Python runs the script; only a check that is a single
@@ -45,19 +46,15 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import statistics
 import sys
 from pathlib import Path
 from typing import Any
 
-from eval_run import USAGE_KEYS, _denied, read_events
+from eval_run import USAGE_KEYS, _denied, check_script, read_events, shell_commands
 
 CONTEXT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-SCRIPTS = re.compile(r"(mule_lint|mule_validate|munit_run|dw_run|project_check|conventions)\.py")
-PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
 CHAINED = re.compile(r"[;&|<>`\n]|\$\(")
-OPERATORS = ";&|()<>\n"
 # Program names shown as they are; any other name could come from the task, so it shows as "other".
 PROGRAMS = {
     "awk",
@@ -117,55 +114,6 @@ def run_name(run_dir: Path) -> str:
     return "run-" + hashlib.sha256(run_dir.resolve().name.encode("utf-8")).hexdigest()[:12]
 
 
-def _commands(command: str) -> list[list[str]]:
-    """The simple commands of a shell line, each as its words without quotes; [] when it cannot be read.
-
-    This reads only plain shell: a backslash or a here-document makes the line unknown, so text
-    is never taken for a command that ran.
-    """
-    if "\\" in command or "<<" in command:
-        return []
-    lexer = shlex.shlex(command, posix=False, punctuation_chars=OPERATORS)  # keeps quotes, so ';' is a word
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    try:
-        words = list(lexer)
-    except ValueError:  # unbalanced quotes: not a command this tool can read
-        return []
-    commands: list[list[str]] = [[]]
-    target = False
-    for word in words:
-        if set(word) <= set(OPERATORS) and ("<" in word or ">" in word):
-            target = True  # the next word is a file, not a command
-        elif set(word) <= set(OPERATORS):
-            commands.append([])
-        elif target:
-            target = False
-        else:
-            commands[-1].append(word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word)
-    for words_ in commands:
-        while words_ and "=" in words_[0].split("/")[0]:  # VAR=value before the program
-            words_.pop(0)
-    return [c for c in commands if c]
-
-
-def _script(command: str) -> str | None:
-    """The check script that one part of a command runs with Python, or None."""
-    for words in _commands(command):
-        if not PYTHON.fullmatch(os.path.basename(words[0])):
-            continue
-        arguments = words[1:]
-        while arguments and arguments[0].startswith("-"):
-            if not arguments[0].startswith("--") and set(arguments[0][1:]) & {"c", "m"}:
-                arguments = []  # code or a module, not a script file
-                break
-            arguments.pop(0)
-        found = SCRIPTS.fullmatch(os.path.basename(arguments[0])) if arguments else None
-        if found:
-            return found.group(1)
-    return None
-
-
 def classify(name: str, arguments: dict[str, Any], run_dir: Path) -> tuple[str, str]:
     """The category of a tool call and a detail that is safe to print."""
     build = (run_dir / "build").resolve()  # resolved, so a link cannot point a printed name elsewhere
@@ -187,12 +135,12 @@ def classify(name: str, arguments: dict[str, Any], run_dir: Path) -> tuple[str, 
         return "search", ""
     if name == "Bash":
         command = str(arguments.get("command", ""))
-        script = _script(command)
+        script = check_script(command)
         if script == "conventions":
             return "conventions", "conventions"
         if script:
             return "check", script
-        if any(os.path.basename(words[0]) in ("mvn", "mvnw") for words in _commands(command)):
+        if any(os.path.basename(words[0]) in ("mvn", "mvnw") for words in shell_commands(command)):
             return "maven", ""
         return "other command", _program(command)
     return "other tool", name if name in TOOLS else "other"
@@ -219,6 +167,9 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
     requests: list[dict[str, Any]] = []  # in order of first appearance
     by_id: dict[str, dict[str, Any]] = {}
     results: dict[str, dict[str, Any]] = {}
+    injected: dict[str, int] = {}  # skill call -> characters of the SKILL.md text the CLI adds after it
+    skills: list[str] = []  # the Skill calls of the current request that ran, in order
+    texts_seen = 0  # injected texts already given to those calls
     for event in events:
         raw_message = event.get("message")
         message: dict[str, Any] = raw_message if isinstance(raw_message, dict) else {}
@@ -229,6 +180,7 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
                 request = {"usage": {}, "calls": []}
                 by_id[key] = request
                 requests.append(request)
+                skills, texts_seen = [], 0
             if isinstance(message.get("usage"), dict):
                 request["usage"] = message["usage"]
             for block in message.get("content") or []:
@@ -245,10 +197,22 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
                     key_text = command if category == "check" and not chained else ""
                     if call_id in denied:
                         category, detail = "refused", ""
+                    elif block.get("name") == "Skill":
+                        skills.append(call_id)
                     request["calls"].append(
                         {"id": call_id, "category": category, "detail": detail, "key": key_text, "chained": chained}
                     )
         elif event.get("type") == "user":
+            if (event.get("isMeta") or event.get("isSynthetic")) and skills:
+                # A skill's text comes as a message of its own, not as the Skill call's result: the first such
+                # text after a request goes to its first Skill call, the next to the second, and so on.
+                content = message.get("content")
+                blocks = content if isinstance(content, list) else []
+                text = [b for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
+                size = len(content) if isinstance(content, str) else _length(text)
+                call = skills[min(texts_seen, len(skills) - 1)]
+                injected[call] = injected.get(call, 0) + size
+                texts_seen += 1
             for block in message.get("content") or [] if isinstance(message.get("content"), list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_result":
                     results[str(block.get("tool_use_id"))] = {
@@ -271,7 +235,7 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
             continue
         later = len(requests) - index - 1
         calls = request["calls"] or [{"id": "", "category": "model output only", "detail": ""}]
-        sizes = [results.get(c["id"], {}).get("size", 0) + 1 for c in calls]
+        sizes = [results.get(c["id"], {}).get("size", 0) + injected.get(c["id"], 0) + 1 for c in calls]
         for call, size in zip(calls, sizes):
             share = delta * size / sum(sizes)
             growth[call["category"]] = growth.get(call["category"], 0.0) + share
@@ -328,6 +292,7 @@ def audit_run(run_dir: Path) -> dict[str, Any]:
         "left_out": left_out,
         "tokens": tokens,
         "requests": len(requests),
+        "skill_text": sum(injected.values()),
         "first_context": contexts[0] if contexts else 0,
         "growth": {k: round(v) for k, v in sorted(growth.items())},
         "cost": {
