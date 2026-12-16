@@ -44,8 +44,10 @@ A mock must return what the real processor returns, in the same type. Measured w
 | `value="#[write({id: 1}, 'application/json') as Binary {encoding: 'UTF-8'}]"` with `mediaType="application/octet-stream"` | Binary: `payload as String` gives the JSON text, `payload.id` fails, as with a binary source such as a Kafka record |
 | `value="#[write({id: 1}, 'application/json')]"` with `mediaType="application/json"` | a String: `payload.id` fails |
 | the same `write(...)` value without `mediaType` | Binary with media type `*/*`, holding a JSON string literal of the JSON text: encoded twice |
+| `value="#[MunitTools::getResourceAsString('testdata/order.xml')]"` with `mediaType="application/xml"` | XML: repeated elements and attributes read as with a real XML response (Mule 4.9.22, MUnit 3.7.5) |
+| the same XML value without `mediaType` | the media type of the payload before the call: XML after an XML payload; after a JSON payload or none, `payload.order` fails with `MULE:EXPRESSION` (Mule 4.9.22, MUnit 3.7.5) |
 
-Use the first form for a JSON reply and the second for a binary source. Do not mock with `write(...)` alone.
+Use `getResourceAsString` with the reply's `mediaType` for a JSON or XML reply, and the binary form for a binary source. Do not mock with `write(...)` alone.
 
 When a test fails only with the mock, fix the mock, not the application. A mock that returns something the real processor never returns, such as an attribute or an error type you assumed, makes a wrong flow pass: check error types and attributes in the connector documentation or schema.
 
@@ -77,7 +79,7 @@ When the processor you mock writes its result to a variable (`target="order"`), 
 </munit-tools:mock-when>
 ```
 
-With `munit-tools:payload` instead, `vars.order` stayed `null`. The same holds for a connector operation: measured on Mule 4.9.9 with an `http:request` with `target="answer"`, the mocked payload replaced the flow's payload, and `vars.answer` stayed `null`. Mock a `flow-ref` only to isolate the calling flow: the sub-flow then counts as not run in the coverage. To test the sub-flow too, mock the connector call inside it instead.
+With `munit-tools:payload` instead, `vars.order` stayed `null`. The same holds for a connector operation: measured on Mule 4.9.9 with an `http:request` with `target="answer"`, the mocked payload replaced the flow's payload, and `vars.answer` stayed `null`. A mocked operation does not run its `targetValue` either: measured on Mule 4.9.22 with MUnit 3.7.5, the variable that the mock returned reached the flow unchanged. So a mock cannot show a mistake in `targetValue`, such as an XML response put into a Java map (see the mule-flows flows-and-properties reference). Test such a request against a stub flow that returns the response with its `Content-Type`, as in "One test without a mock" below. Mock a `flow-ref` only to isolate the calling flow: the sub-flow then counts as not run in the coverage. To test the sub-flow too, mock the connector call inside it instead.
 
 ### A different answer for each call
 

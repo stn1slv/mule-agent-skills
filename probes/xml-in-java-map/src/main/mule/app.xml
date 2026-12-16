@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <!-- An HTTP response with Content-Type application/xml: two item elements, each with a code attribute. -->
+  <flow name="xml-backend">
+    <http:listener config-ref="listener" path="/order"/>
+    <set-payload value='&lt;order&gt;&lt;item code="A"&gt;1&lt;/item&gt;&lt;item code="B"&gt;2&lt;/item&gt;&lt;/order&gt;' mimeType="application/xml"/>
+  </flow>
+  <!-- The response put into a Java object by targetValue. -->
+  <flow name="java-target">
+    <http:request config-ref="self" method="GET" path="/order" target="resp"
+                  targetValue="#[output application/java --- {status: attributes.statusCode, body: payload}]"/>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
+var o = vars.resp.body.order
+---
+"count=$(sizeOf(o.*item default [])) first=$(o.item default 'null') status=$(vars.resp.status)"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
+  <flow name="java-target-attribute">
+    <http:request config-ref="self" method="GET" path="/order" target="resp"
+                  targetValue="#[output application/java --- {status: attributes.statusCode, body: payload}]"/>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain --- "code=$(vars.resp.body.order.item.@code default 'null')"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
+  <!-- The same in an ee:set-variable with output application/java. -->
+  <flow name="java-variable">
+    <http:request config-ref="self" method="GET" path="/order"/>
+    <ee:transform><ee:variables><ee:set-variable variableName="resp"><![CDATA[output application/java --- {status: attributes.statusCode, body: payload}]]></ee:set-variable></ee:variables></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
+var o = vars.resp.body.order
+---
+"count=$(sizeOf(o.*item default [])) first=$(o.item default 'null') code=$(o.item.@code default 'null')"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
+  <!-- Fix a: no target, the payload stays XML; the status goes to a variable. -->
+  <flow name="no-target">
+    <http:request config-ref="self" method="GET" path="/order"/>
+    <ee:transform>
+      <ee:message><ee:set-payload><![CDATA[output text/plain
+var o = payload.order
+---
+"count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',')"]]></ee:set-payload></ee:message>
+      <ee:variables><ee:set-variable variableName="status"><![CDATA[output application/java --- attributes.statusCode]]></ee:set-variable></ee:variables>
+    </ee:transform>
+  </flow>
+  <!-- Fix b: target without targetValue, the variable keeps the XML payload. -->
+  <flow name="plain-target">
+    <http:request config-ref="self" method="GET" path="/order" target="resp"/>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
+var o = vars.resp.order
+---
+"count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',')"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
+  <!-- Fix c: targetValue keeps the XML text with write(), and a later script reads it again. -->
+  <flow name="written-target">
+    <http:request config-ref="self" method="GET" path="/order" target="resp"
+                  targetValue='#[output application/java --- {status: attributes.statusCode, body: write(payload, "application/xml")}]'/>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain
+var o = read(vars.resp.body, "application/xml").order
+---
+"count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',') status=$(vars.resp.status)"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
+  <!-- Fix d: the script selects the fields from the XML, then writes Java. -->
+  <flow name="java-selected">
+    <http:request config-ref="self" method="GET" path="/order"/>
+    <ee:transform><ee:variables><ee:set-variable variableName="resp"><![CDATA[output application/java --- {count: sizeOf(payload.order.*item), codes: payload.order.*item map $.@code}]]></ee:set-variable></ee:variables></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain --- "count=$(vars.resp.count) codes=$(vars.resp.codes joinBy ',')"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
+</mule>
