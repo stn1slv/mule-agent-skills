@@ -19,7 +19,7 @@ On one new task that changes an existing Mule 4.9 application, with 6 pairs of r
 - **Plugin:** the content of 0.6.10, the same in all 7 plugin runs (one plugin hash).
 - **Runs:** `claude-haiku-5-5`, 6 pairs on D3 and 1 pair on D1m, with limits of 30M streamed-meter tokens and 7200 seconds per run. The condition order alternated. All 14 runs were valid and graded. One baseline run (pair 2) stopped at the token limit, and all other runs ended on their own.
 - **Measure:** the share of hidden tests passed per run (the count score), paired by repetition, with an exact two-sided sign test. With 6 pairs and the spread seen here, the round could detect a mean difference of about 25 percentage points.
-- **Rules:** the analysis was frozen before the first run. After pair 1 the baseline was already above the planned range, and the rule for that case was written then, before the result of pair 2 was read: with a high baseline, the round is a no-harm check only. The release rule was written before the results were read: the plugin must not be more than 10 points below the baseline on D3, and its D1m run must pass at least 80%.
+- **Rules:** the analysis was frozen before the first run. After pair 1 the baseline was already above the planned range. The rule for that case was written during pair 2, before its result was read: with a high baseline, the round is a no-harm check only. The release rule was written before the results were read: the plugin must not be more than 10 points below the baseline on D3, and its D1m run must pass at least 80%.
 
 ### Results
 
@@ -40,7 +40,7 @@ On D1m, the baseline passed 0 of 67 tests and the plugin 67 of 67. The baseline 
 ### What the results show
 
 - **The plugin did no harm on this task.** It kept all 14 regression tests in every run. The release rule was met.
-- **The most common defect was the same in both conditions.** An XML response put into a Java map with `targetValue` lost repeated elements and an attribute. It caused 15 of the 44 failed tests (11 baseline, 4 plugin), and no plugin check found it. A note about it is on main for 0.6.11.
+- **The most common defect was the same in both conditions.** An XML response put into a Java map with `targetValue` lost repeated elements and an attribute. It caused 15 of the 46 failed tests (11 of 41 baseline, 4 of 5 plugin), and no plugin check found it. A note about it is on main for 0.6.11.
 - **The plugin worked with fewer checks.** Plugin runs started MUnit 5 to 9 times on D3, baseline runs 13 to 34 times. All 12 D3 runs ran the existing MUnit suite before their first edit.
 
 ### Limits
@@ -49,7 +49,7 @@ On D1m, the baseline passed 0 of 67 tests and the plugin 67 of 67. The baseline 
 - Claude Code updated itself during pair 2: pair 1 and the plugin run of pair 2 ran on 2.1.347, the other runs on 2.1.348. The harness rule is one CLI version per round. The 4 pairs on 2.1.348 alone give +5.4, -3.6, +44.6 and 0.0.
 - In both conditions, the runs ran the existing suite first. The plugin's step to do so is therefore not measured here. The earlier measurement (3 of 3 runs against 0 of 3, on another task) comes from 3 runs.
 - The plugin tells the agent that a refused read outside the workspace does not mean that all reads are refused. The baseline has no such text, which matters for the D1m baseline run.
-- The token meter misses the output tokens, between 155k and 361k per run here, more in baseline runs. The CLI total is not available for the run that stopped at the limit.
+- The token meter misses the output tokens. On D3 the gap to the CLI total was 211k to 360k per run, more in baseline runs, and equal to the output tokens within about 1k. In the D1m plugin run the gap was larger than its output tokens. The CLI total is not available for the run that stopped at the limit.
 - The plugin's note about the XML defect came from this task's failures, so this task can no longer measure that note.
 
 ## Harder tasks, 0.5.3 against no plugin, 2026-12-08
