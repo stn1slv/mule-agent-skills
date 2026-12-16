@@ -62,4 +62,10 @@ var o = read(vars.resp.body, "application/xml").order
 ---
 "count=$(sizeOf(o.*item default [])) codes=$((o.*item default []) map $.@code joinBy ',') status=$(vars.resp.status)"]]></ee:set-payload></ee:message></ee:transform>
   </flow>
+  <!-- Fix d: the script selects the fields from the XML, then writes Java. -->
+  <flow name="java-selected">
+    <http:request config-ref="self" method="GET" path="/order"/>
+    <ee:transform><ee:variables><ee:set-variable variableName="resp"><![CDATA[output application/java --- {count: sizeOf(payload.order.*item), codes: payload.order.*item map $.@code}]]></ee:set-variable></ee:variables></ee:transform>
+    <ee:transform><ee:message><ee:set-payload><![CDATA[output text/plain --- "count=$(vars.resp.count) codes=$(vars.resp.codes joinBy ',')"]]></ee:set-payload></ee:message></ee:transform>
+  </flow>
 </mule>

@@ -68,4 +68,9 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><flow-ref name="java-target"/></munit:execution>
     <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 first=9 status=299')]"/></munit:validation>
   </munit:test>
+  <munit:test name="t-java-selected-keeps-fields">
+    <munit:enable-flow-sources><munit:enable-flow-source value="xml-backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="java-selected"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
+  </munit:test>
 </mule>

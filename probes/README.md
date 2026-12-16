@@ -11,7 +11,7 @@ Each folder here is a small Mule 4 application whose MUnit tests measure a behav
 | `transform-variables` | a script of an `ee:transform` reads a variable that a sibling `ee:set-variable` sets: null or the old value, also with `default` and a conversion; a self-read, a swap and a later transform | `munit_run.py` |
 | `until-successful-expression` | a DataWeave error inside `until-successful` is retried and arrives as `MULE:RETRY_EXHAUSTED`; after the scope it runs once and keeps `MULE:EXPRESSION` | `munit_run.py` |
 | `parsed-payload-as-string` | an HTTP body with `text/csv` and an HTTP response with `application/xml` arrive parsed: `payload as String` fails, `write()` gives the text, `outputMimeType="text/plain"` on the request keeps it text | `munit_run.py` |
-| `xml-in-java-map` | an XML response put into an `output application/java` value (`targetValue` or `ee:set-variable`) keeps only the last of repeated elements and loses attributes; no `target`, `target` without `targetValue` and `write()` keep the XML; a mock without `mediaType` returns a String; a mocked `target` variable skips `targetValue` | `munit_run.py` |
+| `xml-in-java-map` | an XML response put into an `output application/java` value (`targetValue` or `ee:set-variable`) keeps only the last of repeated elements and loses attributes; no `target`, `target` without `targetValue`, `write()` and fields selected before Java output keep the XML data; a mock without `mediaType` returns a String; a mocked `target` variable skips `targetValue` | `munit_run.py` |
 
 Run them all, or some by name:
 
