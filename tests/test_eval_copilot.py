@@ -182,9 +182,14 @@ def test_other_python_lists_python_that_is_not_a_check():
             "c1", "bash", {"command": "python3 -c 'import urllib.request'"}, "<shellId: 1 completed with exit code 0>"
         ),
         *_call("c2", "bash", {"command": "python3 /p/skills/mule-flows/scripts/mule_lint.py ."}, "ok"),
+        *_call("c3", "bash", {"command": "python3 /p/scripts/dw_run.py --name a\\ b"}, "ok"),
+        *_call("c4", "bash", {"command": "python3 /p/scripts/dw_run.py a\\; python3 -c 1"}, "ok"),
         *_end(),
     ]
-    assert eval_run.other_python(eval_copilot.normalize(raw, REPORT)) == ["python3 -c 'import urllib.request'"]
+    assert eval_run.other_python(eval_copilot.normalize(raw, REPORT)) == [
+        "python3 -c 'import urllib.request'",
+        "python3 /p/scripts/dw_run.py a\\; python3 -c 1",
+    ]
 
 
 def test_command_keeps_the_agent_to_the_run(tmp_path: Path):

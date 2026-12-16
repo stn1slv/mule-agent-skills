@@ -487,17 +487,19 @@ def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
 # The plugin's check scripts as a command names them; eval_audit counts the same calls as checks.
 CHECK_SCRIPTS = re.compile(r"(mule_lint|mule_validate|munit_run|dw_run|project_check|conventions)\.py")
 PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
+ESCAPED_SPACE = "\x00"  # stands for "\\ " while shlex splits the line
 SHELL_OPERATORS = ";&|()<>\n"
 
 
 def shell_commands(command: str) -> list[list[str]]:
     """The simple commands of a shell line, each as its words without quotes; [] when it cannot be read.
 
-    This reads only plain shell: a backslash or a here-document makes the line unknown, so text
-    is never taken for a command that ran.
+    This reads only plain shell: a here-document or a backslash makes the line unknown, so text
+    is never taken for a command that ran. The one backslash it reads is an escaped space in a word.
     """
-    if "\\" in command or "<<" in command:
+    if "\\" in command.replace("\\ ", "") or "<<" in command:
         return []
+    command = command.replace("\\ ", ESCAPED_SPACE)
     lexer = shlex.shlex(command, posix=False, punctuation_chars=SHELL_OPERATORS)  # keeps quotes, so ';' is a word
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -515,7 +517,8 @@ def shell_commands(command: str) -> list[list[str]]:
         elif target:
             target = False
         else:
-            commands[-1].append(word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word)
+            word = word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word
+            commands[-1].append(word.replace(ESCAPED_SPACE, " "))
     for words_ in commands:
         while words_ and "=" in words_[0].split("/")[0]:  # VAR=value before the program
             words_.pop(0)

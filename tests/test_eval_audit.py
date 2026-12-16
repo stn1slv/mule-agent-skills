@@ -254,8 +254,9 @@ def test_only_python_running_a_check_script_is_a_check(tmp_path):
         ("cd x && PYTHONPATH=a python3 -B x/mule_lint.py --project .", "ok", False),
         ("python3 x/dw_run.py --script 'a; b | c' | head", "ok", False),  # separators inside quotes
         ("python3 x/mule_lint.py \\\n  --project .", "ok", False),  # any backslash: unknown
+        ("python3 x/munit_run.py --test my\\ test.xml", "ok", False),  # but an escaped space is read
     )
-    assert eval_audit.audit_run(make_run(tmp_path, ran, name="b"))["checks"]["runs"] == 2
+    assert eval_audit.audit_run(make_run(tmp_path, ran, name="b"))["checks"]["runs"] == 3
 
 
 def test_a_chained_command_of_any_kind_clears_the_state(tmp_path):
