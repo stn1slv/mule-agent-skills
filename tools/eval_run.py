@@ -30,6 +30,9 @@ and loads it with --plugin-dir, so the agent never sees a path into the
 repository. The agent may then also call the plugin's skills, read the plugin
 folder and run the skill scripts there. Both conditions get the same prompt.
 meta.json records the plugin's hash and the Skill calls that ran.
+
+With --agent copilot the run uses GitHub Copilot CLI instead; eval_copilot.py describes how that run is isolated
+and how its events are read.
 """
 
 from __future__ import annotations
@@ -52,6 +55,7 @@ from pathlib import Path
 from typing import Any
 
 import build
+import eval_copilot
 import eval_grade
 import eval_triage
 import mule_validate
@@ -535,6 +539,29 @@ def check_script(command: str) -> str | None:
     return None
 
 
+def other_python(events: list[dict[str, Any]]) -> list[str]:
+    """Bash calls that ran Python with something other than a plugin check script, such as python3 -c.
+
+    The Copilot runs allow python3 as a whole (eval_copilot), so these are the calls to read for network use.
+    """
+    denied = _denied(events)
+    found = []
+    for event in events:
+        if event.get("type") != "assistant":
+            continue
+        for block in (event.get("message") or {}).get("content") or []:
+            if not isinstance(block, dict) or block.get("type") != "tool_use" or block.get("name") != "Bash":
+                continue
+            raw = block.get("input")
+            command = str(raw.get("command", "")) if isinstance(raw, dict) else ""
+            if str(block.get("id")) in denied or not command:
+                continue
+            runs_python = any(PYTHON.fullmatch(os.path.basename(words[0])) for words in shell_commands(command))
+            if (runs_python or "python" in command) and check_script(command) is None:
+                found.append(command[:300])
+    return found
+
+
 def _denied(events: list[dict[str, Any]]) -> set[str]:
     """Ids of tool calls that the permission mode refused: they never ran."""
     denied = set()
@@ -639,6 +666,7 @@ def outside_paths(
     cli_tmp: Path | None = None,
     config_dir: Path | None = None,
     java_tmp: Path | None = None,
+    extra_roots: tuple[Path, ...] = (),
 ) -> list[str]:
     """Paths named by the tool calls that ran which lie outside the workspace and the allowed tool folders.
 
@@ -647,11 +675,12 @@ def outside_paths(
     exists, because it may be a search pattern such as "/api/"; with existing=False only the Bash words that
     name nothing are listed. A wildcard pattern is judged by its part before the first wildcard.
     The local Maven repository and the run's Python interpreter with its library also count as inside, because the
-    sandbox lets the run read them (see _python_roots).
+    sandbox lets the run read them (see _python_roots). extra_roots are more folders of the run's own, such as
+    Copilot's home folder for the run.
     """
     allowed = [workspace, cli_temp_folder(workspace), MAVEN_HOME, JAVA_HOME, Path("/dev/null")]
     allowed += [Path.home() / ".m2" / "repository", *_python_roots()]
-    extra = [path for path in (plugin, cli_tmp, java_tmp) if path is not None]
+    extra = [path for path in (plugin, cli_tmp, java_tmp, *extra_roots) if path is not None]
     if config_dir is not None:
         extra.append(cli_project_folder(config_dir, workspace))
     roots = [p.resolve() for p in (*allowed, *extra)]
@@ -910,16 +939,32 @@ def main(argv: list[str] | None = None) -> int:
         "--max-tokens", type=int, default=1_000_000, help="tokens (input, cache and output) a run may use"
     )
     parser.add_argument("--home", type=Path, default=DEFAULT_HOME, help="folder with claude-config/ and runs/")
+    parser.add_argument("--agent", choices=["claude", "copilot"], default="claude", help="the CLI that runs the agent")
+    parser.add_argument("--reasoning-effort", help="Copilot only: the model's reasoning effort, such as high")
+    parser.add_argument(
+        "--max-ai-credits", type=int, default=300, help="Copilot only: AI credits a run may use (it has no token meter)"
+    )
     args = parser.parse_args(argv)
     for problem in tool_problems(MAVEN_HOME, JAVA_HOME):
         parser.error(problem)
     task_dir: Path = args.task.resolve()
     args.home = args.home.expanduser().resolve()  # the agent runs elsewhere, so relative paths would change meaning
     task = json.loads((task_dir / "task.json").read_text(encoding="utf-8"))
+    copilot = args.agent == "copilot"
     config_dir = args.home / "claude-config"
-    if not config_dir.is_dir():
+    if not copilot and not config_dir.is_dir():
         parser.error(f"no clean configuration folder at {config_dir}: log in there first")
-    run_id = f"{task['id']}-{args.condition}-{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    executable = shutil.which("copilot") if copilot else None
+    if copilot and executable is None:
+        parser.error("no copilot on PATH")
+    token = ""
+    if copilot:
+        found = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=False)  # noqa: S607
+        token = found.stdout.strip()
+        if found.returncode != 0 or not token:
+            parser.error("no GitHub login for Copilot: run gh auth login")
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    run_id = f"{task['id']}-{args.condition}{'-copilot' if copilot else ''}-{stamp}"
     run_dir = args.home / "runs" / run_id
     workspace = run_dir / "workspace"
     shutil.copytree(task_dir / "starter", workspace)
@@ -932,24 +977,48 @@ def main(argv: list[str] | None = None) -> int:
     java_tmp, cli_tmp = run_dir / "tmp", run_dir / "cli-tmp"
     java_tmp.mkdir()
     cli_tmp.mkdir()
-    settings = run_dir / "sandbox-settings.json"  # a file: the list of denied /tmp entries can be long
-    try:
-        sandbox = sandbox_settings(workspace, java_tmp, cli_tmp, plugin)
-    except SandboxError as err:
-        parser.error(str(err))
-    settings.write_text(json.dumps(sandbox, indent=2), encoding="utf-8")
-    command = agent_command(prompt, args.model, workspace, plugin, settings)
-    log = run_dir / "events.jsonl"
     env = agent_environment(config_dir, java_tmp, cli_tmp)
+    copilot_home = run_dir / "copilot-home"
+    usage_file = run_dir / "copilot-usage.json"
+    if copilot:
+        copilot_home.mkdir()
+        (copilot_home / "settings.json").write_text(
+            json.dumps(eval_copilot.settings(Path.home()), indent=2) + "\n", encoding="utf-8"
+        )
+        maven_settings = run_dir / "maven-settings.xml"
+        maven_settings.write_text("<settings/>\n", encoding="utf-8")
+        agent_env = eval_copilot.environment(env, copilot_home, cli_tmp, maven_settings, token)
+        command = eval_copilot.command(
+            str(executable), prompt, args.model, args.reasoning_effort, plugin, usage_file, args.max_ai_credits
+        )
+    else:
+        settings = run_dir / "sandbox-settings.json"  # a file: the list of denied /tmp entries can be long
+        try:
+            sandbox = sandbox_settings(workspace, java_tmp, cli_tmp, plugin)
+        except SandboxError as err:
+            parser.error(str(err))
+        settings.write_text(json.dumps(sandbox, indent=2), encoding="utf-8")
+        command = agent_command(prompt, args.model, workspace, plugin, settings)
+        agent_env = env
+    log = run_dir / "events.jsonl"
     unresolved = preflight(task_dir / "starter", env)
     if unresolved is not None:
         # Nothing the agent does could build this starter; a run would measure the machine, not the agent.
         parser.error(f"pre-flight: the starter cannot resolve its dependencies offline without settings: {unresolved}")
-    outcome = run_agent(command, workspace, env, args.timeout, log, args.max_tokens)
+    outcome = run_agent(command, workspace, agent_env, args.timeout, log, None if copilot else args.max_tokens)
     events = read_events(run_dir / "events.jsonl")
-    own = {"cli_tmp": cli_tmp, "config_dir": config_dir, "java_tmp": java_tmp}
-    outside = outside_paths(events, workspace, plugin, **own)
-    missing = outside_paths(events, workspace, plugin, existing=False, **own)
+    copilot_usage = None
+    if copilot:
+        if usage_file.is_file():
+            copilot_usage = json.loads(usage_file.read_text(encoding="utf-8"))
+        events = eval_copilot.normalize(events, copilot_usage)
+        lines = "".join(json.dumps(event) + "\n" for event in events)
+        (run_dir / "events-claude-shape.jsonl").write_text(lines, encoding="utf-8")
+        outcome["streamed_tokens"] = None  # Copilot's stream has no input token counts
+    own = {"cli_tmp": cli_tmp, "config_dir": None if copilot else config_dir, "java_tmp": java_tmp}
+    roots = (copilot_home,) if copilot else ()
+    outside = outside_paths(events, workspace, plugin, extra_roots=roots, **own)
+    missing = outside_paths(events, workspace, plugin, existing=False, extra_roots=roots, **own)
     foreign = foreign_context(events, plugin_name(plugin))
     classes = eval_triage.triage(outside, workspace, eval_triage.tool_roots(MAVEN_HOME, JAVA_HOME))
     snapshot = workspace_snapshot(workspace, task_dir / "starter")  # before grading, which works on a copy
@@ -962,7 +1031,7 @@ def main(argv: list[str] | None = None) -> int:
         "model": args.model,
         "cli_version": version,
         "timeout": args.timeout,
-        "max_tokens": args.max_tokens,
+        "max_tokens": None if copilot else args.max_tokens,
         "plugin_sha256": digest,
         **outcome,
         **summarize(events),
@@ -970,6 +1039,17 @@ def main(argv: list[str] | None = None) -> int:
         "outside_names_not_found": missing,
         "foreign_context": foreign,
         "outside_classes": {name: count for name, count in classes.items() if count},
+        **(
+            {
+                "agent": "copilot",
+                "reasoning_effort": args.reasoning_effort,
+                "max_ai_credits": args.max_ai_credits,
+                "ai_credits": eval_copilot.ai_credits(copilot_usage),
+                "other_python": other_python(events),
+            }
+            if copilot
+            else {}
+        ),
         "stopped_early": stop_cause(events, outcome["stopped_by"]),
         "calls": call_counts(events),
         "workspace": snapshot_counts(snapshot),
@@ -986,6 +1066,7 @@ def main(argv: list[str] | None = None) -> int:
         "cli_version": version,
         "streamed_tokens": outcome["streamed_tokens"],
         **cli_tokens(meta["usage"]),
+        **({"ai_credits": meta["ai_credits"]} if copilot else {}),
         "seconds": outcome["seconds"],
         "success": graded["success"],
         "score": graded.get("score"),
