@@ -691,6 +691,72 @@ def _python_roots() -> list[Path]:
     return [root for root in roots if not _inside(root.resolve(), [home])]
 
 
+def temp_state(base: Path | None = None) -> dict[str, tuple[int, int]]:
+    """The entries of /tmp with their change time and size, except Claude Code's own folders.
+
+    Claude Code keeps the output of commands in claude, claude-<uid> and claude-host-<uid>, and its messaging socket in
+    cc-socks and cc-socks-<uid>; the start event names that socket, so a change there would count for the run.
+    """
+    base = base or Path("/tmp").resolve()  # noqa: S108  # read to find what a run wrote there
+    uid = os.getuid()
+    own = {"claude", f"claude-{uid}", f"claude-host-{uid}", "cc-socks", f"cc-socks-{uid}"}
+    found: dict[str, tuple[int, int]] = {}
+    with contextlib.suppress(OSError):
+        for entry in base.iterdir():
+            if entry.name in own:
+                continue
+            with contextlib.suppress(OSError):
+                info = entry.lstat()
+                found[entry.name] = (info.st_mtime_ns, info.st_size)
+    return found
+
+
+def temp_written(
+    before: dict[str, tuple[int, int]],
+    after: dict[str, tuple[int, int]],
+    text: str,
+    base: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    """Entries of /tmp that are new or changed after the run: those the run's events name, and the others.
+
+    The audit of tool calls misses a file that a program started by the agent writes, such as the log of a local
+    stub server whose path stands in a script. /tmp is shared with every other program on the machine, so an entry
+    counts for the run only when its full path appears in the run's events; the others are listed apart. A path
+    that the run builds at run time does not appear and is not found this way.
+    """
+    base = base or Path("/tmp").resolve()  # noqa: S108
+    aliases = {str(base), str(base.resolve())}
+    if str(base.resolve()) == str(Path("/tmp").resolve()):  # noqa: S108
+        aliases.add("/tmp")  # noqa: S108
+    named: list[str] = []
+    others: list[str] = []
+    for name in sorted(after):
+        if before.get(name) == after[name]:
+            continue
+        pattern = "|".join(re.escape(f"{alias}/{name}") for alias in sorted(aliases))
+        if re.search(f"(?:{pattern})(?![\\w.-])", text):
+            named.append(str(base / name))
+        else:
+            others.append(str(base / name))
+    return named, others
+
+
+def move_temp_files(written: list[str], before: dict[str, tuple[int, int]], target: Path) -> list[str]:
+    """Move the entries the run created in /tmp into its folder, so that no later run can read them.
+
+    An entry that existed before the run is left in place: it is not the run's own.
+    """
+    moved: list[str] = []
+    for path in written:
+        if Path(path).name in before:
+            continue
+        target.mkdir(exist_ok=True)
+        with contextlib.suppress(OSError):
+            shutil.move(path, str(target / Path(path).name))
+            moved.append(path)
+    return moved
+
+
 def outside_paths(
     events: list[dict[str, Any]],
     workspace: Path,
@@ -1041,6 +1107,7 @@ def main(argv: list[str] | None = None) -> int:
     if unresolved is not None:
         # Nothing the agent does could build this starter; a run would measure the machine, not the agent.
         parser.error(f"pre-flight: the starter cannot resolve its dependencies offline without settings: {unresolved}")
+    temp_before = temp_state()
     outcome = run_agent(command, workspace, agent_env, args.timeout, log, None if copilot else args.max_tokens)
     events = read_events(run_dir / "events.jsonl")
     copilot_usage = None
@@ -1056,6 +1123,8 @@ def main(argv: list[str] | None = None) -> int:
     outside = outside_paths(events, workspace, plugin, extra_roots=roots, **own)
     missing = outside_paths(events, workspace, plugin, existing=False, extra_roots=roots, **own)
     foreign = foreign_context(events, plugin_name(plugin))
+    temp_named, temp_others = temp_written(temp_before, temp_state(), log.read_text(encoding="utf-8", errors="replace"))
+    temp_moved = move_temp_files(temp_named, temp_before, run_dir / "tmp-moved")
     classes = eval_triage.triage(outside, workspace, eval_triage.tool_roots(MAVEN_HOME, JAVA_HOME))
     snapshot = workspace_snapshot(workspace, task_dir / "starter")  # before grading, which works on a copy
     (run_dir / "workspace.json").write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
@@ -1074,6 +1143,9 @@ def main(argv: list[str] | None = None) -> int:
         "outside_paths": outside,
         "outside_names_not_found": missing,
         "foreign_context": foreign,
+        "temp_written": temp_named,
+        "temp_moved": temp_moved,
+        "temp_changed_not_named": temp_others,
         "outside_classes": {name: count for name, count in classes.items() if count},
         **(
             {
@@ -1089,7 +1161,7 @@ def main(argv: list[str] | None = None) -> int:
         "stopped_early": stop_cause(events, outcome["stopped_by"]),
         "calls": call_counts(events),
         "workspace": snapshot_counts(snapshot),
-        "valid": not outside and not foreign,
+        "valid": not outside and not foreign and not temp_named,
     }
     (run_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     maven = mule_validate.select_maven(task_dir, str(MAVEN_HOME / "bin" / "mvn"))

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -1135,3 +1136,28 @@ def test_the_prompt_ends_with_the_harness_note():
     prompt = eval_run.task_prompt("Change the flow.\n\n")
     assert prompt.startswith("Change the flow.\n\nNote from the test harness:")
     assert prompt.endswith("keep working.\n")
+
+
+def test_temp_check_counts_only_entries_the_run_names(tmp_path):
+    base = tmp_path / "tmp"
+    base.mkdir()
+    (base / "old-shared.log").write_text("other program\n", encoding="utf-8")
+    (base / "old-ours.log").write_text("before\n", encoding="utf-8")
+    (base / f"claude-{os.getuid()}").mkdir()
+    before = eval_run.temp_state(base)
+    (base / "stub.log").write_text("written by a stub the agent started\n", encoding="utf-8")
+    (base / "unrelated.sock").write_text("another session\n", encoding="utf-8")
+    (base / "old-ours.log").write_text("overwritten by the run\n", encoding="utf-8")
+    (base / "stub.log.bak").write_text("named only as a longer name\n", encoding="utf-8")
+    (base / f"claude-{os.getuid()}" / "out").write_text("the CLI's own output\n", encoding="utf-8")
+    own = f"{base}/claude-{os.getuid()}/out"
+    events = f'{{"content": "LOG = \\"{base}/stub.log\\"; cat {base}/old-ours.log; ls {own}"}}'
+    named, others = eval_run.temp_written(before, eval_run.temp_state(base), events, base)
+    assert named == [str(base / "old-ours.log"), str(base / "stub.log")]
+    assert others == [str(base / "stub.log.bak"), str(base / "unrelated.sock")]
+    (tmp_path / "run").mkdir()
+    moved = eval_run.move_temp_files(named, before, tmp_path / "run" / "tmp-moved")
+    assert moved == [str(base / "stub.log")]  # the overwritten file existed before the run, so it stays
+    assert (tmp_path / "run" / "tmp-moved" / "stub.log").is_file()
+    assert (base / "old-ours.log").is_file()
+    assert not (base / "stub.log").exists()
