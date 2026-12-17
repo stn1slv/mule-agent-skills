@@ -805,7 +805,7 @@ def check_sources(
                 effect = (
                     "the application does not start in that environment"
                     if "placeholder" in kinds
-                    else f"p('{key}') returns null there without an error"
+                    else f"p('{'secure::' if source.secure else ''}{key}') returns null there without an error"
                 )
                 findings.append(
                     Finding(

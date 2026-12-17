@@ -391,6 +391,75 @@ def test_a_dependency_version_from_a_missing_parent_reads_every_local_version(pr
     assert findings(project, "dw-module") == []
 
 
+POM = '<project xmlns="http://maven.apache.org/POM/4.0.0">{}</project>'
+IMPORT_SHARED = '<flow name="a"><logger message="#[import lib::Shared output json --- {}]"/></flow>'
+
+
+def test_managed_versions_resolve_project_properties_and_keep_the_parent_version(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "4.0.0", "lib/Shared.dwl")
+    parent = repository / "com" / "example" / "parent" / "1.0.0"
+    parent.mkdir(parents=True)
+    (parent / "parent-1.0.0.pom").write_text(
+        POM.format(
+            "<groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version>"
+            "<dependencyManagement><dependencies><dependency><groupId>${project.groupId}</groupId>"
+            "<artifactId>dw-lib</artifactId><version>4.0.0</version></dependency></dependencies>"
+            "</dependencyManagement>"
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        POM.format(
+            "<parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version>"
+            "<relativePath/></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency>"
+            "<groupId>com.example</groupId><artifactId>dw-lib</artifactId><scope>compile</scope></dependency>"
+            "</dependencies></dependencyManagement><dependencies><dependency><groupId>com.example</groupId>"
+            "<artifactId>dw-lib</artifactId><classifier>mule-plugin</classifier></dependency></dependencies>"
+        ),
+    )
+    config(project, IMPORT_SHARED)
+    assert findings(project, "dw-module") == []
+
+
+def test_an_empty_relative_path_skips_the_parent_folder_and_a_cycle_stops(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "5.0.0", "lib/Shared.dwl")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    # A POM in the parent folder with the parent's artifactId would supply the module, but <relativePath/> is
+    # empty, so Maven, and the check, read only the repository, where this parent is missing.
+    (project.parent / "pom.xml").write_text(
+        POM.format(
+            "<groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version><dependencies>"
+            "<dependency><groupId>com.example</groupId><artifactId>dw-lib</artifactId><version>5.0.0</version>"
+            "<classifier>mule-plugin</classifier></dependency></dependencies>"
+        ),
+        encoding="utf-8",
+    )
+    write(
+        project,
+        "pom.xml",
+        POM.format(
+            "<parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version>"
+            "<relativePath/></parent><artifactId>app</artifactId>"
+        ),
+    )
+    config(project, IMPORT_SHARED)
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["lib::Shared"]
+    write(
+        project,
+        "pom.xml",
+        POM.format(
+            "<parent><groupId>com.example</groupId><artifactId>app</artifactId><version>1</version>"
+            "<relativePath>.</relativePath></parent><artifactId>app</artifactId>"
+        ),
+    )
+    assert mule_lint.dependency_modules(project) == set()
+
+
 def test_only_dataweave_element_text_is_read_as_dataweave(project):
     config(
         project,
@@ -909,9 +978,19 @@ def set_variable(name: str, script: str) -> str:
             id="read, then clear, with a header",
         ),
         pytest.param(
-            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 0 + 1")),
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "(vars.a default 0) + 1")),
             [],
             id="the same default either way",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 0 + 1")),
+            ["a"],
+            id="default binds less tightly than plus",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "1 + vars.a default 0")),
+            ["a"],
+            id="an operator before the read",
         ),
         pytest.param(
             transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 1")),

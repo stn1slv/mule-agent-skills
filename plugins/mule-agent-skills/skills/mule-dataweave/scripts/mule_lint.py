@@ -748,8 +748,10 @@ def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
     """The POM and its parents, nearest first: a parent from relativePath (default ../pom.xml) or the local
     repository. Stops at a parent that cannot be found, and after 10 levels."""
     chain: list[ET.Element] = []
+    seen: set[Path] = set()
     current: Path | None = pom
-    while current is not None and len(chain) < 10:
+    while current is not None and len(chain) < 10 and current.resolve() not in seen:
+        seen.add(current.resolve())
         try:
             root = ET.parse(current).getroot()  # noqa: S314  # the project's own POM or one in the local repository
         except (OSError, ET.ParseError):
@@ -762,8 +764,11 @@ def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
         group, artifact, version = (
             (parent.findtext(f"{ns}{name}") or "").strip() for name in ("groupId", "artifactId", "version")
         )
+        if not (group and artifact and version):
+            break
         candidates = [repository.joinpath(*group.split("."), artifact, version, f"{artifact}-{version}.pom")]
-        relative = (parent.findtext(f"{ns}relativePath") or "../pom.xml").strip()
+        element = parent.find(f"{ns}relativePath")  # an empty <relativePath/> means: only the repository
+        relative = "../pom.xml" if element is None else (element.text or "").strip()
         if relative:
             local = current.parent / relative
             candidates.insert(0, local / "pom.xml" if local.is_dir() else local)
@@ -783,23 +788,25 @@ def dependency_modules(project: Path) -> set[str]:
     """DataWeave modules in the jars of the project's dependencies that are in the local Maven repository.
 
     Dependencies, versions and properties also come from parent POMs found next to the project or in the local
-    repository. Only the local repository is read, never the network; a dependency whose version cannot be
-    resolved is skipped.
+    repository. Only the local repository is read, never the network. For a dependency whose version cannot
+    be resolved, every local version of the artifact is read.
     """
     repository = _local_repository()
     chain = _pom_chain(project / "pom.xml", repository)
     properties: dict[str, str] = {}
-    managed: dict[tuple[str, str], str] = {}
+    managed_raw: list[tuple[str, str, str]] = []  # (groupId, artifactId, version) as written, farthest POM first
     dependencies: list[tuple[ET.Element, str]] = []
     for root in reversed(chain):  # the nearest POM wins
         ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
         properties.update({c.tag[len(ns) :]: (c.text or "").strip() for c in root.findall(f"{ns}properties/*")})
-        for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency"):
-            key = (
+        managed_raw.extend(
+            (
                 (dependency.findtext(f"{ns}groupId") or "").strip(),
                 (dependency.findtext(f"{ns}artifactId") or "").strip(),
+                (dependency.findtext(f"{ns}version") or "").strip(),
             )
-            managed[key] = (dependency.findtext(f"{ns}version") or "").strip()
+            for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency")
+        )
         dependencies += [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
     if chain:  # project.* names the project itself, with values it inherits from its parent
         ns = chain[0].tag[: chain[0].tag.index("}") + 1] if chain[0].tag.startswith("{") else ""
@@ -814,6 +821,10 @@ def dependency_modules(project: Path) -> set[str]:
             text = re.sub(r"\$\{([^}]+)\}", lambda m: properties.get(m.group(1), m.group(0)), text)
         return text
 
+    managed: dict[tuple[str, str], str] = {}
+    for group, artifact, version in managed_raw:
+        if version:  # an entry without a version, such as one that only sets a scope, keeps the earlier version
+            managed[(resolve(group), resolve(artifact))] = version
     modules: set[str] = set()
     for dependency, ns in dependencies:
         group, artifact, version, classifier = (
@@ -1165,7 +1176,7 @@ def _expression(script: str) -> str:
     return " ".join(body.split())
 
 
-def _same_either_way(setter: str, name: str, after_read: str) -> bool:
+def _same_either_way(setter: str, name: str, before_read: str, after_read: str) -> bool:
     """The read gets the same value before and after the setter: it sets null (read, then clear), or it is
     vars.<name> default <literal> and the read uses the same default."""
     expression = _expression(setter)
@@ -1174,7 +1185,10 @@ def _same_either_way(setter: str, name: str, after_read: str) -> bool:
     found = re.fullmatch(rf"vars\s*\.\s*{re.escape(name)}\s+default\s+({LITERAL})", expression)
     if not found:
         return False
-    return re.match(rf"\s+default\s+{re.escape(found.group(1))}(?![\w.])", after_read) is not None
+    # default binds less tightly than +, ++, as and most other operators, so the read must stand alone:
+    # vars.x default 0 + 1 is vars.x default (0 + 1), and 1 + vars.x default 0 is (1 + vars.x) default 0.
+    after = re.match(rf"\s+default\s+{re.escape(found.group(1))}\s*(?:[,)\]}}]|$)", after_read)
+    return after is not None and re.search(r"(?:^|[(\[{,:=])\s*$", before_read) is not None
 
 
 def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[Finding]:
@@ -1193,7 +1207,8 @@ def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[
                     name = match.group("name") or match.group("quoted") or match.group("key")
                     if masked[match.start()] == " " or name == owner or name not in set_here or name in reported:
                         continue  # inside a string or comment, the script's own variable, or set elsewhere
-                    if _same_either_way(setters.get(name, ""), name, with_strings[match.end() :]):
+                    before, after = with_strings[: match.start()], with_strings[match.end() :]
+                    if _same_either_way(setters.get(name, ""), name, _expression(before), after):
                         continue
                     reported.add(name)
                     message = (
