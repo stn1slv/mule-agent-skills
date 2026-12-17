@@ -478,14 +478,15 @@ def _flow_items(text: str) -> list[str]:
             current = ""
             continue
         current += char
-    return [*items, current.strip()] if current.strip() or items else items
+    return [*items, current.strip()] if current.strip() else items  # YAML allows a trailing comma
 
 
 def _not_text(item: str) -> bool:
     """A list item without quotes that YAML reads as a number, boolean, null or date (an empty item is null)."""
     item = item.strip()
-    if item[:1] in "'\"" or (":" in item.split("#", 1)[0] and not re.fullmatch(r"[\d:.]+", item)):
-        return False  # quoted, or a map item such as "- name: x"
+    if item[:1] in "'\"":
+        return False
+    # A map item such as "- name: x" matches no pattern, so it is not reported.
     return not item or any(pattern.fullmatch(item) for pattern in NOT_STRING)
 
 

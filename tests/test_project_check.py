@@ -114,6 +114,8 @@ def test_values_that_yaml_does_not_read_as_text_stop_the_start(tmp_path, value, 
         pytest.param('carrier:\n  host: "a"\n  codes: ["400", \'404\', "a,b"]\n', None, id="quoted"),
         pytest.param('carrier:\n  host: "a"\n  codes:\n    - alpha\n    - beta\n', None, id="text items"),
         pytest.param('carrier:\n  host: "a"\n  items:\n    - name: x\n', None, id="a map item"),
+        pytest.param('carrier:\n  host: "a"\n  at:\n    - 2026-01-01T12:00:00Z\n', 4, id="a timestamp"),
+        pytest.param('carrier:\n  host: "a"\n  codes: ["400", "404",]\n', None, id="a trailing comma"),
     ],
 )
 def test_a_list_item_that_is_not_text_is_an_error(tmp_path, yaml, line):
