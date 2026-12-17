@@ -53,6 +53,12 @@ With `--agent copilot`, GitHub Copilot CLI runs the agent instead (paid in AI cr
 
 Runs are stored in `~/.cache/mulesoft-skills-eval/runs/<run id>/`: the agent's event stream, its final workspace, `meta.json` (versions, limits, usage as the CLI reports it, timing, audit, plugin hash and Skill calls), `workspace.json` and `grade.json`. The line the runner prints holds `valid`, `stopped_early`, `cli_version`, both token meters and the grade, for a batch script to copy into its result file.
 
+Run a batch from a plan file (paid like the runs it starts). The plan names the agent, the model, the tasks, the arms (each a condition and, if needed, another checkout whose plugin the arm runs), the runs in their frozen order, the budget and the result file; the docstring of `tools/eval_batch.py` shows the format. Before each run the batch reads the plan again, so a raised cap or `"paused": true` takes effect at the next run. It skips runs that already have a result line, so a stopped batch continues where it stopped, and it stops on its own when the budget would be passed, when a run made no model request (often the network), at a usage limit or API error, and when the CLI version changes. A run that stopped early keeps its line and runs again on the next start. To stop a run that is under way, stop the batch and its child processes (the runner, `eval_run.py` and the agent); the run writes no line and runs again on the next start. `eval_results.py` compares one baseline arm with one skill arm, so a file with two skill arms is split by arm first. The output shows no scores unless `--show-scores` is given. `--dry-run` lists the runs still to do.
+
+```
+uv run python tools/eval_batch.py <plan.json> [--dry-run] [--show-scores]
+```
+
 Summarize result files (one JSON object per run and line, as a batch writes them; each file has its own round numbers): success per condition, paired outcomes with an exact sign test, and token overhead as the ratio of means, the mean and the median of the paired ratios. Records that are excluded, invalid, not graded or incomplete are listed apart, and two counted records for the same run in one file stop the tool with exit code 2. `used_total`, the running total of a batch, is never used. Records with `stopped_early` are listed apart, and the summary warns when the counted runs of one file name more than one `cli_version`.
 
 ```
