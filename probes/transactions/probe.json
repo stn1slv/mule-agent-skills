@@ -1,5 +1,5 @@
 {
-  "description": "Transactions in a try scope (Derby, VM, HTTP): rollback with on-error-propagate and the default handler, commit with on-error-continue (also after a real SQL error), NOT_SUPPORTED operations and HTTP calls outside the rollback, VM publish rolled back, DB and VM in one LOCAL transaction, a continuing called flow, an insert in on-error-propagate, parallel-foreach, scatter-gather and until-successful inside, a select read after the try.",
+  "description": "Transactions on Derby, VM and HTTP: which error handler commits or rolls back (also after a SQL error, in a called flow, in an inner try), NOT_SUPPORTED operations and HTTP calls outside the rollback, VM publish with the default action, a second resource in a local transaction, nested ALWAYS_BEGIN and BEGIN_OR_JOIN, parallel-foreach, scatter-gather and until-successful inside (with commit controls), a select read after the try, a transactional vm:listener with a redelivery policy and with a catch-all on-error-continue.",
   "claims": [
     "skills/mule-flows/references/transactions-and-restarts.md"
   ],

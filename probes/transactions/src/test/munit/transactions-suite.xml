@@ -68,7 +68,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <munit:test name="t13-scatter-gather-in-transaction"><munit:execution><flow-ref name="scatter-gather-in-transaction"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'PROBE:FAIL', rows: 0}]"/></munit:validation></munit:test>
   <munit:test name="t14-until-successful-in-transaction"><munit:execution><flow-ref name="until-successful-in-transaction"/></munit:execution>
-    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'PROBE:FAIL', rows: 0}]"/></munit:validation></munit:test>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'MULE:RETRY_EXHAUSTED', rows: 0}]"/></munit:validation></munit:test>
   <munit:test name="t15-select-read-after-try"><munit:execution><flow-ref name="select-read-after-try"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[[5]]"/></munit:validation></munit:test>
   <munit:test name="t16-transactional-listener-redelivery">
@@ -82,4 +82,27 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <munit-tools:assert-equals actual="#[{atExhaustion: vars.atExhaustion, secondLater: vars.secondLater}]" expected="#[{atExhaustion: 3, secondLater: 3}]"/>
     </munit:validation>
   </munit:test>
+  <munit:test name="t12b-parallel-foreach-committed"><munit:execution><flow-ref name="parallel-foreach-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[2]"/></munit:validation></munit:test>
+  <munit:test name="t13b-scatter-gather-committed"><munit:execution><flow-ref name="scatter-gather-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[2]"/></munit:validation></munit:test>
+  <munit:test name="t14b-until-successful-retries-committed"><munit:execution><flow-ref name="until-successful-retries-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[3]"/></munit:validation></munit:test>
+  <munit:test name="t17a-nested-always-begin"><munit:execution><flow-ref name="nested-always-begin"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'MULE:TRANSACTION', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t17b-nested-begin-or-join"><munit:execution><flow-ref name="nested-begin-or-join"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'PROBE:FAIL', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t18-audit-in-inner-propagate"><munit:execution><flow-ref name="audit-in-inner-propagate"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[0]"/></munit:validation></munit:test>
+  <munit:test name="t19-catch-all-continue-in-tx-listener">
+    <munit:enable-flow-sources><munit:enable-flow-source value="tx-listener-catch-all"/></munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="catch-all-run" target="first"/>
+      <munit-tools:sleep time="1000"/>
+      <flow-ref name="read-attempts2" target="secondLater"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[{first: vars.first, secondLater: vars.secondLater}]" expected="#[{first: 1, secondLater: 1}]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t14c-transaction-inside-until-successful"><munit:execution><flow-ref name="transaction-inside-until-successful"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{tries: 3, rows: 0}]"/></munit:validation></munit:test>
 </mule>

@@ -11,7 +11,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <db:generic-connection url="jdbc:derby:memory:probe;create=true" driverClassName="org.apache.derby.jdbc.EmbeddedDriver"/>
   </db:config>
   <vm:config name="vm">
-    <vm:queues><vm:queue queueName="out"/><vm:queue queueName="in"/></vm:queues>
+    <vm:queues><vm:queue queueName="out"/><vm:queue queueName="in"/><vm:queue queueName="in2"/></vm:queues>
   </vm:config>
   <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
   <http:request-config name="client"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
@@ -108,7 +108,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
   <flow name="vm-publish-rolled-back">
     <try>
       <try transactionalAction="ALWAYS_BEGIN">
-        <vm:publish config-ref="vm" queueName="out" transactionalAction="ALWAYS_JOIN"><vm:content>#['m1']</vm:content></vm:publish>
+        <vm:publish config-ref="vm" queueName="out"><vm:content>#['m1']</vm:content></vm:publish>
         <raise-error type="PROBE:FAIL"/>
       </try>
       <error-handler><on-error-continue/></error-handler>
@@ -123,7 +123,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
   <!-- 6b. Control for 6: the same publish in a transaction that commits is delivered. -->
   <flow name="vm-publish-committed">
     <try transactionalAction="ALWAYS_BEGIN">
-      <vm:publish config-ref="vm" queueName="out" transactionalAction="ALWAYS_JOIN"><vm:content>#['m0']</vm:content></vm:publish>
+      <vm:publish config-ref="vm" queueName="out"><vm:content>#['m0']</vm:content></vm:publish>
     </try>
     <vm:consume config-ref="vm" queueName="out" timeout="1" timeoutUnit="SECONDS"/>
   </flow>
@@ -133,7 +133,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <try>
       <try transactionalAction="ALWAYS_BEGIN">
         <flow-ref name="insert-1"/>
-        <vm:publish config-ref="vm" queueName="out" transactionalAction="ALWAYS_JOIN"><vm:content>#['m2']</vm:content></vm:publish>
+        <vm:publish config-ref="vm" queueName="out"><vm:content>#['m2']</vm:content></vm:publish>
       </try>
       <set-payload value="no error"/>
       <error-handler><on-error-continue><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
@@ -214,7 +214,10 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <set-payload value="#[payload.ID]"/>
   </flow>
 
-  <!-- 12 to 14. Scopes inside the transaction: their inserts are rolled back with it (measured: no rows). -->
+  <!-- 12 to 14. Scopes inside the transaction: their inserts are rolled back with it (measured on Derby: no
+       rows). The controls below run the same scopes without the final error. until-successful fails on every
+       attempt here, so each retry inserts a row before its error: inside a transaction that commits, all 3 rows
+       stay (the failed attempts are not undone). -->
   <flow name="parallel-foreach-in-transaction">
     <try>
       <try transactionalAction="ALWAYS_BEGIN">
@@ -245,8 +248,11 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
   <flow name="until-successful-in-transaction">
     <try>
       <try transactionalAction="ALWAYS_BEGIN">
-        <until-successful maxRetries="1" millisBetweenRetries="10">
-          <flow-ref name="insert-1"/>
+        <until-successful maxRetries="2" millisBetweenRetries="10">
+          <os:retrieve key="tries" objectStore="calls" target="tries"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="tries" objectStore="calls"><os:value>#[vars.tries + 1]</os:value></os:store>
+          <db:insert config-ref="db"><db:sql>#["INSERT INTO t (id) VALUES ($(10 + vars.tries))"]</db:sql></db:insert>
+          <raise-error type="PROBE:RETRY" description="#['attempt ' ++ vars.tries]"/>
         </until-successful>
         <raise-error type="PROBE:FAIL"/>
       </try>
@@ -292,5 +298,124 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
   </flow>
   <flow name="read-attempts">
     <os:retrieve key="attempts" objectStore="calls"/>
+  </flow>
+  <!-- Controls for 12 to 14: the same scopes in a transaction that commits. -->
+  <flow name="parallel-foreach-committed">
+    <try transactionalAction="ALWAYS_BEGIN">
+      <parallel-foreach collection="#[[2, 3]]">
+        <db:insert config-ref="db"><db:sql>#["INSERT INTO t (id) VALUES ($(payload))"]</db:sql></db:insert>
+      </parallel-foreach>
+    </try>
+    <flow-ref name="count"/>
+  </flow>
+  <flow name="scatter-gather-committed">
+    <try transactionalAction="ALWAYS_BEGIN">
+      <scatter-gather>
+        <route><db:insert config-ref="db"><db:sql>INSERT INTO t (id) VALUES (2)</db:sql></db:insert></route>
+        <route><db:insert config-ref="db"><db:sql>INSERT INTO t (id) VALUES (3)</db:sql></db:insert></route>
+      </scatter-gather>
+    </try>
+    <flow-ref name="count"/>
+  </flow>
+  <flow name="until-successful-retries-committed">
+    <try transactionalAction="ALWAYS_BEGIN">
+      <try>
+        <until-successful maxRetries="2" millisBetweenRetries="10">
+          <os:retrieve key="tries" objectStore="calls" target="tries"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="tries" objectStore="calls"><os:value>#[vars.tries + 1]</os:value></os:store>
+          <db:insert config-ref="db"><db:sql>#["INSERT INTO t (id) VALUES ($(10 + vars.tries))"]</db:sql></db:insert>
+          <raise-error type="PROBE:RETRY"/>
+        </until-successful>
+        <error-handler><on-error-continue/></error-handler>
+      </try>
+    </try>
+    <flow-ref name="count"/>
+  </flow>
+
+  <!-- 17. A nested try with ALWAYS_BEGIN inside an active transaction: MULE:TRANSACTION. With BEGIN_OR_JOIN it
+       joins, and a later error rolls back both inserts. -->
+  <flow name="nested-always-begin">
+    <try>
+      <try transactionalAction="ALWAYS_BEGIN">
+        <flow-ref name="insert-1"/>
+        <try transactionalAction="ALWAYS_BEGIN">
+          <db:insert config-ref="db"><db:sql>INSERT INTO t (id) VALUES (2)</db:sql></db:insert>
+        </try>
+      </try>
+      <set-variable variableName="outcome" value="no error"/>
+      <error-handler><on-error-continue><set-variable variableName="outcome" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <flow-ref name="count"/>
+    <set-payload value="#[{outcome: vars.outcome, rows: payload}]"/>
+  </flow>
+  <flow name="nested-begin-or-join">
+    <try>
+      <try transactionalAction="ALWAYS_BEGIN">
+        <flow-ref name="insert-1"/>
+        <try transactionalAction="BEGIN_OR_JOIN">
+          <db:insert config-ref="db"><db:sql>INSERT INTO t (id) VALUES (2)</db:sql></db:insert>
+        </try>
+        <raise-error type="PROBE:FAIL"/>
+      </try>
+      <set-variable variableName="outcome" value="no error"/>
+      <error-handler><on-error-continue><set-variable variableName="outcome" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <flow-ref name="count"/>
+    <set-payload value="#[{outcome: vars.outcome, rows: payload}]"/>
+  </flow>
+
+  <!-- 18. An insert in the on-error-propagate of an inner try (INDIFFERENT) inside the transaction is rolled back
+       with it when the error propagates out of the try that began it (measured: no rows). -->
+  <flow name="audit-in-inner-propagate">
+    <try>
+      <try transactionalAction="ALWAYS_BEGIN">
+        <try>
+          <flow-ref name="insert-1"/>
+          <raise-error type="PROBE:FAIL"/>
+          <error-handler><on-error-propagate>
+            <db:insert config-ref="db"><db:sql>INSERT INTO t (id) VALUES (99)</db:sql></db:insert>
+          </on-error-propagate></error-handler>
+        </try>
+      </try>
+      <error-handler><on-error-continue/></error-handler>
+    </try>
+    <db:select config-ref="db"><db:sql>SELECT id FROM t ORDER BY id</db:sql></db:select>
+    <set-payload value="#[sizeOf(payload)]"/>
+  </flow>
+
+  <!-- 19. A catch-all on-error-continue in a transactional listener flow: the failing message is consumed after one
+       attempt, never redelivered. -->
+  <flow name="tx-listener-catch-all">
+    <vm:listener config-ref="vm" queueName="in2" transactionalAction="ALWAYS_BEGIN"/>
+    <os:retrieve key="attempts2" objectStore="calls" target="attempts"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="attempts2" objectStore="calls"><os:value>#[vars.attempts + 1]</os:value></os:store>
+    <raise-error type="PROBE:FAIL"/>
+    <error-handler><on-error-continue type="ANY"/></error-handler>
+  </flow>
+  <flow name="catch-all-run">
+    <vm:publish config-ref="vm" queueName="in2"><vm:content>#['c1']</vm:content></vm:publish>
+    <until-successful maxRetries="100" millisBetweenRetries="100">
+      <os:retrieve key="attempts2" objectStore="calls"/>
+    </until-successful>
+  </flow>
+  <flow name="read-attempts2">
+    <os:retrieve key="attempts2" objectStore="calls"/>
+  </flow>
+  <!-- 14c. The transaction inside the retry: each failed attempt rolls back on its own (measured: no rows). -->
+  <flow name="transaction-inside-until-successful">
+    <try>
+      <until-successful maxRetries="2" millisBetweenRetries="10">
+        <try transactionalAction="ALWAYS_BEGIN">
+          <os:retrieve key="tries" objectStore="calls" target="tries"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="tries" objectStore="calls"><os:value>#[vars.tries + 1]</os:value></os:store>
+          <db:insert config-ref="db"><db:sql>#["INSERT INTO t (id) VALUES ($(10 + vars.tries))"]</db:sql></db:insert>
+          <raise-error type="PROBE:RETRY"/>
+        </try>
+      </until-successful>
+      <error-handler><on-error-continue/></error-handler>
+    </try>
+    <os:retrieve key="tries" objectStore="calls" target="tries"/>
+    <flow-ref name="count"/>
+    <set-payload value="#[{tries: vars.tries, rows: payload}]"/>
   </flow>
 </mule>
