@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
-  <!-- Quoted list items are read as one text value joined by commas. Measured with the same flows: [400, 404]
-       or a block list with an unquoted 400 or true stops the start with "List of complex objects are not
-       supported as property values". -->
+  <!-- Quoted list items are read as one text value joined by commas; see yaml-list-unquoted for unquoted ones. -->
   <configuration-properties file="quoted.yaml"/>
   <flow name="read-p"><set-payload value="#[p('codes.quoted')]"/></flow>
   <flow name="read-placeholder"><set-payload value="${codes.quoted}"/></flow>

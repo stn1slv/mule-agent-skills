@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="list-suite.xml"/>
+  <munit:test name="t-p">
+    <munit:execution><flow-ref name="read-p"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['400,404']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-placeholder">
+    <munit:execution><flow-ref name="read-placeholder"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['400,404']"/></munit:validation>
+  </munit:test>
+</mule>
