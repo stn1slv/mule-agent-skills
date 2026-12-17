@@ -1,0 +1,8 @@
+{
+  "description": "Transactions in a try scope (Derby, VM, HTTP): rollback with on-error-propagate and the default handler, commit with on-error-continue (also after a real SQL error), NOT_SUPPORTED operations and HTTP calls outside the rollback, VM publish rolled back, DB and VM in one LOCAL transaction, a continuing called flow, an insert in on-error-propagate, parallel-foreach, scatter-gather and until-successful inside, a select read after the try.",
+  "claims": [
+    "skills/mule-flows/references/transactions-and-restarts.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}
