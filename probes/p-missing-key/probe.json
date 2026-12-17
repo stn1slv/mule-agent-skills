@@ -1,0 +1,7 @@
+{
+  "description": "p() for a key that no file defines: the application starts with every flow initialised, p() gives null when the flow runs, and p('key') default 30 gives 30.",
+  "claims": ["skills/mule-project/scripts/project_check.py"],
+  "check": "munit",
+  "options": ["--check-all-flows"],
+  "status": "passed"
+}
