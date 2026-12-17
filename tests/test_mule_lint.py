@@ -398,6 +398,7 @@ IMPORT_SHARED = '<flow name="a"><logger message="#[import lib::Shared output jso
 def test_managed_versions_resolve_project_properties_and_keep_the_parent_version(project, tmp_path, monkeypatch):
     repository = tmp_path / "repo"
     _jar(repository, "com.example", "dw-lib", "4.0.0", "lib/Shared.dwl")
+    _jar(repository, "com.example", "dw-lib", "9.0.0", "lib/OnlyInNine.dwl")  # read only if 4.0.0 is not resolved
     parent = repository / "com" / "example" / "parent" / "1.0.0"
     parent.mkdir(parents=True)
     (parent / "parent-1.0.0.pom").write_text(
@@ -421,8 +422,9 @@ def test_managed_versions_resolve_project_properties_and_keep_the_parent_version
             "<artifactId>dw-lib</artifactId><classifier>mule-plugin</classifier></dependency></dependencies>"
         ),
     )
-    config(project, IMPORT_SHARED)
-    assert findings(project, "dw-module") == []
+    nine = '<flow name="b"><logger message="#[import lib::OnlyInNine output json --- {}]"/></flow>'
+    config(project, IMPORT_SHARED + "\n" + nine)
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["lib::OnlyInNine"]
 
 
 def test_an_empty_relative_path_skips_the_parent_folder_and_a_cycle_stops(project, tmp_path, monkeypatch):
@@ -991,6 +993,11 @@ def set_variable(name: str, script: str) -> str:
             transform(set_variable("a", "vars.a default 0") + set_variable("b", "1 + vars.a default 0")),
             ["a"],
             id="an operator before the read",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "0 == vars.a default 0")),
+            ["a"],
+            id="a comparison before the read",
         ),
         pytest.param(
             transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 1")),

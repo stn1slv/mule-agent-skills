@@ -1188,7 +1188,7 @@ def _same_either_way(setter: str, name: str, before_read: str, after_read: str) 
     # default binds less tightly than +, ++, as and most other operators, so the read must stand alone:
     # vars.x default 0 + 1 is vars.x default (0 + 1), and 1 + vars.x default 0 is (1 + vars.x) default 0.
     after = re.match(rf"\s+default\s+{re.escape(found.group(1))}\s*(?:[,)\]}}]|$)", after_read)
-    return after is not None and re.search(r"(?:^|[(\[{,:=])\s*$", before_read) is not None
+    return after is not None and re.search(r"(?:^|[(\[{,:]|(?<![=!<>~])=)\s*$", before_read) is not None
 
 
 def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[Finding]:
