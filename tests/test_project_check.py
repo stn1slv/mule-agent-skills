@@ -638,6 +638,41 @@ def test_property_cannot_set_the_environment_property(tmp_path):
         project_check.check(project(tmp_path, files), starts=["prod"], properties={"env": "dev"}, maven=["mvn"])
 
 
+@pytest.mark.parametrize(
+    ("read", "expected"),
+    [
+        pytest.param("#[p('carrier.timeout') default 30]", [], id="p with a default"),
+        pytest.param(
+            "#[p('carrier.timeout')]",
+            [
+                "'carrier.timeout' is read by the configuration but missing for prod. Unless the platform sets it "
+                "there (for example as a Runtime Manager property), p('carrier.timeout') returns null there without "
+                "an error."
+            ],
+            id="p without a default",
+        ),
+        pytest.param(
+            "#[p('carrier.timeout') default 30] ${carrier.timeout}",
+            [
+                "'carrier.timeout' is read by the configuration but missing for prod. Unless the platform sets it "
+                "there (for example as a Runtime Manager property), the application does not start in that "
+                "environment."
+            ],
+            id="also a placeholder",
+        ),
+    ],
+)
+def test_a_key_read_with_p_and_a_default_is_not_missing(tmp_path, read, expected):
+    files = {
+        "src/main/resources/dev.yaml": 'carrier:\n  host: "a"\n  timeout: "10"\n',
+        "src/main/resources/test.yaml": 'carrier:\n  host: "b"\n  timeout: "10"\n',
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "c"\n',
+    }
+    result = project_check.check(project(tmp_path, files, extra=f'<set-payload value="{read}"/>'))
+    found = [f["message"] for f in result["findings"] if f["rule"] == "env-parity"]
+    assert [m.split(" See references/")[0] for m in found] == expected
+
+
 def test_a_test_file_in_test_resources_is_an_environment_and_is_copied_for_the_start(tmp_path, monkeypatch):
     files = {
         "src/main/resources/dev.yaml": 'carrier:\n  host: "dev.example.com"\n',

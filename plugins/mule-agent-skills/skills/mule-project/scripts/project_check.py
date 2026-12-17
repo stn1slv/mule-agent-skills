@@ -25,7 +25,8 @@ keys for every environment and is never an environment itself. It reports:
 - env-parity (warning): a key that the configuration reads, set for one
   environment and missing for another, or an environment without a file. The
   platform may set such a key; ports in the MUnit plugin's dynamicPorts and
-  keys of a file loaded for every environment are not reported.
+  keys of a file loaded for every environment are not reported, nor keys
+  read only as p('key') default ..., where the default applies.
 - secure-prefix (error): ${key} or p('key') for a key that only a secure
   properties file holds. ${key} stops the start; p('key') returns null without
   an error. Write ${secure::key} or p('secure::key').
@@ -632,6 +633,27 @@ def _references(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[t
     return refs
 
 
+def _read_kinds(project: Path, configs: list[tuple[Path, ET.Element]]) -> dict[str, set[str]]:
+    """How each key is read: "placeholder" (${key}), "p" (p('key')) or "p-default" (p('key') default ...)."""
+    kinds: dict[str, set[str]] = {}
+    files = [path for path, _ in configs]
+    resources = project / "src" / "main" / "resources"
+    if resources.is_dir():
+        files += sorted(resources.rglob("*.dwl"))
+    for path in files:
+        try:
+            text = _without_comments(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        text = text.replace("&apos;", "'").replace("&quot;", '"')
+        for m in PLACEHOLDER.finditer(text):
+            kinds.setdefault(m.group(1).strip(), set()).add("placeholder")
+        for m in P_CALL.finditer(text):
+            kind = "p-default" if re.match(r"\s*default\b", text[m.end() :]) else "p"
+            kinds.setdefault(m.group(2).strip(), set()).add(kind)
+    return kinds
+
+
 def dynamic_ports(project: Path) -> set[str]:
     """Port properties that MUnit sets in tests (dynamicPorts) and the platform sets when deployed (http.port)."""
     try:
@@ -651,6 +673,7 @@ def check_sources(
     refs: list[tuple[str, str, int]],
     keys: list[tuple[str, str]],
     globals_: set[str] | None = None,
+    read_kinds: dict[str, set[str]] | None = None,
 ) -> list[Finding]:
     findings: list[Finding] = []
     dynamic = dynamic_ports(project)
@@ -771,16 +794,23 @@ def check_sources(
                 continue
             if not source.secure and key in dynamic:
                 continue
+            kinds = (read_kinds or {}).get(f"secure::{key}" if source.secure else key, {"placeholder"})
+            if kinds == {"p-default"}:
+                continue  # every read is p('key') default ...: the default applies where the key is missing
             missing = [env for env in environments if env in source.files and key not in source.files[env].keys]
             if missing:
                 have = next(f for f in source.files.values() if key in f.keys)
+                effect = (
+                    "the application does not start in that environment"
+                    if "placeholder" in kinds
+                    else f"p('{key}') returns null there without an error"
+                )
                 findings.append(
                     Finding(
                         "warning",
                         "env-parity",
                         f"'{key}' is read by the configuration but missing for {', '.join(missing)}. Unless the "
-                        "platform sets it there (for example as a Runtime Manager property), the application does "
-                        "not start in that environment.",
+                        f"platform sets it there (for example as a Runtime Manager property), {effect}.",
                         have.path.relative_to(project).as_posix(),
                         have.keys[key],
                     )
@@ -1401,7 +1431,7 @@ def check(
         raise UsageError(f"--property cannot set {env_property} (use --start)")
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
     refs = _references(project, configs)
-    findings += check_sources(project, sources, refs, keys, global_properties(configs))
+    findings += check_sources(project, sources, refs, keys, global_properties(configs), _read_kinds(project, configs))
     settings = _project_settings(project, configs, sources)  # after check_sources has read the files
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)
