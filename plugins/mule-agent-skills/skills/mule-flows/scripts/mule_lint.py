@@ -57,7 +57,8 @@ cheap to find before Maven runs:
   an empty one). Warning: the mapping then takes every error of the operation
   (the schema default is ``ANY``), so connectivity and timeout errors also
   become the target type (measured on Mule 4.9.9). Mapping every error can be
-  intended: ``sourceType="ANY"`` says so and is not reported.
+  intended: ``sourceType="ANY"`` says so and is not reported. A mapping on a
+  ``validation:`` operation is not reported: it makes no connection.
 
 - ``credentials-redirect``: an ``http:request`` that carries credentials and
   follows redirects. Credentials are a header in its ``http:headers`` whose
@@ -76,8 +77,10 @@ cheap to find before Maven runs:
   ``ee:set-variable`` of the same transform sets. Warning: every script of one
   transform reads the event as it was before the transform, so it gets null
   when the variable did not exist, or its old value (measured on Mule 4.9.22).
-  A script that reads its own variable is not reported. Scripts loaded with
-  ``resource=`` are read from src/main/resources.
+  A script that reads its own variable is not reported, nor a read that gets
+  the same value either way: the other script sets ``null`` (read, then
+  clear), or it is ``vars.name default <literal>`` and the read uses the same
+  default. Scripts loaded with ``resource=`` are read from src/main/resources.
 
 - ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
   a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
@@ -124,6 +127,7 @@ EE = "http://www.mulesoft.org/schema/mule/ee/core"
 SECURE = "http://www.mulesoft.org/schema/mule/secure-properties"
 HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
+VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -233,7 +237,8 @@ class ConfigFile:
     # Per error-handler element, its on-error-propagate and on-error-continue children in order:
     # (element name, type or None, has a when condition, line). An <on-error ref=...> is (on-error, None, True, line).
     error_handlers: list[list[tuple[str, str | None, bool, int]]] = field(default_factory=list)
-    error_mappings: list[tuple[str | None, str | None, int]] = field(default_factory=list)  # (source, target, line)
+    # (source, target, line, namespace of the operation that holds the mapping)
+    error_mappings: list[tuple[str | None, str | None, int, str]] = field(default_factory=list)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -302,7 +307,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
         if uri == CORE and local == "error-mapping":
-            config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line))
+            holders = [t for t in tags[:-1] if t != CORE + SEPARATOR + "error-mappings"]
+            operation = holders[-1].rpartition(SEPARATOR)[0] if holders else ""
+            config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line, operation))
         if uri == HTTP and local == "request-config":
             request_config.append(attributes.get("name", ""))
             config.request_configs[request_config[-1]] = (False, attributes.get("followRedirects"), line)
@@ -944,9 +951,11 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     """An error-mapping without sourceType, which maps every error of the operation."""
     findings = []
     for config in configs:
-        for source, target, line in config.error_mappings:
+        for source, target, line, operation in config.error_mappings:
             if source is not None and source.strip():
                 continue
+            if operation == VALIDATION:
+                continue  # a validation operation makes no connection, so no connectivity or timeout error
             mapped = target or "its target type"
             message = (
                 f"This error-mapping has no sourceType, so every error of the operation becomes {mapped}, "
@@ -1015,6 +1024,39 @@ VARIABLE_READ = re.compile(
 )
 
 
+def _script_text(project: Path, resources: Path, path: str, entry: list[Any]) -> tuple[str, str, int]:
+    """(file, text, first line) of one script of an ee:transform, inline or from its resource file."""
+    _, resource, body, first = entry
+    if resource and not body.strip():
+        local = None if "${" in resource else _local_file(project, (resources,), resource)
+        text = (_read_text(local) if local else None) or ""
+        return (_relative(project, local) if local else path), text, 1
+    return path, body, first
+
+
+# A literal for "vars.x default <literal>": a number, a quoted string, true, false or null.
+LITERAL = r"(?:-?\d+(?:\.\d+)?|\"[^\"\n]*\"|'[^'\n]*'|true|false|null)"
+
+
+def _expression(script: str) -> str:
+    """The body of a DataWeave script without comments and header, on one line."""
+    kept = _mask(script, keep_strings=True)
+    body = kept.split("---", 1)[1] if re.search(r"^\s*---", kept, re.MULTILINE) else kept
+    return " ".join(body.split())
+
+
+def _same_either_way(setter: str, name: str, after_read: str) -> bool:
+    """The read gets the same value before and after the setter: it sets null (read, then clear), or it is
+    vars.<name> default <literal> and the read uses the same default."""
+    expression = _expression(setter)
+    if expression == "null":
+        return True
+    found = re.fullmatch(rf"vars\s*\.\s*{re.escape(name)}\s+default\s+({LITERAL})", expression)
+    if not found:
+        return False
+    return re.match(rf"\s+default\s+{re.escape(found.group(1))}(?![\w.])", after_read) is not None
+
+
 def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[Finding]:
     """A script of an ee:transform that reads a variable another ee:set-variable of the same transform sets."""
     resources = project / "src" / "main" / "resources"
@@ -1022,18 +1064,17 @@ def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[
     for config in configs:
         for scripts in config.transforms:
             set_here = {name for name, *_ in scripts if name}
-            for owner, resource, body, first in scripts:
-                file, text, start = config.path, body, first
-                if resource and not body.strip():
-                    local = None if "${" in resource else _local_file(project, (resources,), resource)
-                    text = (_read_text(local) if local else None) or ""
-                    file, start = (_relative(project, local) if local else file), 1
+            texts = [_script_text(project, resources, config.path, entry) for entry in scripts]
+            setters = {entry[0]: text for entry, (_, text, _) in zip(scripts, texts) if entry[0]}
+            for (owner, *_), (file, text, start) in zip(scripts, texts):
                 masked, with_strings = _mask(text), _mask(text, keep_strings=True)
                 reported: set[str] = set()
                 for match in VARIABLE_READ.finditer(with_strings):
                     name = match.group("name") or match.group("quoted") or match.group("key")
                     if masked[match.start()] == " " or name == owner or name not in set_here or name in reported:
                         continue  # inside a string or comment, the script's own variable, or set elsewhere
+                    if _same_either_way(setters.get(name, ""), name, with_strings[match.end() :]):
+                        continue
                     reported.add(name)
                     message = (
                         f"This script reads vars.{name}, which another ee:set-variable of the same ee:transform "

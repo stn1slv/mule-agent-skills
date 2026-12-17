@@ -627,6 +627,17 @@ def test_an_error_mapping_outside_the_core_namespace_is_not_read(project):
     assert findings(project, "error-mapping-any") == []
 
 
+def test_an_error_mapping_on_a_validation_operation_is_not_reported(project):
+    body = (
+        '<flow name="f" xmlns:validation="http://www.mulesoft.org/schema/mule/validation">\n'
+        '<validation:is-true expression="#[true]">\n'
+        '<error-mappings><error-mapping targetType="APP:INVALID"/></error-mappings>\n'
+        "</validation:is-true>\n</flow>"
+    )
+    config(project, body)
+    assert findings(project, "error-mapping-any") == []
+
+
 def test_a_request_with_credentials_that_follows_redirects_is_a_warning(project):
     body = (
         '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
@@ -807,6 +818,31 @@ def set_variable(name: str, script: str) -> str:
             id="one finding per variable and script",
         ),
         pytest.param(transform(set_variable("n", "vars.n + 1")), [], id="its own variable"),
+        pytest.param(transform(set_variable("a", "null") + set_variable("b", "vars.a")), [], id="read, then clear"),
+        pytest.param(
+            transform(
+                set_variable("a", "%dw 2.0\noutput application/java\n---\n// clear it\nnull")
+                + set_variable("b", "vars.a")
+            ),
+            [],
+            id="read, then clear, with a header",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 0 + 1")),
+            [],
+            id="the same default either way",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 1")),
+            ["a"],
+            id="another default",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a")), ["a"], id="no default"
+        ),
+        pytest.param(
+            transform(set_variable("a", "null ++ vars.c") + set_variable("b", "vars.a")), ["a"], id="not only null"
+        ),
         pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "vars.ab")), [], id="a longer name"),
         pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "payload.vars.a")), [], id="a field"),
         pytest.param(transform(set_variable("a", '"A"') + set_variable("b", '"vars.a"')), [], id="inside a string"),
