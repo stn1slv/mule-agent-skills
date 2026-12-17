@@ -310,6 +310,78 @@ def test_an_unknown_module_is_one_warning_at_its_first_import(project):
     assert "'modules::LoggerModule' (imported 2 times)" in finding["message"]
 
 
+def test_a_module_in_a_dependency_jar_of_the_local_repository_is_known(project, tmp_path, monkeypatch):
+    import zipfile
+
+    repository = tmp_path / "repo"
+    folder = repository / "com" / "example" / "dw-lib" / "1.2.0"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / "dw-lib-1.2.0-mule-plugin.jar", "w") as jar:
+        jar.writestr("modules/Common.dwl", "fun f() = 1\n")
+        jar.writestr("META-INF/mule-artifact/x.dwl", "fun g() = 1\n")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><properties><lib.version>1.2.0</lib.version>'
+        "</properties><dependencies><dependency><groupId>com.example</groupId><artifactId>dw-lib</artifactId>"
+        "<version>${lib.version}</version><classifier>mule-plugin</classifier></dependency></dependencies></project>",
+    )
+    supplied = "#[import modules::Common output json --- {}]"
+    missing = "#[import modules::Other output json --- {}]"
+    config(project, f'<flow name="a">\n<logger message="{supplied}"/>\n<logger message="{missing}"/>\n</flow>')
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["modules::Other"]
+
+
+def _jar(repository: Path, group: str, artifact: str, version: str, module: str) -> None:
+    import zipfile
+
+    folder = repository.joinpath(*group.split("."), artifact, version)
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(folder / f"{artifact}-{version}-mule-plugin.jar", "w") as jar:
+        jar.writestr(module, "fun f() = 1\n")
+
+
+def test_a_module_from_a_dependency_of_the_parent_pom_is_known(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "2.0.0", "lib/Shared.dwl")
+    parent = repository / "com" / "example" / "parent" / "1.0.0"
+    parent.mkdir(parents=True)
+    (parent / "parent-1.0.0.pom").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>com.example</groupId>'
+        "<artifactId>parent</artifactId><version>1.0.0</version><properties><lib.version>2.0.0</lib.version>"
+        "</properties><dependencies><dependency><groupId>${project.groupId}</groupId><artifactId>dw-lib</artifactId>"
+        "<version>${lib.version}</version><classifier>mule-plugin</classifier></dependency></dependencies></project>",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+        "<artifactId>parent</artifactId><version>1.0.0</version><relativePath/></parent>"
+        "<artifactId>app</artifactId></project>",
+    )
+    config(project, '<flow name="a"><logger message="#[import lib::Shared output json --- {}]"/></flow>')
+    assert findings(project, "dw-module") == []
+
+
+def test_a_dependency_version_from_a_missing_parent_reads_every_local_version(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "3.1.0", "lib/Shared.dwl")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+        "<artifactId>gone</artifactId><version>9</version></parent><artifactId>app</artifactId><dependencies>"
+        "<dependency><groupId>com.example</groupId><artifactId>dw-lib</artifactId><version>${lib.version}</version>"
+        "<classifier>mule-plugin</classifier></dependency></dependencies></project>",
+    )
+    config(project, '<flow name="a"><logger message="#[import lib::Shared output json --- {}]"/></flow>')
+    assert findings(project, "dw-module") == []
+
+
 def test_only_dataweave_element_text_is_read_as_dataweave(project):
     config(
         project,

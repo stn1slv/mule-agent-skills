@@ -20,8 +20,9 @@ cheap to find before Maven runs:
   .properties file in that place).
   Warning: deployment properties can supply a key. One warning per key.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
-  DataWeave 2.9 standard library nor a .dwl file in src/main/resources.
-  Warning: a dependency can supply the module. One warning per module, at its
+  DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
+  in the jar of a dependency (also one from a parent POM) in the local Maven
+  repository. Warning: a dependency that is not there can supply the module. One warning per module, at its
   first import. An imported module name with a hyphen is an error: DataWeave
   cannot parse it. Inline DataWeave is the text of
   the ee: elements and ``#[...]`` expressions. The module list is the one of
@@ -111,10 +112,15 @@ from __future__ import annotations
 import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
 
 import argparse
+import contextlib
 import json
+import os
 import re
+import shlex
 import sys
+import xml.etree.ElementTree as ET
 import xml.parsers.expat
+import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -728,6 +734,116 @@ def _imports(script: str, *, module_file: bool) -> list[tuple[str, int]]:
     return [(match.group("module"), header.count("\n", 0, match.start())) for match in IMPORT.finditer(header)]
 
 
+def _local_repository() -> Path:
+    """Maven's local repository: -Dmaven.repo.local in MAVEN_OPTS, else ~/.m2/repository."""
+    with contextlib.suppress(ValueError):  # unbalanced quotes
+        for option in shlex.split(os.environ.get("MAVEN_OPTS", "")):
+            if option.startswith("-Dmaven.repo.local="):
+                return Path(option.split("=", 1)[1]).expanduser()
+    return Path.home() / ".m2" / "repository"
+
+
+def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
+    """The POM and its parents, nearest first: a parent from relativePath (default ../pom.xml) or the local
+    repository. Stops at a parent that cannot be found, and after 10 levels."""
+    chain: list[ET.Element] = []
+    current: Path | None = pom
+    while current is not None and len(chain) < 10:
+        try:
+            root = ET.parse(current).getroot()  # noqa: S314  # the project's own POM or one in the local repository
+        except (OSError, ET.ParseError):
+            break
+        chain.append(root)
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        parent = root.find(f"{ns}parent")
+        if parent is None:
+            break
+        group, artifact, version = (
+            (parent.findtext(f"{ns}{name}") or "").strip() for name in ("groupId", "artifactId", "version")
+        )
+        candidates = [repository.joinpath(*group.split("."), artifact, version, f"{artifact}-{version}.pom")]
+        relative = (parent.findtext(f"{ns}relativePath") or "../pom.xml").strip()
+        if relative:
+            local = current.parent / relative
+            candidates.insert(0, local / "pom.xml" if local.is_dir() else local)
+        current = next((c for c in candidates if c.is_file() and _artifact_id(c) == artifact), None)
+    return chain
+
+
+def _artifact_id(pom: Path) -> str:
+    with contextlib.suppress(OSError, ET.ParseError):
+        root = ET.parse(pom).getroot()  # noqa: S314  # a POM, read only
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        return (root.findtext(f"{ns}artifactId") or "").strip()
+    return ""
+
+
+def dependency_modules(project: Path) -> set[str]:
+    """DataWeave modules in the jars of the project's dependencies that are in the local Maven repository.
+
+    Dependencies, versions and properties also come from parent POMs found next to the project or in the local
+    repository. Only the local repository is read, never the network; a dependency whose version cannot be
+    resolved is skipped.
+    """
+    repository = _local_repository()
+    chain = _pom_chain(project / "pom.xml", repository)
+    properties: dict[str, str] = {}
+    managed: dict[tuple[str, str], str] = {}
+    dependencies: list[tuple[ET.Element, str]] = []
+    for root in reversed(chain):  # the nearest POM wins
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        properties.update({c.tag[len(ns) :]: (c.text or "").strip() for c in root.findall(f"{ns}properties/*")})
+        for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency"):
+            key = (
+                (dependency.findtext(f"{ns}groupId") or "").strip(),
+                (dependency.findtext(f"{ns}artifactId") or "").strip(),
+            )
+            managed[key] = (dependency.findtext(f"{ns}version") or "").strip()
+        dependencies += [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
+    if chain:  # project.* names the project itself, with values it inherits from its parent
+        ns = chain[0].tag[: chain[0].tag.index("}") + 1] if chain[0].tag.startswith("{") else ""
+        for name in ("groupId", "version"):
+            inherited = (chain[0].findtext(f"{ns}parent/{ns}{name}") or "").strip()
+            properties[f"project.parent.{name}"] = inherited
+            properties[f"project.{name}"] = (chain[0].findtext(f"{ns}{name}") or "").strip() or inherited
+        properties["project.artifactId"] = (chain[0].findtext(f"{ns}artifactId") or "").strip()
+
+    def resolve(text: str) -> str:
+        for _ in range(5):  # a property may name another property
+            text = re.sub(r"\$\{([^}]+)\}", lambda m: properties.get(m.group(1), m.group(0)), text)
+        return text
+
+    modules: set[str] = set()
+    for dependency, ns in dependencies:
+        group, artifact, version, classifier = (
+            resolve((dependency.findtext(f"{ns}{name}") or "").strip())
+            for name in ("groupId", "artifactId", "version", "classifier")
+        )
+        version = version or resolve(managed.get((group, artifact), ""))
+        if not (group and artifact) or "${" in group + artifact:
+            continue
+        folder = repository.joinpath(*group.split("."), artifact)
+        # A version that cannot be resolved here, such as one from a parent POM that is not in the local
+        # repository: every local version of the artifact is read.
+        versions = [version] if version and "${" not in version else sorted(p.name for p in _folders(folder))
+        for found in versions:
+            name = f"{artifact}-{found}" + (f"-{classifier}" if classifier else "") + ".jar"
+            with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(folder / found / name) as archive:
+                modules |= {
+                    "::".join(entry[: -len(".dwl")].split("/"))
+                    for entry in archive.namelist()
+                    if entry.endswith(".dwl") and not entry.startswith("META-INF/")
+                }
+    return modules
+
+
+def _folders(folder: Path) -> list[Path]:
+    try:
+        return [p for p in folder.iterdir() if p.is_dir()]
+    except OSError:
+        return []
+
+
 def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[list[Finding], bool]:
     """Report imports of unknown modules; return (findings, whether every .dwl file could be read)."""
     resources = project / "src" / "main" / "resources"
@@ -755,7 +871,10 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
                 continue
             unknown.setdefault(module, (file, first + offset))
             uses[module] = uses.get(module, 0) + 1
+    supplied = dependency_modules(project) if unknown else set()
     for module, (file, line) in sorted(unknown.items(), key=lambda item: item[1]):
+        if module in supplied:
+            continue  # a dependency jar in the local Maven repository holds it
         count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
         message = (
             f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "
