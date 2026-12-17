@@ -134,4 +134,4 @@ Output: `{"total": "6.00"}`.
 fun providerFor(code: String, prop: (String) -> Any): String = prop('routing.' ++ code)
 ```
 
-and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project, and reports an error when a module name has a hyphen.
+and call it as `providerFor(vars.code, p)`. `import * from dw::Formats` makes `money` usable without the prefix. `mule_lint.py` warns (`dw-module`) when an imported module is neither in the DataWeave library nor a file of the project or of a dependency jar in the local Maven repository, and reports an error when a module name has a hyphen.

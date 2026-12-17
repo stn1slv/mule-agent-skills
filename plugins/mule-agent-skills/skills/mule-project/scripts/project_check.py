@@ -15,7 +15,9 @@ keys for every environment and is never an environment itself. It reports:
 - yaml-type (error): a value that YAML 1.1 reads as a number, a boolean, a null
   or a date, such as 443, 1e5, 12:30, true, yes, ~ or an empty value. Mule then does not start
   in that environment: "YAML configuration properties only supports string
-  values". Quote it: "443".
+  values". Quote it: "443". The same for an item of a list, inline or block:
+  "List of complex objects are not supported as property values" (measured on
+  Mule 4.9.22).
 - yaml-tab, yaml-syntax (error): a file that Mule cannot read, or a quoted
   value that is not closed. Block scalars (| and >) and lists are accepted;
   anchors and aliases are not followed, so env-parity skips such files.
