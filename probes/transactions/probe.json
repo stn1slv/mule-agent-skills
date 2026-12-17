@@ -1,0 +1,8 @@
+{
+  "description": "Transactions on Derby, VM and HTTP: which error handler commits or rolls back (also after a SQL error, in a called flow, in an inner try), NOT_SUPPORTED operations and HTTP calls outside the rollback, VM publish with the default action, a second resource in a local transaction, nested ALWAYS_BEGIN and BEGIN_OR_JOIN, parallel-foreach, scatter-gather and until-successful inside (with commit controls), a select read after the try, a transactional vm:listener with a redelivery policy and with a catch-all on-error-continue.",
+  "claims": [
+    "skills/mule-flows/references/transactions-and-restarts.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

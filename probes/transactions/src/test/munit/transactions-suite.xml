@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="transactions-suite.xml"/>
+
+  <munit:before-test name="reset-before-each">
+    <flow-ref name="reset"/>
+  </munit:before-test>
+
+  <munit:test name="t1-on-error-propagate-rolls-back">
+    <munit:execution><flow-ref name="propagate-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[0]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t2-on-error-continue-commits">
+    <munit:execution><flow-ref name="continue-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[1]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t3-no-handler-rolls-back">
+    <munit:execution><flow-ref name="default-handler-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[0]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t4-not-supported-operation-is-kept">
+    <munit:execution><flow-ref name="not-supported-escapes"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[[2]]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t5-http-call-is-not-undone">
+    <munit:enable-flow-sources><munit:enable-flow-source value="recorder"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{rows: 0, called: true}]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t6-vm-publish-not-delivered-after-rollback">
+    <munit:execution><flow-ref name="vm-publish-rolled-back"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['VM:EMPTY_QUEUE']"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t6b-vm-publish-delivered-when-committed">
+    <munit:execution><flow-ref name="vm-publish-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['m0']"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t7-db-and-vm-in-one-local-transaction">
+    <munit:execution><flow-ref name="db-and-vm-in-one-local-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'MULE:TRANSACTION', rows: 0}]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="t8-continuing-callee-inside-caller-transaction">
+    <munit:execution><flow-ref name="caller-transaction-with-continuing-callee"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[0]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t9-second-resource-not-supported"><munit:execution><flow-ref name="second-resource-not-supported"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{rows: 1, message: 'm9'}]"/></munit:validation></munit:test>
+  <munit:test name="t10-sql-error-continue"><munit:execution><flow-ref name="sql-error-continue"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{caught: 'DB:QUERY_EXECUTION', rows: 1}]"/></munit:validation></munit:test>
+  <munit:test name="t11a-audit-in-propagate-joins"><munit:execution><flow-ref name="audit-in-propagate-joins"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[[99]]"/></munit:validation></munit:test>
+  <munit:test name="t11b-audit-in-propagate-not-supported"><munit:execution><flow-ref name="audit-in-propagate-not-supported"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[[99]]"/></munit:validation></munit:test>
+  <munit:test name="t12-parallel-foreach-in-transaction"><munit:execution><flow-ref name="parallel-foreach-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'PROBE:FAIL', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t13-scatter-gather-in-transaction"><munit:execution><flow-ref name="scatter-gather-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'PROBE:FAIL', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t14-until-successful-in-transaction"><munit:execution><flow-ref name="until-successful-in-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'MULE:RETRY_EXHAUSTED', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t15-select-read-after-try"><munit:execution><flow-ref name="select-read-after-try"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[[5]]"/></munit:validation></munit:test>
+  <munit:test name="t16-transactional-listener-redelivery">
+    <munit:enable-flow-sources><munit:enable-flow-source value="tx-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="redelivery-run" target="atExhaustion"/>
+      <munit-tools:sleep time="1000"/>
+      <flow-ref name="read-attempts" target="secondLater"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[{atExhaustion: vars.atExhaustion, secondLater: vars.secondLater}]" expected="#[{atExhaustion: 3, secondLater: 3}]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t12b-parallel-foreach-committed"><munit:execution><flow-ref name="parallel-foreach-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[2]"/></munit:validation></munit:test>
+  <munit:test name="t13b-scatter-gather-committed"><munit:execution><flow-ref name="scatter-gather-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[2]"/></munit:validation></munit:test>
+  <munit:test name="t14b-until-successful-retries-committed"><munit:execution><flow-ref name="until-successful-retries-committed"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[3]"/></munit:validation></munit:test>
+  <munit:test name="t17a-nested-always-begin"><munit:execution><flow-ref name="nested-always-begin"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'MULE:TRANSACTION', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t17b-nested-begin-or-join"><munit:execution><flow-ref name="nested-begin-or-join"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'PROBE:FAIL', rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t18-audit-in-inner-propagate"><munit:execution><flow-ref name="audit-in-inner-propagate"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[0]"/></munit:validation></munit:test>
+  <munit:test name="t19-catch-all-continue-in-tx-listener">
+    <munit:enable-flow-sources><munit:enable-flow-source value="tx-listener-catch-all"/></munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="catch-all-run" target="first"/>
+      <munit-tools:sleep time="1000"/>
+      <flow-ref name="read-attempts2" target="secondLater"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[{first: vars.first, secondLater: vars.secondLater}]" expected="#[{first: 1, secondLater: 1}]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t14c-transaction-inside-until-successful"><munit:execution><flow-ref name="transaction-inside-until-successful"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{tries: 3, rows: 0}]"/></munit:validation></munit:test>
+</mule>

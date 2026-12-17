@@ -12,6 +12,7 @@ Each folder here is a small Mule 4 application whose MUnit tests measure a behav
 | `until-successful-expression` | a DataWeave error inside `until-successful` is retried and arrives as `MULE:RETRY_EXHAUSTED`; after the scope it runs once and keeps `MULE:EXPRESSION` | `munit_run.py` |
 | `parsed-payload-as-string` | an HTTP body with `text/csv` and an HTTP response with `application/xml` arrive parsed: `payload as String` fails, `write()` gives the text, `outputMimeType="text/plain"` on the request keeps it text | `munit_run.py` |
 | `xml-in-java-map` | an XML response put into an `output application/java` value (`targetValue` or `ee:set-variable`) keeps only the last of repeated elements and loses attributes; no `target`, `target` without `targetValue`, `write()` and fields selected before Java output keep the XML data; a mock without `mediaType` keeps the media type of the payload before the call; a mocked `target` variable skips `targetValue` | `munit_run.py` |
+| `transactions` | on Derby, VM and HTTP: which error handler commits or rolls back (also after a SQL error, in a called flow, in an inner try), `NOT_SUPPORTED` operations and HTTP calls stay, a `vm:publish` is rolled back, a second resource in a local transaction and a nested `ALWAYS_BEGIN` fail, `BEGIN_OR_JOIN` joins, scopes inside roll back with it and `until-successful` keeps failed attempts, a transactional `vm:listener` with a redelivery policy and with a catch-all `on-error-continue` | `munit_run.py` |
 
 Run them all, or some by name:
 
@@ -20,6 +21,6 @@ make probes
 uv run python tools/probes.py batch object-store
 ```
 
-Each probe runs offline in a temporary copy, so no build output stays here. Maven must find every artifact in the local repository: Mule 4.9.22, MUnit 3.7.5, mule-maven-plugin 4.10.3 and 4.3.0, the Object Store connector 1.3.4, and for `batch` the Enterprise Edition runtime, which needs access to the MuleSoft Enterprise repository. A run online once, outside this tool, fills the local repository. A probe whose script reports `environment`, for example because an artifact is missing, shows as "not run", not as a difference. CI never runs probes.
+Each probe runs offline in a temporary copy, so no build output stays here. Maven must find every artifact in the local repository: Mule 4.9.22, MUnit 3.7.5, mule-maven-plugin 4.10.3 and 4.3.0, the Object Store connector 1.3.4, for `transactions` the Database connector 1.16.6, Derby 10.16.1.1 (derby, derbyshared, derbytools), the VM connector 2.0.4 and the HTTP connector 1.11.1, and for `batch` the Enterprise Edition runtime, which needs access to the MuleSoft Enterprise repository. A run online once, outside this tool, fills the local repository. A probe whose script reports `environment`, for example because an artifact is missing, shows as "not run", not as a difference. CI never runs probes.
 
 To add a probe, see "Checking behaviour with a probe" in [CONTRIBUTING.md](../CONTRIBUTING.md). Put only deterministic values in the assertions: a count that changes from run to run belongs in the reference text, not in a probe.
