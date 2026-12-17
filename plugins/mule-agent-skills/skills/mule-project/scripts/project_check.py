@@ -538,6 +538,8 @@ def find_sources(
             if element.tag != CORE + "configuration-properties" and not secure:
                 continue
             name = element.get("file", "")
+            if not secure:  # Mule 4.9.22 found config\dev.yaml on macOS too (measured): a folder separator
+                name = name.replace("\\", "/")
             loadable = not PLACEHOLDER.search(name.replace(placeholder, ""))  # no other placeholder left
             if name and loadable and not any(s.pattern == name for s in sources):
                 sources.append(Source(name, secure, relative, placeholder))

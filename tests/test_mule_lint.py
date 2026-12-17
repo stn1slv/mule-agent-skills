@@ -143,6 +143,15 @@ def test_properties_from_every_matching_file_count(project):
     assert findings(project, "property") == []
 
 
+def test_a_backslash_in_a_property_file_path_is_a_folder_separator(project):
+    write(project, "src/main/resources/config/dev.yaml", 'greeting: "hello"\n')
+    config(
+        project,
+        '<configuration-properties file="config\\dev.yaml"/>\n<flow name="a"><logger message="${greeting}"/></flow>',
+    )
+    assert findings(project, "property") == []
+
+
 def test_an_undefined_property_is_one_warning_per_key(project):
     config(
         project,

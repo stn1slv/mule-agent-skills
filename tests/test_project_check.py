@@ -673,6 +673,18 @@ def test_a_key_read_with_p_and_a_default_is_not_missing(tmp_path, read, expected
     assert [m.split(" See references/")[0] for m in found] == expected
 
 
+def test_a_backslash_in_the_file_pattern_is_a_folder_separator(tmp_path):
+    files = {
+        "src/main/resources/config/dev.yaml": 'carrier:\n  host: "a"\n',
+        "src/main/resources/config/prod.yaml": 'other: "b"\n',
+    }
+    root = project(tmp_path, files, extra='<configuration-properties file="config\\${mule.env}.yaml"/>')
+    result = project_check.check(root)
+    assert {"dev", "prod"} <= set(result["environments"])
+    messages = [f["message"] for f in result["findings"] if f["rule"] == "env-parity"]
+    assert any(m.startswith("'carrier.host' is read by the configuration but missing for prod") for m in messages)
+
+
 def test_a_test_file_in_test_resources_is_an_environment_and_is_copied_for_the_start(tmp_path, monkeypatch):
     files = {
         "src/main/resources/dev.yaml": 'carrier:\n  host: "dev.example.com"\n',

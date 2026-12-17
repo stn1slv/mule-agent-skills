@@ -350,7 +350,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         if depth == 2 and "name" in attributes:
             config.globals.setdefault(attributes["name"], uri)
         if uri == CORE and local == "configuration-properties" and "file" in attributes:
-            config.property_files.append(attributes["file"])
+            # Mule 4.9.22 found config\dev.yaml on macOS too (measured), so a backslash is a folder separator.
+            config.property_files.append(attributes["file"].replace("\\", "/"))
         if uri == SECURE and local == "config" and "file" in attributes:
             config.secure_files.append(attributes["file"])
         if uri == CORE and local == "global-property" and "name" in attributes:

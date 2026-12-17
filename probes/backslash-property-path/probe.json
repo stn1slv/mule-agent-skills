@@ -1,0 +1,6 @@
+{
+  "description": "A configuration-properties file path written with a Windows backslash (config\\dev.yaml) is found on macOS: the flow reads the value from the file.",
+  "claims": ["shared/scripts/mule_lint.py", "skills/mule-project/scripts/project_check.py"],
+  "check": "munit",
+  "status": "passed"
+}
