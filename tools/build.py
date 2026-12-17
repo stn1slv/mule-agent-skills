@@ -35,6 +35,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 PLUGIN_NAME = "mule-agent-skills"
+HOOKS = ROOT / "hooks"
 PUBLISHED = ROOT / "plugins" / PLUGIN_NAME
 ICON = ROOT / "assets" / "icon.png"
 LICENSE = ROOT / "LICENSE"
@@ -151,7 +152,7 @@ def version() -> str:
 def check_overlap(written: Path, skills_dir: Path = ROOT / "skills") -> None:
     """Refuse an output folder that is, holds or sits inside a build input, because the build deletes it first."""
     written = written.resolve()
-    for source in (skills_dir.resolve(), (ROOT / "shared").resolve(), ICON.parent.resolve()):
+    for source in (skills_dir.resolve(), (ROOT / "shared").resolve(), ICON.parent.resolve(), HOOKS.resolve()):
         if written == source or source in written.parents or written in source.parents:
             raise BuildError(f"the output {written} overlaps the build input {source}")
 
@@ -179,6 +180,8 @@ def build(out: Path, skills_dir: Path = ROOT / "skills") -> list[str]:
         "license": "Apache-2.0",
         "keywords": ["mulesoft", "mule-4", "dataweave", "munit", "agent-skills"],
     }
+    if HOOKS.is_dir():  # the plugin's hooks, run by Claude Code and Copilot CLI
+        shutil.copytree(HOOKS, plugin / "hooks", ignore=IGNORED)
     (plugin / ".claude-plugin").mkdir()
     shutil.copyfile(ICON, plugin / ".claude-plugin" / "icon.png")  # found there by the validator
     shutil.copyfile(LICENSE, plugin / "LICENSE")
