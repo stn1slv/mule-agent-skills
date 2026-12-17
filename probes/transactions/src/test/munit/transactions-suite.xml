@@ -105,4 +105,32 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   </munit:test>
   <munit:test name="t14c-transaction-inside-until-successful"><munit:execution><flow-ref name="transaction-inside-until-successful"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{tries: 3, rows: 0}]"/></munit:validation></munit:test>
+  <munit:test name="t20a-parallel-foreach-in-transaction-one-after-the-other">
+    <munit:execution><set-variable variableName="inTransaction" value="#[true]"/><flow-ref name="parallel-foreach-timing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload &gt;= 1150]" expected="#[true]" message="#['ms: ' ++ payload]"/></munit:validation></munit:test>
+  <munit:test name="t20b-parallel-foreach-without-transaction-in-parallel">
+    <munit:execution><set-variable variableName="inTransaction" value="#[false]"/><flow-ref name="parallel-foreach-timing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload &lt; 900]" expected="#[true]" message="#['ms: ' ++ payload]"/></munit:validation></munit:test>
+  <munit:test name="t21a-scatter-gather-in-transaction-one-after-the-other">
+    <munit:execution><set-variable variableName="inTransaction" value="#[true]"/><flow-ref name="scatter-gather-timing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload &gt;= 1150]" expected="#[true]" message="#['ms: ' ++ payload]"/></munit:validation></munit:test>
+  <munit:test name="t21b-scatter-gather-without-transaction-in-parallel">
+    <munit:execution><set-variable variableName="inTransaction" value="#[false]"/><flow-ref name="scatter-gather-timing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload &lt; 900]" expected="#[true]" message="#['ms: ' ++ payload]"/></munit:validation></munit:test>
+  <munit:test name="t22a-async-insert-stays-after-rollback"><munit:execution><flow-ref name="async-insert-in-rolled-back-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[[2]]"/></munit:validation></munit:test>
+  <munit:test name="t22b-async-error-does-not-reach-transaction"><munit:execution><flow-ref name="async-error-in-committed-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'none', rows: 1}]"/></munit:validation></munit:test>
+  <munit:test name="t23-async-default-concurrency"><munit:execution><flow-ref name="async-default-concurrency"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload &lt; 900]" expected="#[true]" message="#['ms: ' ++ payload]"/></munit:validation></munit:test>
+  <munit:test name="t24a-redelivery-policy-default-count">
+    <munit:enable-flow-sources><munit:enable-flow-source value="tx-listener-default-policy"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-policy-run"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[6]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t24b-no-redelivery-policy-comes-again">
+    <munit:enable-flow-sources><munit:enable-flow-source value="tx-listener-no-policy"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="no-policy-run"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[20]"/></munit:validation>
+  </munit:test>
 </mule>

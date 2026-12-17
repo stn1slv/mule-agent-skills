@@ -40,7 +40,7 @@ Per the documentation, Mule 4 has two transaction types: local (single resource,
 | A `vm:publish` (default action), then an error | not delivered (`vm:consume` then raises `VM:EMPTY_QUEUE`); delivered when the transaction commits |
 | A one-row `db:select` whose result is read after the try ends | readable (the default repeatable streaming keeps it). A large result was not measured: read what you need inside the try |
 
-Per the documentation: inside a transaction, `parallel-foreach` and `scatter-gather` run one item or route after the other, not in parallel; `async` runs in another thread outside the transaction, so an error in it causes no rollback; a batch job is not part of the transaction; `until-successful` holds the thread while it waits between retries. The measurements above were made on Derby only.
+Also measured, with three items or routes that each wait 400 ms and insert a row: inside a transaction, `parallel-foreach` and `scatter-gather` ran one after the other (about 1.2 seconds), without one in parallel (about 0.4 seconds). An `async` scope inside a transaction ran outside it: its insert stayed after the transaction rolled back, and an error in it neither rolled the transaction back nor reached the caller. Per the documentation, not measured: a batch job is not part of the transaction, and `until-successful` holds the thread while it waits between retries. The measurements were made on Derby only.
 
 So:
 
@@ -74,7 +74,7 @@ So:
 
 So a catch-all `on-error-continue` in a transactional listener flow commits on every error and drops the failed message. Let the errors that should be retried propagate, and handle `REDELIVERY_EXHAUSTED` to end the loop, sending the message somewhere it can be seen (a dead-letter queue or a log), or it is lost.
 
-Per the documentation, a rollback puts the message back on the VM or JMS queue, and it comes again, so without a redelivery policy a message that always fails comes again and again. The default `maxRedeliveryCount` is 5, and the policy's counter store is not persistent by default (`entryTtl` 300 seconds). The JMS connector with ActiveMQ uses a maximum redelivery of 0 by default, so a rolled-back message is not redelivered there.
+A rollback puts the message back on the queue, and it comes again. Measured on the VM queue: without a redelivery policy, a message that always failed came again and again (the probe stopped it after 20 attempts); a `<redelivery-policy/>` without `maxRedeliveryCount` allowed 6 attempts (the default of 5 redeliveries), then `REDELIVERY_EXHAUSTED`. Per the documentation, the policy's counter store is not persistent by default (`entryTtl` 300 seconds). The JMS connector with ActiveMQ uses a maximum redelivery of 0 by default, so a rolled-back message is not redelivered there.
 
 ## XA (per the documentation, not measured)
 

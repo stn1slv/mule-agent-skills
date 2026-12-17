@@ -11,7 +11,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <db:generic-connection url="jdbc:derby:memory:probe;create=true" driverClassName="org.apache.derby.jdbc.EmbeddedDriver"/>
   </db:config>
   <vm:config name="vm">
-    <vm:queues><vm:queue queueName="out"/><vm:queue queueName="in"/><vm:queue queueName="in2"/></vm:queues>
+    <vm:queues><vm:queue queueName="out"/><vm:queue queueName="in"/><vm:queue queueName="in2"/><vm:queue queueName="in3"/><vm:queue queueName="in4"/></vm:queues>
   </vm:config>
   <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
   <http:request-config name="client"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
@@ -417,5 +417,130 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <os:retrieve key="tries" objectStore="calls" target="tries"/>
     <flow-ref name="count"/>
     <set-payload value="#[{tries: vars.tries, rows: payload}]"/>
+  </flow>
+
+  <!-- 20 to 24. Statements from the documentation, measured here. Timings: each slow-insert waits 400 ms, so
+       three of them one after the other take at least 1.2 s, and in parallel well under 0.9 s. -->
+  <sub-flow name="slow-insert">
+    <set-payload value="#[dw::Runtime::wait(payload, 400)]"/>
+    <db:insert config-ref="db"><db:sql>#["INSERT INTO t (id) VALUES ($(payload))"]</db:sql></db:insert>
+  </sub-flow>
+  <sub-flow name="elapsed">
+    <set-payload value="#[(now() as Number {unit: 'milliseconds'}) - vars.start]"/>
+  </sub-flow>
+  <flow name="parallel-foreach-timing">
+    <set-variable variableName="start" value="#[now() as Number {unit: 'milliseconds'}]"/>
+    <choice>
+      <when expression="#[vars.inTransaction]">
+        <try transactionalAction="ALWAYS_BEGIN">
+          <parallel-foreach collection="#[[2, 3, 4]]"><flow-ref name="slow-insert"/></parallel-foreach>
+        </try>
+      </when>
+      <otherwise>
+        <parallel-foreach collection="#[[2, 3, 4]]"><flow-ref name="slow-insert"/></parallel-foreach>
+      </otherwise>
+    </choice>
+    <flow-ref name="elapsed"/>
+  </flow>
+  <flow name="scatter-gather-timing">
+    <set-variable variableName="start" value="#[now() as Number {unit: 'milliseconds'}]"/>
+    <choice>
+      <when expression="#[vars.inTransaction]">
+        <try transactionalAction="ALWAYS_BEGIN">
+          <scatter-gather>
+            <route><set-payload value="#[2]"/><flow-ref name="slow-insert"/></route>
+            <route><set-payload value="#[3]"/><flow-ref name="slow-insert"/></route>
+            <route><set-payload value="#[4]"/><flow-ref name="slow-insert"/></route>
+          </scatter-gather>
+        </try>
+      </when>
+      <otherwise>
+        <scatter-gather>
+          <route><set-payload value="#[2]"/><flow-ref name="slow-insert"/></route>
+          <route><set-payload value="#[3]"/><flow-ref name="slow-insert"/></route>
+          <route><set-payload value="#[4]"/><flow-ref name="slow-insert"/></route>
+        </scatter-gather>
+      </otherwise>
+    </choice>
+    <flow-ref name="elapsed"/>
+  </flow>
+  <!-- 22. async inside a transaction that rolls back: its insert (made after the rollback) stays, and an error in
+       an async scope does not reach the transaction. -->
+  <flow name="async-insert-in-rolled-back-transaction">
+    <try>
+      <try transactionalAction="ALWAYS_BEGIN">
+        <async><set-payload value="#[2]"/><flow-ref name="slow-insert"/></async>
+        <flow-ref name="insert-1"/>
+        <raise-error type="PROBE:FAIL"/>
+      </try>
+      <error-handler><on-error-continue/></error-handler>
+    </try>
+    <set-payload value="#[dw::Runtime::wait(0, 1000)]"/>
+    <db:select config-ref="db"><db:sql>SELECT id FROM t ORDER BY id</db:sql></db:select>
+    <set-payload value="#[payload.ID]"/>
+  </flow>
+  <flow name="async-error-in-committed-transaction">
+    <try>
+      <try transactionalAction="ALWAYS_BEGIN">
+        <flow-ref name="insert-1"/>
+        <async><raise-error type="PROBE:ASYNC"/></async>
+      </try>
+      <error-handler><on-error-continue><set-variable variableName="outcome" value="#[error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <set-payload value="#[dw::Runtime::wait(0, 500)]"/>
+    <flow-ref name="count"/>
+    <set-payload value="#[{outcome: vars.outcome default 'none', rows: payload}]"/>
+  </flow>
+  <!-- 23. Without a maxConcurrency, five async scopes of 400 ms each run at the same time. -->
+  <flow name="async-default-concurrency">
+    <set-variable variableName="start" value="#[now() as Number {unit: 'milliseconds'}]"/>
+    <foreach collection="#[[2, 3, 4, 5, 6]]">
+      <async><flow-ref name="slow-insert"/></async>
+    </foreach>
+    <until-successful maxRetries="100" millisBetweenRetries="20">
+      <flow-ref name="count"/>
+      <choice><when expression="#[payload != 5]"><raise-error type="PROBE:WAIT"/></when></choice>
+    </until-successful>
+    <flow-ref name="elapsed"/>
+  </flow>
+  <!-- 24. A redelivery policy without maxRedeliveryCount, and a transactional listener with no policy at all. -->
+  <flow name="tx-listener-default-policy">
+    <vm:listener config-ref="vm" queueName="in3" transactionalAction="ALWAYS_BEGIN">
+      <redelivery-policy/>
+    </vm:listener>
+    <os:retrieve key="attempts3" objectStore="calls" target="attempts"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="attempts3" objectStore="calls"><os:value>#[vars.attempts + 1]</os:value></os:store>
+    <raise-error type="PROBE:FAIL"/>
+    <error-handler>
+      <on-error-continue type="REDELIVERY_EXHAUSTED">
+        <os:store key="exhausted3" objectStore="calls"><os:value>#[true]</os:value></os:store>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="default-policy-run">
+    <vm:publish config-ref="vm" queueName="in3"><vm:content>#['d1']</vm:content></vm:publish>
+    <until-successful maxRetries="100" millisBetweenRetries="100">
+      <os:retrieve key="exhausted3" objectStore="calls"/>
+    </until-successful>
+    <os:retrieve key="attempts3" objectStore="calls"/>
+  </flow>
+  <!-- With no policy the message comes again and again; the handler ends it after 20 attempts so the test stops. -->
+  <flow name="tx-listener-no-policy">
+    <vm:listener config-ref="vm" queueName="in4" transactionalAction="ALWAYS_BEGIN"/>
+    <os:retrieve key="attempts4" objectStore="calls" target="attempts"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <set-variable variableName="attempts" value="#[vars.attempts + 1]"/>
+    <os:store key="attempts4" objectStore="calls"><os:value>#[vars.attempts]</os:value></os:store>
+    <raise-error type="PROBE:FAIL"/>
+    <error-handler>
+      <on-error-continue when="#[vars.attempts >= 20]"/>
+      <on-error-propagate/>
+    </error-handler>
+  </flow>
+  <flow name="no-policy-run">
+    <vm:publish config-ref="vm" queueName="in4"><vm:content>#['n1']</vm:content></vm:publish>
+    <until-successful maxRetries="100" millisBetweenRetries="100">
+      <os:retrieve key="attempts4" objectStore="calls"/>
+      <choice><when expression="#[payload &lt; 20]"><raise-error type="PROBE:WAIT"/></when></choice>
+    </until-successful>
   </flow>
 </mule>
