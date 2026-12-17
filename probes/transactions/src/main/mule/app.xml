@@ -464,18 +464,20 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     </choice>
     <flow-ref name="elapsed"/>
   </flow>
-  <!-- 22. async inside a transaction that rolls back: its insert (made after the rollback) stays, and an error in
-       an async scope does not reach the transaction. -->
+  <!-- 22. async inside a transaction: the async scope acts at once, while the transaction is still open (the
+       main flow waits 600 ms inside the try). Its insert stays after the rollback, and its error neither rolls the
+       transaction back nor reaches the caller. -->
   <flow name="async-insert-in-rolled-back-transaction">
     <try>
       <try transactionalAction="ALWAYS_BEGIN">
-        <async><set-payload value="#[2]"/><flow-ref name="slow-insert"/></async>
         <flow-ref name="insert-1"/>
+        <async><db:insert config-ref="db"><db:sql>INSERT INTO t (id) VALUES (2)</db:sql></db:insert></async>
+        <set-payload value="#[dw::Runtime::wait(0, 600)]"/>
         <raise-error type="PROBE:FAIL"/>
       </try>
       <error-handler><on-error-continue/></error-handler>
     </try>
-    <set-payload value="#[dw::Runtime::wait(0, 1000)]"/>
+    <set-payload value="#[dw::Runtime::wait(0, 300)]"/>
     <db:select config-ref="db"><db:sql>SELECT id FROM t ORDER BY id</db:sql></db:select>
     <set-payload value="#[payload.ID]"/>
   </flow>
@@ -484,10 +486,10 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
       <try transactionalAction="ALWAYS_BEGIN">
         <flow-ref name="insert-1"/>
         <async><raise-error type="PROBE:ASYNC"/></async>
+        <set-payload value="#[dw::Runtime::wait(0, 600)]"/>
       </try>
       <error-handler><on-error-continue><set-variable variableName="outcome" value="#[error.errorType.identifier]"/></on-error-continue></error-handler>
     </try>
-    <set-payload value="#[dw::Runtime::wait(0, 500)]"/>
     <flow-ref name="count"/>
     <set-payload value="#[{outcome: vars.outcome default 'none', rows: payload}]"/>
   </flow>

@@ -40,7 +40,7 @@ Per the documentation, Mule 4 has two transaction types: local (single resource,
 | A `vm:publish` (default action), then an error | not delivered (`vm:consume` then raises `VM:EMPTY_QUEUE`); delivered when the transaction commits |
 | A one-row `db:select` whose result is read after the try ends | readable (the default repeatable streaming keeps it). A large result was not measured: read what you need inside the try |
 
-Also measured, with three items or routes that each wait 400 ms and insert a row: inside a transaction, `parallel-foreach` and `scatter-gather` ran one after the other (about 1.2 seconds), without one in parallel (about 0.4 seconds). An `async` scope inside a transaction ran outside it: its insert stayed after the transaction rolled back, and an error in it neither rolled the transaction back nor reached the caller. Per the documentation, not measured: a batch job is not part of the transaction, and `until-successful` holds the thread while it waits between retries. The measurements were made on Derby only.
+Also measured, with three items or routes that each wait 400 ms and insert a row: inside a transaction, `parallel-foreach` and `scatter-gather` ran one after the other (about 1.2 seconds), without one in parallel (about 0.4 seconds). An `async` scope inside a transaction ran outside it: its insert, made while the transaction was still open, stayed after the transaction rolled back, and an error in it neither rolled the transaction back nor reached the caller. Per the documentation, not measured: a batch job is not part of the transaction, and `until-successful` holds the thread while it waits between retries. The measurements were made on Derby only.
 
 So:
 
