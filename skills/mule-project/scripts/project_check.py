@@ -308,6 +308,8 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
     flat: dict[str, int] = {}  # full dotted name -> line of the value that set it
     block: int | None = None  # indent of the key whose block scalar (| or >) is being read
     until = 0  # last line of a quoted value that spans several lines
+    list_key: str | None = None  # the key whose block list (- item) is being read
+    reported_lists: set[str] = set()
     for number, raw in enumerate(lines, start=1):
         if number <= until:
             continue
@@ -325,8 +327,13 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
         text = _strip_comment(raw)
         if not text.strip() or text.strip() in ("---", "..."):
             continue
-        if text.lstrip().startswith("- "):
-            continue  # a list item: Mule property files rarely use lists; not checked
+        if text.lstrip().startswith("- ") or text.strip() == "-":
+            item = text.strip()[1:].strip()
+            if list_key and list_key not in reported_lists and _not_text(item):
+                reported_lists.add(list_key)
+                findings.append(_list_finding(list_key, relative, number))
+            continue
+        list_key = None
         indent = len(text) - len(text.lstrip())
         entry = _split(text.strip())
         if entry is None:
@@ -384,6 +391,7 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
                 continue
             if nxt.lstrip().startswith("- ") and nxt_indent >= indent:
                 result.keys[full] = flat[full] = number  # a list
+                list_key = full
                 continue
             findings.append(_type_finding(full, "an empty value (null)", relative, number))
             result.keys[full] = flat[full] = number
@@ -416,7 +424,10 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
             result.keys[full] = number
             result.values[full] = value[1:-1] if len(value) > 1 and value[-1] == value[0] else value[1:]
             continue
-        if any(pattern.fullmatch(value) for pattern in NOT_STRING):
+        if value[:1] == "[" and value.rstrip()[-1:] == "]":
+            if any(_not_text(item) for item in _flow_items(value.strip()[1:-1])):
+                findings.append(_list_finding(full, relative, number))
+        elif any(pattern.fullmatch(value) for pattern in NOT_STRING):
             findings.append(_type_finding(full, "a value without quotes", relative, number))
         result.keys[full] = number
         result.values[full] = value
@@ -452,6 +463,44 @@ def read_properties(path: Path) -> tuple[PropertyFile, list[Finding]]:
 def _pair(text: str) -> tuple[str, str, str]:
     match = re.match(r"([^=:\s]+)\s*[=:\s]\s*(.*)", text)
     return (match.group(1), "=", match.group(2)) if match else (text, "", "")
+
+
+def _flow_items(text: str) -> list[str]:
+    """The items of an inline list [a, "b", c], split at commas outside quotes."""
+    items, current, quote = [], "", ""
+    for char in text:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == ",":
+            items.append(current.strip())
+            current = ""
+            continue
+        current += char
+    return [*items, current.strip()] if current.strip() or items else items
+
+
+def _not_text(item: str) -> bool:
+    """A list item without quotes that YAML reads as a number, boolean, null or date (an empty item is null)."""
+    item = item.strip()
+    if item[:1] in "'\"" or (":" in item.split("#", 1)[0] and not re.fullmatch(r"[\d:.]+", item)):
+        return False  # quoted, or a map item such as "- name: x"
+    return not item or any(pattern.fullmatch(item) for pattern in NOT_STRING)
+
+
+def _list_finding(key: str, file: str, line: int) -> Finding:
+    # Like _type_finding, the message never names the value.
+    return Finding(
+        "error",
+        "yaml-type",
+        f"'{key}' is a list with an item that YAML reads as a number, boolean, null or date. Mule does not start "
+        'with this file ("List of complex objects are not supported as property values", measured on Mule '
+        "4.9.22). Write each item in double quotes; a list of text items is read as one text value with the items "
+        "joined by commas.",
+        file,
+        line,
+    )
 
 
 def _type_finding(key: str, kind: str, file: str, line: int) -> Finding:

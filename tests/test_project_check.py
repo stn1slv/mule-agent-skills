@@ -106,6 +106,26 @@ def test_values_that_yaml_does_not_read_as_text_stop_the_start(tmp_path, value, 
         assert result["status"] == "errors"
 
 
+@pytest.mark.parametrize(
+    ("yaml", "line"),
+    [
+        pytest.param('carrier:\n  host: "a"\n  codes: [400, 404]\n', 3, id="inline numbers"),
+        pytest.param('carrier:\n  host: "a"\n  codes:\n    - "400"\n    - true\n', 5, id="block boolean"),
+        pytest.param('carrier:\n  host: "a"\n  codes: ["400", \'404\', "a,b"]\n', None, id="quoted"),
+        pytest.param('carrier:\n  host: "a"\n  codes:\n    - alpha\n    - beta\n', None, id="text items"),
+        pytest.param('carrier:\n  host: "a"\n  items:\n    - name: x\n', None, id="a map item"),
+    ],
+)
+def test_a_list_item_that_is_not_text_is_an_error(tmp_path, yaml, line):
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": yaml}))
+    found = [f for f in result["findings"] if f["rule"] == "yaml-type"]
+    assert [f["line"] for f in found] == ([line] if line else [])
+    if line:
+        assert "List of complex objects are not supported" in found[0]["message"]
+        assert "400" not in found[0]["message"]
+        assert "true" not in found[0]["message"]
+
+
 def test_a_comment_after_a_quoted_value_is_not_part_of_it(tmp_path):
     files = {**ENVS, "src/main/resources/prod.yaml": 'carrier:\n  host: "example.com" # the prod host\n'}
     assert project_check.check(project(tmp_path, files))["findings"] == []
