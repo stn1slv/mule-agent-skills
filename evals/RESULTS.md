@@ -8,6 +8,84 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected below. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
 
+## The plugin in GitHub Copilot CLI, with and without the session-start hook, 2026-12-16 to 2026-12-17
+
+In GitHub Copilot CLI, Claude Haiku seldom loaded the plugin's skills on its own: in 2 of 6 runs on one synthetic task, and in none of 7 runs on a small toy task. With the session-start hook that is now in the plugin, it loaded them in every run: 8 of 8 on the toy task and 12 of 12 on three synthetic tasks. It then also ran the plugin's checks. Across all runs, the hook runs scored the same as or higher than the other arms, and used fewer AI credits than the runs without the plugin. The task scores come from 3 to 6 runs per arm and are close to the ceiling, so they show a direction only. The main result is the change in skill loading.
+
+### Setup
+
+- **Agent:** GitHub Copilot CLI 1.0.128, model `claude-haiku-5.5`, reasoning effort medium. All 50 runs reported that CLI version. The runs had no AI credit cap, so the agent saw no cost line. The runner is the Copilot adapter of `tools/eval_run.py` (#45).
+- **Arms:**
+  - **Hook:** the plugin with the session-start hook (#47). In a folder that holds a Mule 4 project, the hook adds one note to the session: when the agent writes, changes or fixes flows, DataWeave, MUnit tests or `pom.xml`, or builds an interface from a spec, it first loads the matching skill and follows it, including its checks. The toy phase ran the first version of the note (v1). The D tasks ran the second version (v2), which shipped: it names changes only, not plain reads, and its folder scan skips hidden and build folders. A check with 3 toy runs kept v2 (3 of 3 runs loaded a skill).
+  - **Plugin without the hook:** the plugin as in 0.6.11.
+  - **No plugin:** the same tasks with no plugin installed.
+  - **Variant A** (toy only): the plugin without the hook, with each skill description starting with its "Use when" clause.
+- **Tasks:**
+  - a toy task (add one flow to a small Mule app; 2 checks);
+  - three synthetic tasks with hidden MUnit tests: D3 (56 tests), D1 (67 tests) and D2 (65 tests). D3 is the task of the section "A change to an existing application" below.
+- **Runs:**
+  - toy: 5 hook and 5 plugin-without-hook runs, interleaved, 900 seconds each; then 5 variant A runs, 2 extra plugin-without-hook runs and 3 hook v2 runs;
+  - D3: 6 pairs of hook and plugin-without-hook runs, interleaved, then 6 runs without the plugin;
+  - D1 and D2: 3 pairs each of hook and no plugin, interleaved;
+  - D tasks: 2400 seconds per run.
+- **Measure:** the primary measure was whether a run loaded at least one skill, and how many plugin checks it called. Scores are descriptive.
+- **Rules:** the plan, the gates and the analysis were frozen before the first run. One clarification of the toy gate came after the first 10 toy rows were read: void runs of the plugin without the hook still count in its 5. All other changes (the hook v2 check, keeping void runs, the reruns after the network failure, the credit cap) were written down before the rows they affected were read. The hook passed the toy gate (at least 4 of 5 hook runs load a skill, at most 1 of 5 plugin-without-hook runs). Variant A did not pass (1 of 5). A run that wrote outside its folder is void. It stays in the data and was not replaced, because only arms without the hook wrote outside. Scores are given for all runs and for valid runs only.
+
+### Results
+
+Toy task, reported per phase:
+
+| Arm | Runs that loaded a skill | Void runs |
+|---|---|---|
+| Hook v1 | 5 of 5 | 0 |
+| Plugin without the hook | 0 of 5 | 2 |
+| Variant A | 1 of 5 | 0 |
+| Plugin without the hook, extra runs | 0 of 2 | 1 |
+| Hook v2 | 3 of 3 | 0 |
+
+All toy runs passed both checks.
+
+D tasks, means per arm (D1 and D2 had no plugin-without-hook arm):
+
+| Task | Arm | Runs | Loaded a skill | Plugin checks, median | Hidden tests passed | AI credits | Tokens, CLI total | Run time | Void runs |
+|---|---|---|---|---|---|---|---|---|---|
+| D3 | Hook | 6 | 6 of 6 | 28 | 55.0 of 56 | 166 | 19.8M | 24.3 min | 0 |
+| D3 | Plugin without the hook | 6 | 2 of 6 | 0 | 50.3 of 56 | 176 | 21.4M | 24.1 min | 0 |
+| D3 | No plugin | 6 | 0 of 6 | 0 | 54.3 of 56 | 249 | 33.6M | 28.1 min | 0 |
+| D1 | Hook | 3 | 3 of 3 | 21 | 67.0 of 67 | 130 | 14.7M | 18.4 min | 0 |
+| D1 | No plugin | 3 | 0 of 3 | 0 | 46.3 of 67 (valid: 37.5) | 142 | 19.1M | 26.9 min | 1 |
+| D2 | Hook | 3 | 3 of 3 | 23 | 64.7 of 65 | 160 | 19.3M | 22.6 min | 0 |
+| D2 | No plugin | 3 | 0 of 3 | 0 | 64.7 of 65 (valid: 65.0) | 237 | 34.2M | 31.6 min | 1 |
+
+Scores per run:
+
+- D3: hook 56, 56, 56, 53, 56, 53; plugin without the hook 53, 56, 55, 39, 56, 43; no plugin 56, 56, 53, 56, 49, 56.
+- D1: hook 67, 67, 67; no plugin 61, 14, 64 (void).
+- D2: hook 64, 65, 65; no plugin 64 (void), 65, 65.
+
+Skill calls per run on D3: hook median 3.5 (2 to 5); plugin without the hook 2, 4, 0, 0, 0, 0.
+
+For D3, the hook against the plugin without the hook on skill loading (6 of 6 against 2 of 6) gives p=0.06 in a two-sided Fisher exact test.
+
+### What the results show
+
+- **Copilot seldom chose the skills without the hook.** With the plugin installed but no hook, Haiku loaded a skill in 2 of 6 D3 runs and in none of 7 toy runs. Loading was inconsistent, not absent. Changing the descriptions alone (variant A) gave 1 of 5 on the toy task.
+- **With the hook it loaded them every time, and it used the checks.** All 20 hook runs (12 on the D tasks, 8 on the toy task) loaded at least one skill. The median hook run on a D task called the plugin's checks 21 to 28 times. Without the hook, only the runs that loaded a skill called checks: the 2 D3 runs of the plugin without the hook (27 and 13 checks) and 1 variant A toy run (5); the median was 0.
+- **No sign of harm, and fewer runs went badly.** The lowest hook scores were 53 of 56 on D3, 67 of 67 on D1 and 64 of 65 on D2. The low scores were in the other arms: 39 and 43 of 56 on D3 without the hook, 14 of 67 on D1 without the plugin. The cause of the 14 of 67 run was not examined.
+- **The hook runs cost less than the runs without the plugin on D3 and D2.** On D3 the hook runs used 33% fewer AI credits and 41% fewer tokens than the runs without the plugin, and on D2 33% fewer AI credits. On D1 the difference was 8% across all runs and comes from the void run that hit the time limit; over valid runs only, the runs without the plugin used 125 AI credits against 130.
+- **Only runs without the hook wrote outside their folder.** 5 runs wrote one or two files to the literal `/tmp`, although `TMPDIR` pointed into the run folder: 3 toy runs of the plugin without the hook and 2 runs without the plugin on D1 and D2. Copilot CLI does not block such a write. The runner moves each such file into the run's folder after the run, so a later run cannot read it. A blind check of the run logs found that each file came from its own run and that no other run mentions any of these paths. Two toy runs wrote the same file; the later one overwrote it without reading it. The runner found these paths in the agent's commands. It missed a third file of one D1 run, written by a local stub server that the agent had started; that file was found by the blind check and moved after the batch.
+
+### Limits
+
+- One model, one CLI version, and 3 to 6 runs per arm. The score differences are not significant, and D3 and D2 are near the ceiling. On valid runs only, D2 without the plugin scored 65.0 against 64.7 with the hook.
+- Copilot CLI runs the agent without an operating-system sandbox. Five runs called `python3` for something other than a plugin check (24 calls). A blind audit of these calls found only local work: stub servers and clients on 127.0.0.1, interpreter tests and one XML check. No call reached a remote host.
+- One run hit the 2400-second limit: D1 without the plugin, rep 3 (64 of 67, void).
+- The D3 plugin-without-hook arm ran on the plugin of 0.6.11; the hook arm ran on the same plugin plus the hook. The no-plugin runs on D3 ran after the two plugin arms, not interleaved with them.
+- The network to GitHub failed from about 00:59 to 07:08 CET on 2026-12-17. 23 runs failed in about a second before any model request, with 0 AI credits. They were not agent runs and were run again in the frozen order. D3 scores before and after the gap: hook 56, 56, 56 and 53, 56, 53; plugin without the hook 53, 56, 55, 39 and 56, 43. The batch was also paused twice at the author's request; a run stopped in its first seconds left no row and was run again.
+- The earlier Copilot runs (X1, 4 Haiku runs) had a 100-credit cap and showed the cost line to the agent, so they cannot be compared with these runs.
+- The hook command is `python3`. On Windows that command may be missing or a stub that fails, and the hook then fails and adds no note. Windows was not tested.
+- A check in Claude Code (12 short runs, not graded tasks) found that the hook adds its note in a Mule project and says nothing outside one. A failing hook script did not break the session (checked on macOS). With the note, a read-only question in a Mule project made no change, no build and no skill load (2 runs), and a change to the non-Mule project in a folder that holds a Mule and a non-Mule project loaded no Mule skill (2 runs).
+
 ## A second change task, main after 0.6.10 against no plugin, 2026-12-16
 
 On a new task that changes an existing Mule 4.9 application, with 6 pairs of runs on Claude Haiku, the baseline passed all 60 hidden tests in every run. The plugin did the same in 5 of 6 runs and missed one change test in the sixth. Both conditions are at the ceiling, so the round counts only as a check that the plugin does no harm, which it passed. It shows neither a gain nor a loss. Tokens and run time were about the same.
