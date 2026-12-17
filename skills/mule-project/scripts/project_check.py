@@ -105,8 +105,8 @@ environment goes into environment_property. Global
 configurations are created, and some connectors may open connections then
 (database pools, brokers, token providers; not measured). The environment and each
 --property are written into the copy's MUnit configuration, so they win over
-the pom and global-property elements; a -D option in the plugin's <argLine> did
-not reach the application (measured with MUnit 3.7.5), so it cannot override them.
+the pom and global-property elements, and over a -D option in the plugin's
+<argLines> (measured with MUnit 3.7.5 for the environment property).
 The copy has no coverage limit and no pinned suite. A start resolves the
 ${...} placeholders, not p() calls in expressions, which run only in a flow. Values of --property are
 masked in the output. Use --start only for environments whose settings may be

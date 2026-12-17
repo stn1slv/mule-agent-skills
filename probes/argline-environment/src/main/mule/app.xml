@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
-  <!-- The pom sets mule.env to dev in the MUnit plugin's argLine and to prod in systemPropertyVariables, as
-       project_check.py start does. Measured: the argLine value does not reach the application. -->
+  <!-- The pom sets mule.env to dev in the MUnit plugin's argLines and to prod in systemPropertyVariables, where
+       project_check.py start writes it. Measured: argLines alone gives dev; with both, prod wins. -->
   <configuration-properties file="${mule.env}.yaml"/>
   <flow name="hello"><set-payload value="${greeting}"/></flow>
 </mule>

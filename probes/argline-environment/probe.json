@@ -1,5 +1,5 @@
 {
-  "description": "-Dmule.env=dev in the MUnit plugin argLine and mule.env=prod in systemPropertyVariables: the application reads the prod file, so an argLine cannot override what project_check.py --start writes.",
+  "description": "-Dmule.env=dev in the MUnit plugin argLines and mule.env=prod in systemPropertyVariables: the application reads the prod file, so an argLines option cannot override what project_check.py --start writes (argLines alone was measured to give dev).",
   "claims": ["skills/mule-project/references/properties-and-environments.md", "skills/mule-project/scripts/project_check.py"],
   "check": "munit",
   "status": "passed"
