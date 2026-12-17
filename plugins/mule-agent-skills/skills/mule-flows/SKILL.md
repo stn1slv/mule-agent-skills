@@ -17,11 +17,7 @@ Run each command below as a separate call, exactly as shown, with `<skill-dir>` 
 
 ## Related skills
 
-A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
-
-- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
-- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
-- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+When the task also reaches DataWeave scripts (`mule-dataweave`), MUnit tests (`mule-munit`) or the project setup: `pom.xml`, `mule-artifact.json`, property files (`mule-project`), load that skill if it is installed and follow its steps and checks too.
 
 ## Step 1: Load the conventions
 
@@ -81,7 +77,7 @@ A refused script, pipe or combined command does not mean that the check commands
    python3 <skill-dir>/scripts/mule_lint.py --project .
    ```
 
-   Exit 1 (`"status": "errors"`): a file is not well-formed XML or uses an undeclared namespace prefix, or an error handler can never run (`unreachable-handler`: an earlier handler without `when` takes all of its errors, such as `type="ANY"` above a specific type), or a status code is compared with a string (`status-code-text`: `attributes.statusCode == '401'` is always false, because the status code is a Number; write `== 401`), or a Kafka connection has a `bootstrapServers` or `topicPatterns` attribute (`kafka-attribute`: the application does not start; use the child elements), or `contains`, `startsWith`, `endsWith` or `matches` runs into an `and` or `or` (`infix-precedence`: put parentheses around the call). Fix it before you run Maven. Warnings (`config-ref`, `property`, `dw-module`, `error-mapping-any`, `credentials-redirect`, `transform-variable`) do not fail the check. `transform-variable` is a script that reads a variable another `ee:set-variable` of the same `ee:transform` sets: the script gets the value from before the transform, null for a new variable. Fix it on the transforms you add or change, by reading the variable in a later processor. A read of the old value on purpose, such as a swap or a counter, can stay. On existing transforms that the task does not touch, leave the finding as it is and list it in your answer. `error-mapping-any` is an `error-mapping` without `sourceType`, which maps every error of the operation: set the type you mean, or `sourceType="ANY"` when that is intended. `credentials-redirect` is an `http:request` that sends credentials and follows redirects, so a redirect sends them to another host: set `followRedirects="false"` on the request or its configuration. Fix these two on the requests and mappings you add or change; on existing ones that the task does not touch, leave them as they are and list them in your answer. Fix each one that is a typo or a missing definition. A `property` warning is expected for a value that `pom.xml` sets for tests (for example a dynamic port or `mule.env`) or that the deployment supplies. If `"complete"` is `false`, a file could not be read: the findings say which, and that file is unchecked.
+   Exit 1 (`"status": "errors"`): a file is not well-formed XML, uses an undeclared namespace prefix, or breaks an error rule (`unreachable-handler`, `status-code-text`, `kafka-attribute`, `infix-precedence`). Fix it before you run Maven. Warnings (`config-ref`, `property`, `dw-module`, `error-mapping-any`, `credentials-redirect`, `transform-variable`) do not fail the check. Each finding names its rule; [check-ladder.md](references/check-ladder.md) says what each rule means and how to fix it. Fix the warnings on the flows, transforms, requests and mappings you add or change, and each one that is a typo or a missing definition. On existing code that the task does not touch, leave `transform-variable`, `error-mapping-any` and `credentials-redirect` findings as they are and list them in your answer; a `transform-variable` read of the old value on purpose, such as a swap or a counter, can stay. A `property` warning is expected for a value that `pom.xml` sets for tests (for example a dynamic port or `mule.env`) or that the deployment supplies. If `"complete"` is `false`, a file could not be read: the findings say which, and that file is unchecked.
 
 2. **Maven validation** (a few seconds):
 
@@ -107,17 +103,7 @@ A check counts as passed only with exit 0 and, for the lint and the validation, 
 
 ## Official MuleSoft documentation
 
-For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When a measured note in the references states its versions, such as Mule 4.9.9 or a connector version, and the project uses those versions, follow the note where the documentation disagrees. When the project uses other versions, or the note does not state the version that matters, treat the note as a starting point: check a difference that matters in the connector's schema, in the documentation for that version or with a small local run, and say in your answer which source you followed. Whether reading the documentation improves results was not measured.
-
-- Mule Runtime: https://docs.mulesoft.com/mule-runtime/llms.txt
-- HTTP Connector: https://docs.mulesoft.com/http-connector/llms.txt
-- APIkit: https://docs.mulesoft.com/apikit/llms.txt
-- Web Service Consumer Connector: https://docs.mulesoft.com/web-service-consumer-connector/llms.txt
-- Apache Kafka Connector: https://docs.mulesoft.com/kafka-connector/llms.txt
-- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
-- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
-- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
-- Without web access, skip this step and say which facts you could not check.
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models: [official-docs.md](references/official-docs.md) lists the indexes and how to open the page for the project's version. When a measured note in the references states the versions the project uses, follow the note where the documentation disagrees; with other versions, treat the note as a starting point and say which source you followed.
 
 ## When you are done
 

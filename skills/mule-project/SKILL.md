@@ -17,11 +17,7 @@ Run each command below as a separate call, exactly as shown, with `<skill-dir>` 
 
 ## Related skills
 
-A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
-
-- `mule-flows`: flows, sub-flows, global elements, HTTP, APIkit, SOAP, Kafka, and error handlers in `src/main/mule`.
-- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
-- `mule-munit`: MUnit suites in `src/test/munit`, mocks, assertions and coverage.
+When the task also reaches flows and global elements (`mule-flows`), DataWeave scripts (`mule-dataweave`) or MUnit tests (`mule-munit`), load that skill if it is installed and follow its steps and checks too.
 
 ## Step 1: Load the conventions and read before you change
 
@@ -73,8 +69,10 @@ python3 <skill-dir>/scripts/project_check.py --project .
 
 It finds every environment from the file names (`dev.yaml`, `prod.yaml`, `secure-prod.yaml`, ...) and the property that chooses them (`environment_property`: `mule.env`, or the one the project uses, such as `env`), and reports, with file and line:
 
-- errors: `yaml-type` (a value without quotes that stops the start), `yaml-tab`, `yaml-syntax`, `yaml-duplicate` (a key written twice under the same parent), `secure-prefix`, `secure-missing`, `secure-key` (the encryption key in the configuration), `akv-config-name`, `akv-legacy`, `akv-config-unknown`, `akv-credentials` (Azure Key Vault), `hcv-config-count`, `hcv-key`, `hcv-credentials`, `hcv-self-read` (HashiCorp Vault), `asm-config-count`, `asm-key`, `asm-credentials`, `asm-self-read` (AWS Secrets Manager), and `artifact` problems that stop the start;
-- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), `akv-config-missing`, `akv-attribute-property` (Azure Key Vault), `hcv-config-missing`, `hcv-attribute-property` (HashiCorp Vault), `asm-config-missing`, `asm-attribute-property`, `asm-key-extra` (AWS Secrets Manager), `secrets-provider` (the team's `mule-conventions.yaml` names a source of secrets that the project does not configure, while it configures another one), and an `artifact` warning for the Java version.
+- errors: YAML problems (`yaml-type`, a value without quotes that stops the start; `yaml-tab`, `yaml-syntax`, `yaml-duplicate`), secure property problems (`secure-prefix`, `secure-missing`, `secure-key`: the encryption key in the configuration), secret manager configuration problems (codes starting with `akv-`, `hcv-` or `asm-`), and `artifact` problems that stop the start;
+- warnings: `env-parity` (a key that the configuration reads is missing for an environment, or an environment has no file), `secure-plain` (a value in a secure file that is not encrypted), `secure-placeholder` (`![...]` text that Mule's Base64 decoder rejects, such as `![REPLACE_WITH_KEY]`), secret manager warnings (`akv-`, `hcv-`, `asm-`), `secrets-provider` (the team's `mule-conventions.yaml` names a source of secrets that the project does not configure, while it configures another one), and an `artifact` warning for the Java version.
+
+Each finding has its code, file and line; the secure properties and each secret manager's reference explain their codes.
 
 Fix every error. Treat each `env-parity` warning about a key you added or changed as an error. For other keys, the platform may set the value (for example as a Runtime Manager property); leave those as they are and mention them.
 
@@ -112,14 +110,7 @@ A refused script, pipe or combined command does not mean that these commands are
 
 ## Official MuleSoft documentation
 
-For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models. When a measured note in the references states its versions, such as Mule 4.9.9 or a connector version, and the project uses those versions, follow the note where the documentation disagrees. When the project uses other versions, or the note does not state the version that matters, treat the note as a starting point: check a difference that matters in the connector's schema, in the documentation for that version or with a small local run, and say in your answer which source you followed. Whether reading the documentation improves results was not measured.
-
-- Mule Runtime (properties, secure properties, the Mule Maven plugin): https://docs.mulesoft.com/mule-runtime/llms.txt
-- CloudHub 2.0: https://docs.mulesoft.com/cloudhub-2/llms.txt
-- For any other product, find its index in the list of all products: https://docs.mulesoft.com/llms.txt.
-- Read the product's `llms.txt`, then open only the pages you need. Do not read `llms-full.txt`: it holds the whole product documentation in one large file.
-- The index links to the latest version. For the version the project uses, replace `/latest/` in a page link: `/4.9/` for Mule Runtime 4.9, `/2.9/` for DataWeave 2.9, and the major and minor version for a connector, for example `/1.11/` for HTTP connector 1.11. MUnit pages exist only under `/latest/`. When the versioned page does not exist, use the latest page and say so.
-- Without web access, skip this step and say which facts you could not check.
+For a topic that this skill and its references do not cover, read the official MuleSoft documentation through its index for language models: [official-docs.md](references/official-docs.md) lists the indexes and how to open the page for the project's version. When a measured note in the references states the versions the project uses, follow the note where the documentation disagrees; with other versions, treat the note as a starting point and say which source you followed.
 
 ## When you finish
 
