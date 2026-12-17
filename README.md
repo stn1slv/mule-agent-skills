@@ -34,7 +34,7 @@ copilot plugin install mule-agent-skills@mule-agent-skills
 
 Copilot CLI loads the same plugin. The skills have been evaluated mainly with Claude Code. The skills run their check scripts from the installed plugin folder, `~/.copilot/installed-plugins/mule-agent-skills/mule-agent-skills`, which is outside the project, so Copilot asks for access to it the first time a skill runs a script. To allow it from the start, add `--add-dir ~/.copilot/installed-plugins/mule-agent-skills/mule-agent-skills` to the `copilot` command. With `copilot -p`, no one can answer the question, so the scripts are refused without this option.
 
-The plugin also has a session-start hook. When a session starts in a Mule 4 project, or in a folder that has one in a direct subfolder, the hook tells the agent to load the matching skill before it changes flows, DataWeave, MUnit tests or `pom.xml`. In other folders it does nothing. It needs `python3` on the PATH. Without the hook, Haiku in Copilot CLI often did not load the skills at all.
+The plugin also has a session-start hook. When a session starts in a Mule 4 project, or in a folder that has one in a direct subfolder, the hook tells the agent to load the matching skill before it changes flows, DataWeave, MUnit tests or `pom.xml`. In other folders it does nothing. It needs Python 3 on the PATH as `python3`, `python` or `py`, and tries them in that order. On Windows it has not been tested yet. Without the hook, Haiku in Copilot CLI often did not load the skills at all.
 
 Other agents that read `SKILL.md`, with the GitHub CLI:
 
