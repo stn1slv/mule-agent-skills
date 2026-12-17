@@ -17,11 +17,7 @@ Run each command below as a separate call, exactly as shown, with `<skill-dir>` 
 
 ## Related skills
 
-A task often spans more than one part of a Mule project. When the task reaches one of these parts and its skill is installed, load it and follow its steps and checks too:
-
-- `mule-flows`: flows, sub-flows, global elements, HTTP, APIkit, SOAP, Kafka, and error handlers in `src/main/mule`.
-- `mule-dataweave`: DataWeave scripts and `.dwl` modules, and `dw_run.py` to run them on sample inputs.
-- `mule-project`: a new project, `pom.xml`, `mule-artifact.json`, property files per environment and secure properties, checked with `project_check.py`.
+When the task also reaches flows and global elements (`mule-flows`), DataWeave scripts (`mule-dataweave`) or the project setup: `pom.xml`, `mule-artifact.json`, property files (`mule-project`), load that skill if it is installed and follow its steps and checks too.
 
 ## Step 1: Load the conventions
 
