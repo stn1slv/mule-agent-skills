@@ -15,7 +15,8 @@ from pathlib import Path
 NOTE = (
     "This folder holds a Mule 4 project. When you write, change or fix its flows, DataWeave, MUnit tests or pom.xml, "
     "or build an interface from a spec, first load the matching mule-agent-skills skill (mule-interface for a whole "
-    "interface; mule-flows, mule-dataweave, mule-munit or mule-project for one part) and follow it, including its checks."
+    "interface; mule-flows, mule-dataweave, mule-munit or mule-project for one part) and follow it, including its "
+    "checks."
 )
 SKIPPED = {"target", "node_modules", "build", "dist"}
 MAX_SUBFOLDERS = 20  # a folder with more, such as a home or a source root, is not one workspace
@@ -37,7 +38,8 @@ def is_mule_project(folder: Path) -> bool:
         return True
     try:
         subfolders = [
-            p for p in folder.iterdir()
+            p
+            for p in folder.iterdir()
             if not p.name.startswith(".") and p.name not in SKIPPED and not p.is_symlink() and p.is_dir()
         ]
     except OSError:
@@ -53,8 +55,11 @@ def main() -> int:
         data = {}
     folder = Path(str(data.get("cwd") or os.getcwd())) if isinstance(data, dict) else Path.cwd()
     if is_mule_project(folder):
-        output = {"additionalContext": NOTE, "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": NOTE}}
-        print(json.dumps(output))
+        output = {
+            "additionalContext": NOTE,  # Copilot CLI
+            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": NOTE},  # Claude Code
+        }
+        sys.stdout.write(json.dumps(output) + "\n")
     return 0
 
 
