@@ -1571,3 +1571,43 @@ def test_supported_java_versions_count_as_java_versions(project):
     write(project, "mule-artifact.json", '{"minMuleVersion": "4.6.0", "supportedJavaVersions": ["17"]}')
     config(project, '<flow name="a">\n<set-payload value="#[error.muleMessage]"/>\n</flow>')
     assert [f["severity"] for f in findings(project, "error-field")] == ["error"]
+
+
+KAFKA_FLOW = (
+    f'<kafka:consumer-config name="in" {KAFKA_NAMESPACE}>\n'
+    '<kafka:consumer-plaintext-connection groupId="g" maximumPollingInterval="${{poll.interval}}"{unit}>\n'
+    '<kafka:bootstrap-servers><kafka:bootstrap-server value="localhost:9092"/></kafka:bootstrap-servers>\n'
+    "</kafka:consumer-plaintext-connection>\n</kafka:consumer-config>\n"
+    '<http:request-config name="slow" responseTimeout="{config_timeout}"/>\n'
+    f'<flow name="consume">\n<kafka:message-listener config-ref="in" {KAFKA_NAMESPACE}/>\n'
+    '<flow-ref name="call"/>\n</flow>\n'
+    '<sub-flow name="call">\n<http:request config-ref="slow" method="GET" path="/"{request_timeout}/>\n</sub-flow>'
+)
+
+
+@pytest.mark.parametrize(
+    ("unit", "config_timeout", "request_timeout", "reported"),
+    [
+        pytest.param("", "12000", "", True, id="config timeout over 5 seconds"),
+        pytest.param("", "4000", "", False, id="config timeout under"),
+        pytest.param("", "4000", ' responseTimeout="${call.timeout}"', True, id="request timeout from properties"),
+        pytest.param(' maximumPollingIntervalTimeUnit="MINUTES"', "12000", "", False, id="interval in minutes"),
+    ],
+)
+def test_a_request_timeout_longer_than_the_kafka_poll_interval_is_a_warning(
+    project, unit, config_timeout, request_timeout, reported
+):
+    write(project, "src/main/resources/kafka.yaml", 'poll:\n  interval: "5"\ncall:\n  timeout: "9000"\n')
+    body = KAFKA_FLOW.format(unit=unit, config_timeout=config_timeout, request_timeout=request_timeout)
+    config(project, '<configuration-properties file="kafka.yaml"/>\n' + body)
+    result = findings(project, "kafka-poll-timeout")
+    assert len(result) == (1 if reported else 0)
+    if reported:
+        assert result[0]["severity"] == "warning"
+        assert "maximumPollingInterval of 5 s" in result[0]["message"]
+
+
+def test_a_request_with_the_default_timeout_is_not_judged(project):
+    body = KAFKA_FLOW.format(unit="", config_timeout="", request_timeout="").replace(' responseTimeout=""', "")
+    config(project, body.replace("${poll.interval}", "5"))
+    assert findings(project, "kafka-poll-timeout") == []

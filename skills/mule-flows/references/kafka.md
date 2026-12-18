@@ -84,7 +84,7 @@ When the `kafka:publish` to a retry or dead-letter topic fails inside `on-error-
 - Four records of 2 seconds each from one poll: the consumer was removed after 5 seconds. The first two records stayed committed, the third was processed twice, and the third and fourth were committed after the consumer joined again.
 - Two records of 2 seconds each: both committed once.
 
-Keep the time for one poll's records well under the interval: lower `recordLimit`, or raise the interval. A record processed twice is a normal outcome here, so make the processing idempotent (see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md) for `idempotent-message-validator` with Kafka).
+Keep the time for one poll's records well under the interval: lower `recordLimit`, or raise the interval. An `http:request` whose `responseTimeout` is longer than the interval can alone exceed it; `mule_lint.py` reports such a request in a listener's flow, or in a flow it calls, as `kafka-poll-timeout`. A record processed twice is a normal outcome here, so make the processing idempotent (see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md) for `idempotent-message-validator` with Kafka).
 
 ## Fetch sizes
 

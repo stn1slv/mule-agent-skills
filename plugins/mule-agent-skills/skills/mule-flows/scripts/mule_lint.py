@@ -145,6 +145,14 @@ cheap to find before Maven runs:
   stores the record, and a rejected record is lost without an error (measured
   with Kafka connector 4.12.2). A placeholder value is not reported.
 
+- ``kafka-poll-timeout``: an ``http:request`` in the flow of a Kafka listener,
+  or in a flow it calls with ``flow-ref``, whose ``responseTimeout`` (on the
+  request or its configuration, ``${...}`` read from the property files) is
+  longer than the consumer's ``maximumPollingInterval`` (default 60 seconds).
+  Warning: when one poll's records take longer, the consumer is removed from
+  the group and the record comes again (measured with Kafka connector
+  4.12.2). A request with the default timeout is not judged.
+
 - ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
   a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
   name of another element and refuses a ``#[...]`` value, so the application
@@ -331,6 +339,14 @@ class ConfigFile:
     flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
     # (flowRef, line) per api-gateway:autodiscovery
     autodiscoveries: list[tuple[str, int]] = field(default_factory=list)
+    # Kafka consumer configuration name -> (maximumPollingInterval, maximumPollingIntervalTimeUnit) of its connection
+    kafka_consumers: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
+    # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
+    kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
+    request_timeouts: dict[str, str] = field(default_factory=dict)  # http:request-config name -> responseTimeout
+    # Per flow or sub-flow: its http:request calls as (config-ref, responseTimeout, line), and the flows it calls
+    flow_requests: dict[str, list[tuple[str | None, str | None, int]]] = field(default_factory=dict)
+    flow_calls: dict[str, list[str]] = field(default_factory=dict)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
@@ -370,6 +386,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     transforms: list[list[list[Any]]] = []  # the open ee:transform elements and their scripts
     parallel: list[list[Any]] = []  # the open parallel-foreach elements: [line, has maxConcurrency, calls out]
     flow: list[str] = []  # the open top-level flow or sub-flow, by name
+    consumer: list[str] = []  # the open kafka:consumer-config, by name
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -401,6 +418,31 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             flow.clear()
         elif depth == 3 and flow and uri == HTTP and local == "listener":
             config.flows[flow[0]] = (config.flows[flow[0]][0], True)
+        if depth == 2:
+            consumer[:] = [attributes.get("name", "")] if uri == KAFKA and local == "consumer-config" else []
+        elif depth == 3 and consumer and uri == KAFKA and local.endswith("-connection"):
+            config.kafka_consumers[consumer[0]] = (
+                attributes.get("maximumPollingInterval"),
+                attributes.get("maximumPollingIntervalTimeUnit"),
+            )
+        if depth == 3 and flow and uri == KAFKA and local in ("message-listener", "batch-message-listener"):
+            config.kafka_sources.append(
+                (
+                    flow[0],
+                    attributes.get("config-ref", ""),
+                    attributes.get("maximumPollingInterval"),
+                    attributes.get("maximumPollingIntervalTimeUnit"),
+                    line,
+                )
+            )
+        if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
+            config.request_timeouts[attributes.get("name", "")] = attributes["responseTimeout"]
+        if flow and depth > 2 and uri == HTTP and local == "request":
+            config.flow_requests.setdefault(flow[0], []).append(
+                (attributes.get("config-ref"), attributes.get("responseTimeout"), line)
+            )
+        if flow and depth > 2 and uri == CORE and local == "flow-ref" and "name" in attributes:
+            config.flow_calls.setdefault(flow[0], []).append(attributes["name"])
         config.elements.append(
             (
                 local,
@@ -1680,6 +1722,75 @@ def check_autodiscovery(configs: list[ConfigFile], unreadable: list[str]) -> lis
     return findings
 
 
+# Milliseconds per unit of java.util.concurrent.TimeUnit, the unit of maximumPollingInterval.
+TIME_UNITS = {
+    "NANOSECONDS": 1e-6,
+    "MICROSECONDS": 1e-3,
+    "MILLISECONDS": 1,
+    "SECONDS": 1000,
+    "MINUTES": 60_000,
+    "HOURS": 3_600_000,
+    "DAYS": 86_400_000,
+}
+
+
+def _numbers(value: str | None, values: dict[str, set[str]]) -> list[float]:
+    """The numbers a value can be: itself, or each value the property files give a ${key}; [] when unknown."""
+    if value is None:
+        return []
+    text = value.strip()
+    match = re.fullmatch(r"\$\{([^}]+)\}", text)
+    candidates = values.get(match.group(1), set()) if match else {text}
+    return [float(c) for c in candidates if re.fullmatch(r"\d+(?:\.\d+)?", c.strip())]
+
+
+def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
+    """An http:request reached from a Kafka listener's flow whose responseTimeout is longer than the consumer's
+    maximumPollingInterval: one slow record then removes the consumer from the group."""
+    consumers: dict[str, tuple[str | None, str | None]] = {}
+    timeouts: dict[str, str] = {}
+    requests: dict[str, list[tuple[str, tuple[str | None, str | None, int]]]] = {}
+    calls: dict[str, list[str]] = {}
+    for config in configs:
+        consumers.update(config.kafka_consumers)
+        timeouts.update(config.request_timeouts)
+        for name, found in config.flow_requests.items():
+            requests.setdefault(name, []).extend((config.path, request) for request in found)
+        for name, called in config.flow_calls.items():
+            calls.setdefault(name, []).extend(called)
+    findings = []
+    for config in configs:
+        for flow, config_ref, interval, unit, line in config.kafka_sources:
+            connection = consumers.get(config_ref, (None, None))
+            interval_values = _numbers(interval or connection[0] or "60", values)
+            scale = TIME_UNITS.get((unit or connection[1] or "SECONDS").strip().upper())
+            if not interval_values or scale is None:
+                continue
+            limit = min(interval_values) * scale
+            seen, pending, reached = set(), [flow], []
+            while pending:  # the flow and every flow it calls, by name
+                name = pending.pop()
+                if name in seen or "#[" in name:
+                    continue
+                seen.add(name)
+                reached += requests.get(name, [])
+                pending += calls.get(name, [])
+            for file, (request_config, timeout, request_line) in reached:
+                waits = _numbers(timeout if timeout is not None else timeouts.get(request_config or ""), values)
+                if not waits or max(waits) <= limit:
+                    continue
+                message = (
+                    f"This http:request, reached from the Kafka listener of flow '{flow}' ({config.path}:{line}), "
+                    f"can wait {max(waits) / 1000:g} s (responseTimeout), longer than the consumer's "
+                    f"maximumPollingInterval of {limit / 1000:g} s. When the records of one poll take longer, the "
+                    "consumer is removed from the group, the commit fails and the record comes again (measured with "
+                    "Kafka connector 4.12.2). Lower the timeout or raise maximumPollingInterval, and make the "
+                    "processing safe to repeat."
+                )
+                findings.append(Finding(CHECK, "warning", message, file, request_line, rule="kafka-poll-timeout"))
+    return findings
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -1858,6 +1969,7 @@ RULE_REFERENCES = {
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
+    "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
@@ -1924,7 +2036,9 @@ def lint(project: Path) -> dict[str, Any]:
             findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
-    findings += check_redirects(configs, _property_values(configs, project))
+    values = _property_values(configs, project)
+    findings += check_redirects(configs, values)
+    findings += check_kafka_poll_timeouts(configs, values)
     findings += check_concurrency(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
