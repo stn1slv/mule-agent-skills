@@ -18,6 +18,12 @@ Measured with DataWeave 2.9 on Mule 4.9.9.
 
 - A date parsed with a format keeps that format until you write it with another one. When the output must be ISO, format it explicitly, as shown above.
 - Patterns follow Java: `yyyy` year, `MM` month, `dd` day, `HH` hour (0 to 23), `mm` minute, `ss` second, `XXX` zone offset. `mm` is minutes, `MM` is months.
+- Letters that look right and are wrong, measured on Mule 4.9.22:
+  - `YYYY` is the week-based year: `|2024-12-30| as String {format: "YYYY-MM-dd"}` is `"2025-12-30"`, and the 29th and 31st also became 2025. Use `yyyy`.
+  - `hh` is the hour from 1 to 12: 15:04 became `"03:04"`. Use `HH`, or add `a` for AM and PM.
+  - `DD` is the day of the year: 2024-12-30 gave `365`. Use `dd`.
+  - A letter `T` must be quoted: `'T'`. `"yyyy-MM-ddTHH:mm:ss"` fails with "Unknown pattern letter: T" in a coercion to String and in reading a String. A DateTime that carries such a format failed when it was written out, while comparing it worked.
+  - `mule_lint.py` reports these as `date-pattern`.
 - `now()` is the current date and time; `today()` needs `import * from dw::core::Dates`.
 
 ## Numbers

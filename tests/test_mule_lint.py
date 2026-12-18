@@ -1492,6 +1492,39 @@ def test_internal_error_fields_are_errors(project):
 
 
 @pytest.mark.parametrize(
+    ("pattern", "problems"),
+    [
+        pytest.param("YYYY-MM-dd", ["week-based year"], id="week year"),
+        pytest.param("YYYY-'W'ww", [], id="week year with week"),
+        pytest.param("hh:mm:ss", ["1 to 12"], id="hour without am pm"),
+        pytest.param("hh:mm a", [], id="hour with am pm"),
+        pytest.param("yyyy-MM-DD", ["day of the year"], id="day of year"),
+        pytest.param("yyyy-MM-ddTHH:mm:ss", ["Unknown pattern letter: T"], id="unquoted T"),
+        pytest.param("yyyy-MM-dd'T'HH:mm:ss", [], id="quoted T"),
+        pytest.param("#,##0.00", [], id="number format"),
+    ],
+)
+def test_date_patterns_whose_letters_mislead_are_warnings(project, pattern, problems):
+    config(
+        project,
+        f'<flow name="a">\n<set-payload value="#[now() as String {{format: &quot;{pattern}&quot;}}]"/>\n</flow>',
+    )
+    result = findings(project, "date-pattern")
+    if not problems:
+        assert result == []
+        return
+    [finding] = result
+    assert (finding["line"], finding["severity"]) == (3, "warning")
+    assert all(text in finding["message"] for text in problems)
+
+
+def test_a_date_pattern_in_a_string_or_a_dwl_file_is_read_only_as_code(project):
+    write(project, "src/main/resources/dates.dwl", '%dw 2.0\noutput json\n---\n{a: now() as String {format: "YYYY"}}\n')
+    config(project, '<flow name="a">\n<set-payload value="#[&quot;format: \'YYYY\'&quot;]"/>\n</flow>')
+    assert [(f["file"], f["line"]) for f in findings(project, "date-pattern")] == [("src/main/resources/dates.dwl", 4)]
+
+
+@pytest.mark.parametrize(
     ("artifact", "severity"),
     [
         pytest.param('{"minMuleVersion": "4.9.0"}', "error", id="mule 4.9"),

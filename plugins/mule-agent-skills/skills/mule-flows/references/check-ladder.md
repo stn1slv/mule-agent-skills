@@ -22,6 +22,7 @@ No Maven, so it is fast. Output: `check`, `status` (`clean` or `errors`), `compl
 - `credentials-redirect` (warning): an `http:request` sends credentials (an `Authorization`, API key or client secret header, or authentication or such a default header in its configuration) and follows redirects, so a redirect to another host receives them. Set `followRedirects="false"` on the request or on its `http:request-config`. Headers taken from a variable (`#[vars.headers]`) count when the project sets that variable to a map with such a header.
 - `parallel-unbounded` (warning): a `parallel-foreach` without `maxConcurrency` calls a connector or a flow, so it starts every item at once. Set `maxConcurrency` to what the called system can take ([loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md)). Calls of the validation, Object Store and JSON logger modules do not count.
 - `scheduler-overlap` (warning): a `scheduler` without `disallowConcurrentExecution="true"`, so a new run starts while the previous one still runs. Set it unless runs may overlap ([flows-and-properties.md](flows-and-properties.md)).
+- `date-pattern` (warning): a DataWeave date format with `Y` (week-based year), `h` without `a`, `D` (day of the year) next to `M`, or an unquoted `T`. Use `y`, `H`, `d` and `'T'`; see `dates-and-numbers.md` of the `mule-dataweave` skill.
 
 `complete: false` means a file could not be analysed; the findings say which.
 

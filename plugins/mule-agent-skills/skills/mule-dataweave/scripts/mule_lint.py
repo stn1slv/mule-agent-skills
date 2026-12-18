@@ -129,6 +129,13 @@ cheap to find before Maven runs:
   later (minMuleVersion 4.9 or later, or only such javaSpecificationVersions),
   otherwise a warning: on an older Java the fields still work.
 
+- ``date-pattern``: a ``format`` of a DataWeave coercion whose letters do not
+  mean what they seem to: ``Y`` (week-based year) without ``w``, ``h`` (1 to
+  12) without ``a``, ``D`` (day of the year) next to ``M``, or an unquoted
+  ``T``. Warning: measured on Mule 4.9.22, ``YYYY`` gave 2025 for 2024-12-29
+  to 31, and an unquoted ``T`` failed with "Unknown pattern letter: T" where
+  the pattern was used.
+
 - ``kafka-producer-ack``: a Kafka producer connection whose ``producerAck``
   (``NONE`` when it is missing) is weaker than ``messaging.kafka-producer-ack``
   of the team's conventions (``ALL`` by default; ``NONE`` turns the check
@@ -1405,6 +1412,52 @@ def check_error_fields(configs: list[ConfigFile], project: Path) -> list[Finding
     return findings
 
 
+# A format property of a DataWeave coercion or write: {format: "yyyy-MM-dd"}.
+DATE_FORMAT = re.compile(r"\bformat\s*:\s*(?P<q>[\"'])(?P<pattern>[^\"'\n]*)(?P=q)")
+
+
+def _date_pattern_problems(pattern: str) -> list[str]:
+    """The problems of the letters of a java.time pattern that do not do what they seem to."""
+    letters = re.sub(r"'[^']*'", "", pattern)  # text in single quotes is literal
+    if not re.search(r"[yYMdDHhmsSa]", letters):
+        return []  # not a date pattern, such as a number format
+    problems = []
+    if "T" in letters:
+        problems.append(
+            'an unquoted T fails with "Unknown pattern letter: T" wherever the pattern is used: in a coercion '
+            "to String, in reading a String, and in writing a value that carries the pattern (comparing such a "
+            "value worked); write 'T'",
+        )
+    if "Y" in letters and "w" not in letters:
+        problems.append("Y is the week-based year: 2024-12-29, -30 and -31 became 2025 (measured); write y")
+    if "h" in letters and "a" not in letters:
+        problems.append("h is the hour from 1 to 12 without AM or PM: 15:04 became 03:04; write H")
+    if "D" in letters and "M" in letters:
+        problems.append("D is the day of the year: 2024-12-30 gave 365 (measured); write d")
+    return problems
+
+
+def check_date_patterns(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """A date format in DataWeave whose letters do not mean what they seem to: Y, h, D, or an unquoted T."""
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        masked = _mask(text)
+        for match in DATE_FORMAT.finditer(text):
+            if masked[match.start()] == " ":
+                continue  # the word format is inside a string or a comment
+            problems = _date_pattern_problems(match.group("pattern"))
+            if not problems:
+                continue
+            message = (
+                f'The date format "{match.group("pattern")}": '
+                + "; ".join(problems)
+                + " (DataWeave uses the letters of java.time; measured on Mule 4.9.22)."
+            )
+            line = first + text.count("\n", 0, match.start())
+            findings.append(Finding(CHECK, "warning", message, file, line, rule="date-pattern"))
+    return findings
+
+
 # Infix calls that take everything up to the end of the expression as their right operand, "and" and "or" too.
 _INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=\s)")
 # What can end the left operand of an infix call: a name, a number, a closing bracket or a string or regex.
@@ -1804,6 +1857,7 @@ RULE_REFERENCES = {
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
     "error-field": ("mule-flows", "error-handling.md"),
+    "date-pattern": ("mule-dataweave", "dates-and-numbers.md"),
 }
 
 
@@ -1867,6 +1921,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_error_fields(configs, project)
+    findings += check_date_patterns(configs, project)
     findings += check_infix_precedence(configs, project)
     findings += check_transform_variables(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
