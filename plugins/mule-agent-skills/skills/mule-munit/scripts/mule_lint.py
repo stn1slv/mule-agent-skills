@@ -121,6 +121,13 @@ cheap to find before Maven runs:
   clear), or it is ``vars.name default <literal>`` and the read uses the same
   default. Scripts loaded with ``resource=`` are read from src/main/resources.
 
+- ``kafka-producer-ack``: a Kafka producer connection whose ``producerAck``
+  (``NONE`` when it is missing) is weaker than ``messaging.kafka-producer-ack``
+  of the team's conventions (``ALL`` by default; ``NONE`` turns the check
+  off). Warning: with ``NONE``, ``kafka:publish`` returns before the broker
+  stores the record, and a rejected record is lost without an error (measured
+  with Kafka connector 4.12.2). A placeholder value is not reported.
+
 - ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
   a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
   name of another element and refuses a ``#[...]`` value, so the application
@@ -147,15 +154,18 @@ Exit codes: 0 clean (warnings allowed), 1 errors, 2 usage error.
 
 from __future__ import annotations
 
-import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+import os  # isort: skip
+import sys  # isort: skip
+
+# python3 -I or -P leaves the script's own folder off sys.path, and the scripts import each other from it.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _python_check  # noqa: F401  # isort: skip  # before the other imports: a clear message on Python < 3.9
 
 import argparse
 import contextlib
 import json
-import os
 import re
 import shlex
-import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
@@ -164,6 +174,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import conventions
 import mini_yaml
 
 CHECK = "mule-lint"
@@ -292,6 +303,8 @@ class ConfigFile:
     requests: list[list[Any]] = field(default_factory=list)
     credential_variables: set[str] = field(default_factory=set)  # variables set to a map with a credential header
     kafka_attributes: list[tuple[str, str, int]] = field(default_factory=list)  # (element, attribute, line)
+    # Per Kafka producer connection: (element, producerAck or None, line)
+    producers: list[tuple[str, str | None, int]] = field(default_factory=list)
     # Per ee:transform, its scripts: [variable name or None for the payload and attributes, resource or None,
     # inline DataWeave text, first line]
     transforms: list[list[list[Any]]] = field(default_factory=list)
@@ -350,6 +363,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         tags.append(tag)
         depth += 1
         if uri == KAFKA and local.endswith("-connection"):
+            if local.startswith("producer-"):
+                config.producers.append((local, attributes.get("producerAck"), line))
             config.kafka_attributes += [
                 (local, name, line) for name in KAFKA_REFERENCE_ATTRIBUTES if name in attributes
             ]
@@ -1580,8 +1595,22 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
     return findings
 
 
-def check_kafka_attributes(configs: list[ConfigFile]) -> list[Finding]:
-    """A Kafka connection attribute that Mule reads as an element name or refuses, so the start fails."""
+# producerAck values from the weakest to the strongest; a connection without the attribute uses NONE.
+PRODUCER_ACKS = ("NONE", "LEADER", "ALL")
+
+
+def required_producer_ack(project: Path) -> str:
+    """The weakest producerAck the team allows: messaging.kafka-producer-ack of its conventions, ALL by default."""
+    try:
+        chosen = conventions.effective(project)["conventions"].get("messaging", {}).get("kafka-producer-ack")
+    except conventions.ConventionsError:
+        chosen = None  # conventions.py reports an invalid team file
+    return chosen or "ALL"
+
+
+def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> list[Finding]:
+    """A Kafka connection attribute that Mule reads as an element name or refuses, so the start fails, and a
+    producer connection whose producerAck is weaker than the team requires."""
     findings = []
     for config in configs:
         for element, attribute, line in config.kafka_attributes:
@@ -1593,6 +1622,20 @@ def check_kafka_attributes(configs: list[ConfigFile]) -> list[Finding]:
                 f"the first case. Use the child element: {KAFKA_REFERENCE_ATTRIBUTES[attribute]}."
             )
             findings.append(Finding(CHECK, "error", message, config.path, line, rule="kafka-attribute"))
+        for element, ack, line in config.producers:
+            value = (ack or "NONE").strip().upper()
+            if value not in PRODUCER_ACKS or PRODUCER_ACKS.index(value) >= PRODUCER_ACKS.index(required):
+                continue  # a placeholder, or strong enough
+            uses = "uses NONE, the default" if ack is None else f"uses {value}"
+            message = (
+                f'kafka:{element} {uses}, and the team\'s conventions require producerAck="{required}" '
+                "(messaging.kafka-producer-ack). With NONE, kafka:publish returns before the broker stores the "
+                "record, and a record the broker rejects is lost without an error (measured with Kafka connector "
+                "4.12.2; a dead-letter publish in an error handler raised nothing and the source record was "
+                f'committed). Set producerAck="{required}", or lower messaging.kafka-producer-ack in '
+                "mule-conventions.yaml when the team accepts the loss."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="kafka-producer-ack"))
     return findings
 
 
@@ -1681,6 +1724,7 @@ RULE_REFERENCES = {
     "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
+    "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
@@ -1732,7 +1776,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_mappings(configs)
     findings += check_redirects(configs, _property_values(configs, project))
     findings += check_concurrency(configs)
-    findings += check_kafka_attributes(configs)
+    findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_infix_precedence(configs, project)
     findings += check_transform_variables(configs, project)

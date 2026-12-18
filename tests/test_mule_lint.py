@@ -1424,3 +1424,49 @@ def test_a_property_set_by_the_deployment_in_the_pom_is_one_warning_that_names_i
         "the deployment in pom.xml (runtimeFabricDeployment): anypoint.platform.client_secret, apiID."
     )
     assert result[1]["message"].startswith("Property 'other.key' is not defined")
+
+
+@pytest.mark.parametrize(
+    ("attributes", "reported"),
+    [
+        pytest.param("", True, id="missing"),
+        pytest.param(' producerAck="NONE"', True, id="none"),
+        pytest.param(' producerAck="ALL"', False, id="all"),
+        pytest.param(' producerAck="LEADER"', True, id="leader"),
+        pytest.param(' producerAck="${kafka.ack}"', False, id="placeholder"),
+    ],
+)
+def test_a_kafka_producer_without_ack_all_is_a_warning(project, attributes, reported):
+    kafka_producer(project, attributes)
+    result = findings(project, "kafka-producer-ack")
+    assert [(f["line"], f["severity"]) for f in result] == ([(3, "warning")] if reported else [])
+
+
+@pytest.mark.parametrize(
+    ("required", "attributes", "reported"),
+    [
+        pytest.param("LEADER", ' producerAck="LEADER"', False, id="leader allowed"),
+        pytest.param("LEADER", "", True, id="missing under leader"),
+        pytest.param("NONE", "", False, id="check off"),
+    ],
+)
+def test_the_team_conventions_set_the_required_producer_ack(project, required, attributes, reported):
+    write(project, "mule-conventions.yaml", f"version: 1\nmessaging:\n  kafka-producer-ack: {required}\n")
+    kafka_producer(project, attributes)
+    result = findings(project, "kafka-producer-ack")
+    assert len(result) == (1 if reported else 0)
+    if reported:
+        assert f'require producerAck="{required}"' in result[0]["message"]
+
+
+def kafka_producer(project: Path, attributes: str) -> None:
+    config(
+        project,
+        f'<kafka:producer-config name="out" {KAFKA_NAMESPACE}>\n'
+        f"<kafka:producer-plaintext-connection{attributes}>\n"
+        '<kafka:bootstrap-servers><kafka:bootstrap-server value="localhost:9092"/></kafka:bootstrap-servers>\n'
+        "</kafka:producer-plaintext-connection>\n</kafka:producer-config>\n"
+        f'<kafka:consumer-config name="in" {KAFKA_NAMESPACE}>\n<kafka:consumer-plaintext-connection groupId="g">\n'
+        '<kafka:bootstrap-servers><kafka:bootstrap-server value="localhost:9092"/></kafka:bootstrap-servers>\n'
+        "</kafka:consumer-plaintext-connection>\n</kafka:consumer-config>",
+    )

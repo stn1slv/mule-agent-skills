@@ -79,6 +79,7 @@ resilience:
 
 messaging:
   vm-queues: false
+  kafka-producer-ack: ALL
   rules:
     - id: MSG-01
       severity: should

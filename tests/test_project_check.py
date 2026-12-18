@@ -1316,3 +1316,64 @@ def test_values_that_are_not_secrets_are_not_reported(tmp_path, line, reported):
     files = {**ENVS, "src/main/resources/dev.yaml": f'carrier:\n  host: "a"\n{line}\n'}
     result = project_check.check(project(tmp_path, files))
     assert ("plain-secret" in rules(result)) is reported
+
+
+def test_a_generated_looking_secret_in_a_global_property_is_a_warning(tmp_path):
+    secret = "Xk9fP2mQ7rT4vW8z"
+    extra = (
+        "</flow>\n"
+        f'  <global-property name="vault.client.secret" value="{secret}"/>\n'
+        f'  <global-property name="vault.encrypt.key" value="{secret}Ab1"/>\n'
+        '  <global-property name="vault.client.id" value="Abcdef0123456789Xyz"/>\n'
+        '  <global-property name="routing.key" value="Abcdef0123456789Xyz"/>\n'
+        '  <global-property name="db.password" value="${db.password}"/>\n'
+        '  <flow name="g"><logger/>'
+    )
+    result = project_check.check(project(tmp_path, ENVS, extra=extra))
+    found = [f for f in result["findings"] if f["rule"] == "plain-secret"]
+    assert sorted((f["file"], f["line"], f["message"].split("'")[1]) for f in found) == [
+        ("src/main/mule/global.xml", 6, "vault.client.secret"),
+        ("src/main/mule/global.xml", 7, "vault.encrypt.key"),
+    ]
+    assert all(secret not in json.dumps(f) for f in result["findings"])
+
+
+DEPLOY_POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <build><plugins><plugin>
+    <groupId>org.mule.tools.maven</groupId><artifactId>mule-maven-plugin</artifactId>
+    <configuration>
+      <{section}>
+        <properties>
+          <anypoint.platform.client_id>${{ID}}</anypoint.platform.client_id>
+          <anypoint.platform.client_secret>${{SECRET}}</anypoint.platform.client_secret>
+        </properties>
+        <secureProperties>
+          <secure.key>${{KEY}}</secure.key>
+        </secureProperties>
+      </{section}>
+    </configuration>
+  </plugin></plugins></build>
+</project>
+"""
+
+
+@pytest.mark.parametrize(
+    ("section", "where", "reported"),
+    [
+        pytest.param("runtimeFabricDeployment", "pom.xml", True, id="runtime fabric"),
+        pytest.param("cloudhub2Deployment", ".github/config/deployment-pom.xml", True, id="ch2 in a ci pom"),
+        pytest.param("cloudHubDeployment", "pom.xml", False, id="cloudhub 1 has no secureProperties"),
+    ],
+)
+def test_a_secret_in_plain_deployment_properties_is_a_warning(tmp_path, section, where, reported):
+    files = {**ENVS, where: DEPLOY_POM.format(section=section)}
+    result = project_check.check(project(tmp_path, files))
+    found = [f for f in result["findings"] if f["rule"] == "deploy-plain-secret"]
+    if not reported:
+        assert found == []
+        return
+    [finding] = found
+    assert (finding["file"], finding["line"], finding["severity"]) == (where, 9, "warning")
+    assert "'anypoint.platform.client_secret'" in finding["message"]
+    assert "pom-and-artifact.md" in finding["message"]

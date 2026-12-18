@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import ast
 import runpy
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -42,7 +44,8 @@ def test_every_check_script_imports_the_check_before_anything_else(script):
     }
     own = [name for name in names if name in local]
     assert own, f"{script.name} imports no own module"
-    assert names[:2] == ["__future__", "_python_check"]  # nothing, not even the standard library, runs before it
+    # Only os and sys come first, to put the script's own folder on sys.path for python3 -I.
+    assert names[:4] == ["__future__", "os", "sys", "_python_check"]
 
 
 def test_the_entry_scripts_are_found():
@@ -54,3 +57,27 @@ def test_the_entry_scripts_are_found():
         "dw_run.py",
         "project_check.py",
     }
+
+
+@pytest.mark.parametrize("flag", ["-I", "-P"])
+@pytest.mark.parametrize("script", ENTRY_SCRIPTS, ids=lambda path: path.name)
+def test_every_check_script_starts_in_isolated_and_safe_path_mode(script, flag, tmp_path):
+    if flag == "-P" and sys.version_info < (3, 11):
+        pytest.skip("-P is new in Python 3.11")
+    # The built skill holds the shared modules next to each script, as an agent runs it.
+    folder = tmp_path / "scripts"
+    shutil.copytree(script.parent, folder)
+    for shared in (ROOT / "shared" / "scripts").glob("*.py"):
+        shutil.copy(shared, folder / shared.name)
+    assets = ROOT / "shared" / "assets"
+    if assets.is_dir():
+        shutil.copytree(assets, tmp_path / "assets")
+    result = subprocess.run(  # noqa: S603  # this interpreter and a copied script of the repository
+        [sys.executable, "-B", flag, str(folder / script.name), "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr[-500:]
