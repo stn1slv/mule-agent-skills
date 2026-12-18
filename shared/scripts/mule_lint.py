@@ -105,6 +105,12 @@ cheap to find before Maven runs:
   Warning: it starts every item at once (measured on Mule 4.9.9), so a large
   collection opens as many calls at the same time.
 
+- ``retry-unfiltered``: an ``until-successful`` that holds an
+  ``http:request`` and no ``try``. Warning: it retries every error, also a 4xx
+  that a retry cannot fix, and ends with ``MULE:RETRY_EXHAUSTED`` (measured on
+  Mule 4.9.9). A request with its own ``http:response-validator`` is not
+  judged. The message adds the duplicate risk of a POST or PATCH.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -144,6 +150,22 @@ cheap to find before Maven runs:
   off). Warning: with ``NONE``, ``kafka:publish`` returns before the broker
   stores the record, and a rejected record is lost without an error (measured
   with Kafka connector 4.12.2). A placeholder value is not reported.
+
+- ``http-timeout``: an ``http:request`` without a ``responseTimeout`` on the
+  request, its ``http:request-config`` or the global ``defaultResponseTimeout``;
+  with ``resilience.http-timeout: from-properties`` (the default) also one
+  whose timeout is not a ``${...}`` property. Warning: without a timeout the
+  request fails with ``HTTP:TIMEOUT`` after 10 seconds (measured on Mule
+  4.9.22). ``resilience.http-timeout: default`` turns the check off. A request
+  whose configuration is not in the project is not judged.
+
+- ``kafka-poll-timeout``: an ``http:request`` in the flow of a Kafka listener,
+  or in a flow it calls with ``flow-ref``, whose ``responseTimeout`` (on the
+  request or its configuration, ``${...}`` read from the property files) is
+  longer than the consumer's ``maximumPollingInterval`` (default 60 seconds).
+  Warning: when one poll's records take longer, the consumer is removed from
+  the group and the record comes again (measured with Kafka connector
+  4.12.2). A request with the default timeout is not judged.
 
 - ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
   a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
@@ -331,6 +353,18 @@ class ConfigFile:
     flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
     # (flowRef, line) per api-gateway:autodiscovery
     autodiscoveries: list[tuple[str, int]] = field(default_factory=list)
+    # Kafka consumer configuration name -> (maximumPollingInterval, maximumPollingIntervalTimeUnit) of its connection
+    kafka_consumers: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
+    # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
+    kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
+    request_timeouts: dict[str, str] = field(default_factory=dict)  # http:request-config name -> responseTimeout
+    default_response_timeout: str | None = None  # defaultResponseTimeout of the global <configuration>
+    # Per flow, sub-flow or top-level error-handler: its http:request calls as (config-ref, responseTimeout, line,
+    # inside async), and the flows it calls as (name, inside async)
+    flow_requests: dict[str, list[tuple[str | None, str | None, int, bool]]] = field(default_factory=dict)
+    flow_calls: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
+    # Per until-successful that retries an http:request on every error: (line, the requests' methods)
+    unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
@@ -370,12 +404,16 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     transforms: list[list[list[Any]]] = []  # the open ee:transform elements and their scripts
     parallel: list[list[Any]] = []  # the open parallel-foreach elements: [line, has maxConcurrency, calls out]
     flow: list[str] = []  # the open top-level flow or sub-flow, by name
+    consumer: list[str] = []  # the open kafka:consumer-config, by name
+    # The open until-successful scopes: [line, has a try, methods of requests without a response validator]
+    retries: list[list[Any]] = []
+    in_async = 0  # how many async scopes are open
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
 
     def start(tag: str, attributes: dict[str, str]) -> None:
-        nonlocal depth
+        nonlocal depth, in_async
         line = parser.CurrentLineNumber
         uri, _, local = tag.rpartition(SEPARATOR)
         parent = tags[-1] if tags else ""
@@ -397,10 +435,49 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         if depth == 2 and uri == CORE and local in ("flow", "sub-flow") and "name" in attributes:
             flow[:] = [attributes["name"]]
             config.flows.setdefault(attributes["name"], (local, False))
+        elif depth == 2 and uri == CORE and local == "error-handler":
+            flow[:] = [f"error-handler {attributes.get('name', '')}"]  # not a flow name: no flow-ref reaches it
         elif depth == 2:
             flow.clear()
         elif depth == 3 and flow and uri == HTTP and local == "listener":
             config.flows[flow[0]] = (config.flows[flow[0]][0], True)
+        if depth == 2:
+            consumer[:] = [attributes.get("name", "")] if uri == KAFKA and local == "consumer-config" else []
+        elif depth == 3 and consumer and uri == KAFKA and local.endswith("-connection"):
+            config.kafka_consumers[consumer[0]] = (
+                attributes.get("maximumPollingInterval"),
+                attributes.get("maximumPollingIntervalTimeUnit"),
+            )
+        if depth == 3 and flow and uri == KAFKA and local in ("message-listener", "batch-message-listener"):
+            config.kafka_sources.append(
+                (
+                    flow[0],
+                    attributes.get("config-ref", ""),
+                    attributes.get("maximumPollingInterval"),
+                    attributes.get("maximumPollingIntervalTimeUnit"),
+                    line,
+                )
+            )
+        if uri == CORE and local == "until-successful":
+            retries.append([line, False, []])
+        elif retries and uri == CORE and local == "try":
+            retries[-1][1] = True
+        elif retries and uri == HTTP and local == "request":
+            retries[-1][2].append(attributes.get("method", "GET"))
+        elif retries and uri == HTTP and local == "response-validator" and parent == HTTP + SEPARATOR + "request":
+            retries[-1][2].pop()  # the request decides which statuses fail: not judged
+        if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
+            config.default_response_timeout = attributes["defaultResponseTimeout"]
+        if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
+            config.request_timeouts[attributes.get("name", "")] = attributes["responseTimeout"]
+        if flow and depth > 2 and uri == HTTP and local == "request":
+            config.flow_requests.setdefault(flow[0], []).append(
+                (attributes.get("config-ref"), attributes.get("responseTimeout"), line, in_async > 0)
+            )
+        if flow and depth > 2 and uri == CORE and local == "flow-ref" and "name" in attributes:
+            config.flow_calls.setdefault(flow[0], []).append((attributes["name"], in_async > 0))
+        if uri == CORE and local == "async":
+            in_async += 1
         config.elements.append(
             (
                 local,
@@ -487,8 +564,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             bodies[-1].append(data)
 
     def end(tag: str) -> None:
-        nonlocal depth
+        nonlocal depth, in_async
         depth -= 1
+        if tag == CORE + SEPARATOR + "async":
+            in_async -= 1
         tags.pop()
         if tag == CORE + SEPARATOR + "error-handler":
             config.error_handlers.append(handlers.pop())
@@ -496,6 +575,12 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             request_config.pop()
         elif tag == EE + SEPARATOR + "transform":
             config.transforms.append(transforms.pop())
+        elif tag == CORE + SEPARATOR + "until-successful" and retries:
+            scope_line, has_try, methods = retries.pop()
+            if methods and not has_try:
+                config.unfiltered_retries.append((scope_line, methods))
+            if retries and has_try:
+                retries[-1][1] = True
         elif tag == CORE + SEPARATOR + "parallel-foreach":
             line, bounded, calls = parallel.pop()
             if calls and not bounded:
@@ -1680,6 +1765,127 @@ def check_autodiscovery(configs: list[ConfigFile], unreadable: list[str]) -> lis
     return findings
 
 
+# Milliseconds per unit of java.util.concurrent.TimeUnit, the unit of maximumPollingInterval.
+TIME_UNITS = {
+    "NANOSECONDS": 1e-6,
+    "MICROSECONDS": 1e-3,
+    "MILLISECONDS": 1,
+    "SECONDS": 1000,
+    "MINUTES": 60_000,
+    "HOURS": 3_600_000,
+    "DAYS": 86_400_000,
+}
+
+
+def _numbers(value: str | None, values: dict[str, set[str]]) -> list[float]:
+    """The numbers a value can be: itself, or each value the property files give a ${key}; [] when unknown."""
+    if value is None:
+        return []
+    text = value.strip()
+    match = re.fullmatch(r"\$\{([^}]+)\}", text)
+    candidates = values.get(match.group(1), set()) if match else {text}
+    return [float(c) for c in candidates if re.fullmatch(r"\d+(?:\.\d+)?", c.strip())]
+
+
+def _request_timeouts(
+    config_ref: str | None,
+    timeout: str | None,
+    known: dict[str, str | None],
+    default: str | None,
+    values: dict[str, set[str]],
+) -> list[str | None] | None:
+    """The responseTimeout that applies to an http:request for each configuration it can use; None when its
+    configuration is not in the project (a library's, or a ${...} that no property file resolves)."""
+    if config_ref is None:
+        return [timeout or default]  # a request with a url and no configuration
+    whole = re.fullmatch(r"\$\{([^}]+)\}", config_ref.strip())
+    names = sorted(values.get(whole.group(1).strip(), set())) if whole else [config_ref]
+    if not names or any(name not in known for name in names):
+        return None
+    return [timeout or known[name] or default for name in names]
+
+
+def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
+    """An http:request reached from a Kafka listener's flow whose responseTimeout is longer than the consumer's
+    maximumPollingInterval: one slow record then removes the consumer from the group. Calls inside async do not
+    hold the listener and are left out. Values from property files are compared across environments: the longest
+    timeout against the shortest interval."""
+    consumers: dict[str, tuple[str | None, str | None]] = {}
+    known: dict[str, str | None] = {}
+    default = None
+    requests: dict[str, list[tuple[str, tuple[str | None, str | None, int, bool]]]] = {}
+    calls: dict[str, list[tuple[str, bool]]] = {}
+    for config in configs:
+        consumers.update(config.kafka_consumers)
+        default = default or config.default_response_timeout
+        for name in config.request_configs:
+            known[name] = config.request_timeouts.get(name)
+        for name, found in config.flow_requests.items():
+            requests.setdefault(name, []).extend((config.path, request) for request in found)
+        for name, called in config.flow_calls.items():
+            calls.setdefault(name, []).extend(called)
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies configurations
+        for flow, config_ref, interval, unit, line in config.kafka_sources:
+            if interval is None and config_ref not in consumers:
+                continue  # the consumer configuration is not in the project: its interval is unknown
+            connection = consumers.get(config_ref, (None, None))
+            # The interval and its unit come together, from the listener or from the connection.
+            chosen, chosen_unit = (interval, unit) if interval is not None else connection
+            interval_values = _numbers(chosen or "60", values)
+            scale = TIME_UNITS.get((chosen_unit or "SECONDS").strip().upper())
+            if not interval_values or scale is None:
+                continue
+            limit = min(interval_values) * scale
+            seen, pending, reached = set(), [flow], []
+            while pending:  # the flow and every flow it calls outside async, by name
+                name = pending.pop()
+                if name in seen or "#[" in name:
+                    continue
+                seen.add(name)
+                reached += [(file, request) for file, request in requests.get(name, []) if not request[3]]
+                pending += [called for called, inside_async in calls.get(name, []) if not inside_async]
+            for file, (request_config, timeout, request_line, _) in reached:
+                options = _request_timeouts(request_config, timeout, known, default, values) or []
+                waits = [n for value in options for n in _numbers(value, values)]
+                if not waits or max(waits) <= limit:
+                    continue
+                message = (
+                    f"This http:request, reached from the Kafka listener of flow '{flow}' ({config.path}:{line}), "
+                    f"can wait {max(waits) / 1000:g} s (responseTimeout), longer than the consumer's "
+                    f"maximumPollingInterval of {limit / 1000:g} s. When the records of one poll take longer, the "
+                    "consumer is removed from the group, the commit fails and the record comes again (measured with "
+                    "Kafka connector 4.12.2). Lower the timeout or raise maximumPollingInterval, and make the "
+                    "processing safe to repeat."
+                )
+                findings.append(Finding(CHECK, "warning", message, file, request_line, rule="kafka-poll-timeout"))
+    return findings
+
+
+def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
+    """An until-successful around an http:request without a try inside: every error is retried, a 4xx too."""
+    findings = []
+    for config in configs:
+        for line, methods in config.unfiltered_retries:
+            unsafe = sorted({m.upper() for m in methods if m.upper() in ("POST", "PATCH")})
+            duplicate = (
+                f" A {' or '.join(unsafe)} that timed out may already have been applied, so a retry can create a "
+                "duplicate unless the target ignores repeats."
+                if unsafe
+                else ""
+            )
+            message = (
+                "This until-successful retries its http:request on every error, also on a 4xx that a retry cannot "
+                "fix, and after the last try the flow gets MULE:RETRY_EXHAUSTED instead of the HTTP error "
+                "(measured on Mule 4.9.9). Catch the errors that a retry cannot fix inside the scope with a try and "
+                f"on-error-continue, and raise them after it.{duplicate}"
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered"))
+    return findings
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -1730,6 +1936,52 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
 
 # producerAck values from the weakest to the strongest; a connection without the attribute uses NONE.
 PRODUCER_ACKS = ("NONE", "LEADER", "ALL")
+
+
+def http_timeout_setting(project: Path) -> str:
+    """resilience.http-timeout of the team's conventions: from-properties (the default), literal or default."""
+    try:
+        chosen = conventions.effective(project)["conventions"].get("resilience", {}).get("http-timeout")
+    except conventions.ConventionsError:
+        chosen = None  # conventions.py reports an invalid team file
+    return chosen or "from-properties"
+
+
+def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[str, set[str]]) -> list[Finding]:
+    """An http:request without a responseTimeout, or with a literal one when the team reads it from properties."""
+    if setting == "default":
+        return []
+    known: dict[str, str | None] = {}  # every http:request-config of the project and its responseTimeout
+    default = None
+    for config in configs:
+        default = default or config.default_response_timeout
+        for name in config.request_configs:
+            known[name] = config.request_timeouts.get(name)
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies configurations
+        for requests in config.flow_requests.values():
+            for config_ref, timeout, line, _ in requests:
+                effective = _request_timeouts(config_ref, timeout, known, default, values)
+                if effective is None:
+                    continue  # a configuration this check cannot see, such as one from a library
+                if any(value is None for value in effective):
+                    problem = "has no responseTimeout, on the request or on its configuration, so it waits 10 s"
+                elif setting == "from-properties" and any(
+                    "${" not in (value or "") and "#[" not in (value or "") for value in effective
+                ):
+                    problem = "has a responseTimeout that is written in the configuration, not read from a property"
+                else:
+                    continue
+                message = (
+                    f"This http:request {problem}; the team's conventions ask for an explicit timeout"
+                    f"{' read from a property' if setting == 'from-properties' else ''} (resilience.http-timeout: "
+                    f"{setting}, rule RES-01). Without one it fails with HTTP:TIMEOUT after 10 seconds (measured on "
+                    "Mule 4.9.22). Set responseTimeout on the request or its http:request-config."
+                )
+                findings.append(Finding(CHECK, "warning", message, config.path, line, rule="http-timeout"))
+    return findings
 
 
 def required_producer_ack(project: Path) -> str:
@@ -1856,8 +2108,11 @@ RULE_REFERENCES = {
     "autodiscovery-flow": ("mule-flows", "http-and-apikit.md"),
     "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
+    "retry-unfiltered": ("mule-flows", "error-handling.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
+    "kafka-poll-timeout": ("mule-flows", "kafka.md"),
+    "http-timeout": ("mule-flows", "http-and-apikit.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
@@ -1924,8 +2179,12 @@ def lint(project: Path) -> dict[str, Any]:
             findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
-    findings += check_redirects(configs, _property_values(configs, project))
+    values = _property_values(configs, project)
+    findings += check_redirects(configs, values)
+    findings += check_kafka_poll_timeouts(configs + library_configs, values)
+    findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
+    findings += check_unfiltered_retries(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_error_fields(configs, project)

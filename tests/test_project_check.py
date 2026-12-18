@@ -1465,3 +1465,29 @@ def test_one_property_without_a_property_file_is_singular(tmp_path):
     result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
     [finding] = [f for f in result["findings"] if f["rule"] == "property-files"]
     assert "reads 1 property," in finding["message"]
+
+
+def test_a_deployment_section_for_another_target_than_the_team_file_is_a_warning(tmp_path):
+    files = {
+        **ENVS,
+        "pom.xml": DEPLOY_POM.format(section="runtimeFabricDeployment"),
+        "mule-conventions.yaml": "version: 1\ndeployment:\n  target: cloudhub2\n",
+    }
+    result = project_check.check(project(tmp_path, files))
+    [finding] = [f for f in result["findings"] if f["rule"] == "deployment-target"]
+    assert (finding["file"], finding["line"], finding["severity"]) == ("pom.xml", 6, "warning")
+    assert "deploys to runtime-fabric (runtimeFabricDeployment)" in finding["message"]
+    assert "deployment.target to cloudhub2" in finding["message"]
+
+
+def test_a_deployment_section_repeated_in_profiles_is_one_warning(tmp_path):
+    section = "<runtimeFabricDeployment/>"
+    pom = (
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><profiles>'
+        f"<profile><build><plugins><plugin><configuration>{section}</configuration></plugin></plugins></build></profile>"
+        f"<profile><build><plugins><plugin><configuration>{section}</configuration></plugin></plugins></build></profile>"
+        "</profiles></project>"
+    )
+    files = {**ENVS, "pom.xml": pom, "mule-conventions.yaml": "version: 1\ndeployment:\n  target: cloudhub2\n"}
+    result = project_check.check(project(tmp_path, files))
+    assert len([f for f in result["findings"] if f["rule"] == "deployment-target"]) == 1

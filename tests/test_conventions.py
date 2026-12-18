@@ -243,3 +243,37 @@ def test_secrets_provider_accepts_the_named_sources_and_other(tmp_path, value):
     result = conventions.effective(tmp_path)
     assert result["conventions"]["configuration"]["secrets-provider"] == value
     assert "configuration.secrets-provider" in result["team_keys"]
+
+
+DEPLOY_POM = (
+    '<project xmlns="http://maven.apache.org/POM/4.0.0"><build><plugins><plugin>'
+    "<artifactId>mule-maven-plugin</artifactId><configuration><{section}/></configuration>"
+    "</plugin></plugins></build></project>"
+)
+
+
+def test_the_deployment_target_is_detected_from_a_pom(tmp_path):
+    (tmp_path / ".github" / "config").mkdir(parents=True)
+    (tmp_path / ".github" / "config" / "deployment-pom.xml").write_text(
+        DEPLOY_POM.format(section="runtimeFabricDeployment"), encoding="utf-8"
+    )
+    (tmp_path / "target").mkdir()
+    (tmp_path / "target" / "pom.xml").write_text(DEPLOY_POM.format(section="cloudHubDeployment"), encoding="utf-8")
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["deployment"]["target"] == "runtime-fabric"
+    assert result["detected"] == {"deployment.target": ".github/config/deployment-pom.xml"}
+
+
+def test_the_team_file_wins_over_the_detected_deployment_target(tmp_path):
+    (tmp_path / "pom.xml").write_text(DEPLOY_POM.format(section="cloudhub2Deployment"), encoding="utf-8")
+    write_team_file(tmp_path, "version: 1\ndeployment:\n  target: hybrid\n")
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["deployment"]["target"] == "hybrid"
+    assert result["detected"] == {}
+    assert "deployment.target" in result["team_keys"]
+
+
+def test_no_deployment_section_leaves_the_target_unset(tmp_path):
+    result = conventions.effective(tmp_path)
+    assert "deployment" not in result["conventions"]
+    assert result["detected"] == {}

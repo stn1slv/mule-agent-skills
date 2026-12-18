@@ -89,6 +89,15 @@ To retry only the errors that can pass on a later try, catch the others inside t
 
 Measured with the same mock: the request ran once, and the flow raised `APP:REJECTED`. Name in `type` every error that a retry cannot fix, for example `HTTP:BAD_REQUEST, HTTP:UNAUTHORIZED, HTTP:FORBIDDEN`.
 
+Which errors are worth a retry is a choice by error class, and by what the call does:
+
+- Usually worth a retry: `HTTP:CONNECTIVITY` (no connection), `HTTP:TIMEOUT`, `HTTP:SERVICE_UNAVAILABLE`, `HTTP:BAD_GATEWAY`, `HTTP:GATEWAY_TIMEOUT` and `HTTP:TOO_MANY_REQUESTS` (wait at least as long as the `Retry-After` header asks, when the system sends one). These error types are listed in the HTTP connector documentation.
+- Not worth a retry: the other 4xx errors, such as `HTTP:BAD_REQUEST`, `HTTP:UNAUTHORIZED`, `HTTP:FORBIDDEN` and `HTTP:NOT_FOUND`. The same request fails the same way.
+- A call that changes data, such as a `POST` or a `PATCH`, can have been applied even when it ended with `HTTP:TIMEOUT` or a 5xx error. A retry can then create a duplicate. Retry it only when the target ignores a repeated request, for example through an idempotency key or a check for an ID it already has; otherwise report the error instead of retrying. A `GET`, `PUT` or `DELETE` is safe to repeat by the HTTP specification, as long as the target follows it.
+- Retrying only `CONNECTIVITY` is too narrow: a timeout or a 503 then fails at once, often the very errors that pass on a later try. Choose the list with the same care in both directions. In the pattern above, `on-error-continue` takes the errors that a retry cannot fix, so it stops the retry for them: name those types in full there, such as `HTTP:BAD_REQUEST`, and leave out the ones worth a retry.
+
+`mule_lint.py` reports an `until-successful` that holds an `http:request` but no `try` as `retry-unfiltered`: it retries every error.
+
 An error raised inside the scope is retried in the same way. Measured with `maxRetries="2"`: a `raise-error`, a `flow-ref` to a flow that raises the error, and a `try` whose `on-error-propagate` handles it each ran 3 times and ended with `MULE:RETRY_EXHAUSTED`; a `try` whose `on-error-continue` handles it ran once. So raise an error inside the scope on purpose only to poll, for example while a status is still pending. Raise an error that a retry cannot fix after the scope, as above.
 
 A DataWeave error inside the scope is retried in the same way, and its type is lost too. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: an `ee:transform` inside the scope whose script failed (`vars.missing as Date`) ran 3 times, and the flow raised `MULE:RETRY_EXHAUSTED`; the same transform after the scope ran once, and the flow raised `MULE:EXPRESSION`. So keep only the outbound call and its status check inside `until-successful`, and map the response after the scope.

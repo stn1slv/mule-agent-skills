@@ -26,8 +26,9 @@ The user's request wins over all three when it asks for something specific. A te
 | `errors.response-body` | `problem-details` | Error responses carry `type`, `title`, `status`, `detail` and `correlationId` (rule ERR-02). |
 | `logging.component` | `core-logger` | Log with the core `<logger>` element. |
 | `logging.correlation-id-outbound` | `always` | Outbound calls pass the correlation ID on. |
-| `resilience.http-timeout` | `from-properties` | Every HTTP request has an explicit response timeout, read from a property (rule RES-01). |
+| `resilience.http-timeout` | `from-properties` | Every HTTP request has an explicit response timeout, read from a property (rule RES-01). With `literal` a written value is enough; `default` allows the 10-second default. `mule_lint.py` reports a request that breaks it (`http-timeout`). |
 | `messaging.vm-queues` | `false` | Do not add VM queues. |
+| `deployment.target` | from the deployment section of the `mule-maven-plugin` in a POM of the project (`detected` names the file), otherwise not set | Where the application runs: `cloudhub`, `cloudhub2`, `runtime-fabric`, `hybrid` or `standalone`. On CloudHub 2.0 with two or more replicas and clustering not enabled, schedules run on every replica and object stores are not shared, unless the store is Object Store V2 (see [object-store-and-batch.md](object-store-and-batch.md)). On CloudHub 2.0 and Runtime Fabric, secrets go in `<secureProperties>` of the deployment section. When it is not set and the platform matters, say which platform you assumed. |
 | `messaging.kafka-producer-ack` | `ALL` | The weakest `producerAck` a Kafka producer connection may use (`ALL`, `LEADER` or `NONE`); `mule_lint.py` reports a weaker one. `NONE` turns the check off. |
 
 Messaging rules: every scheduler disallows concurrent execution (MSG-01); Kafka producers enable idempotence and wait for all replicas (MSG-02); Kafka consumers read only committed messages (MSG-03).
