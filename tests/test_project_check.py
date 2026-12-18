@@ -1280,3 +1280,23 @@ def test_a_shared_name_set_as_the_environment_is_an_environment(tmp_path):
     xml = root / "src/main/mule/global.xml"
     xml.write_text(xml.read_text().replace('value="dev"', 'value="default"'))
     assert "default" in project_check.check(root)["environments"]
+
+
+def test_a_generated_looking_secret_in_a_plain_file_is_a_warning(tmp_path):
+    secret = "Xk9fP2mQ7rT4vW8z"
+    dev = f'carrier:\n  host: "a"\n  password: "{secret}"\n  token: "${{t}}"\n  apiKey: "changeme"\n'
+    files = {
+        **ENVS,
+        "src/main/resources/dev.yaml": dev,
+        "src/main/resources/api.properties": f"client.secret = {secret}\n",
+        "src/test/resources/test.yaml": f'carrier:\n  host: "b"\n  password: "{secret}"\n',
+        "src/main/mule/api.xml": f'<mule {NS}><configuration-properties file="api.properties"/></mule>',
+    }
+    result = project_check.check(project(tmp_path, files))
+    found = [f for f in result["findings"] if f["rule"] == "plain-secret"]
+    assert sorted((f["file"], f["line"]) for f in found) == [
+        ("src/main/resources/api.properties", 1),
+        ("src/main/resources/dev.yaml", 3),
+    ]
+    assert all(secret not in json.dumps(f) for f in result["findings"])
+    assert all(f["severity"] == "warning" for f in found)
