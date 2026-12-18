@@ -1225,3 +1225,37 @@ def test_the_first_finding_of_a_rule_names_its_reference():
     assert findings[0].message == "First. See references/azure-key-vault.md."
     assert findings[1].message == "Second."
     assert findings[2].message == "Other."
+
+
+def _reads(keys: list[str]) -> str:
+    return "".join(f'<set-payload value="${{{key}}}"/>' for key in keys)
+
+
+@pytest.mark.parametrize(("count", "summarized"), [(6, True), (4, False)])
+def test_an_environment_file_that_lacks_most_keys_gets_one_finding(tmp_path, count, summarized):
+    keys = [f"k{i}" for i in range(count)]
+    full = "".join(f'k{i}: "v"\n' for i in range(count)) + 'carrier:\n  host: "a"\n'
+    files = {
+        "src/main/resources/dev.yaml": full,
+        "src/main/resources/test.yaml": full.replace('k0: "v"\n', ""),
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "b"\n',
+    }
+    result = project_check.check(project(tmp_path, files, extra=_reads(keys)))
+    parity = [f for f in result["findings"] if f["rule"] == "env-parity"]
+    if summarized:
+        [single, summary] = sorted(parity, key=lambda f: f["message"])
+        assert summary["message"].startswith(f"The prod file lacks {count} of the {count + 1} keys")
+        assert summary["file"] == "src/main/resources/prod.yaml"
+        assert "'k5'" in summary["message"]
+        assert "does not start" in summary["message"]
+        assert single["message"].startswith("'k0' is read by the configuration but missing for test.")
+    else:
+        assert len(parity) == count  # one per key, prod listed in each
+        assert all("prod" in f["message"] for f in parity)
+
+
+def test_a_shared_file_that_the_environment_pattern_matches_is_not_an_environment(tmp_path):
+    files = {**ENVS, "src/main/resources/common.yaml": 'other: "x"\n'}
+    result = project_check.check(project(tmp_path, files))
+    assert result["environments"] == ["dev", "prod", "test"]
+    assert "env-parity" not in rules(result)
