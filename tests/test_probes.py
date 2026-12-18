@@ -81,3 +81,31 @@ def test_a_script_that_runs_too_long_is_stopped_with_its_children(monkeypatch):
     monkeypatch.setattr(probes, "TIMEOUT", 1)
     assert probes.run_script([sys.executable, "-c", "import time; time.sleep(30)"]) is None
     assert probes.run_script([sys.executable, "-c", "print('{}')"]) == "{}\n"
+
+
+def test_other_versions_are_set_in_the_copy_only(tmp_path, monkeypatch):
+    folder = tmp_path / "probe"
+    folder.mkdir()
+    pom = (
+        "<project><properties><app.runtime>4.9.22</app.runtime>"
+        "<munit.version>3.7.5</munit.version></properties></project>"
+    )
+    (folder / "pom.xml").write_text(pom, encoding="utf-8")
+    (folder / "probe.json").write_text(json.dumps({"check": "munit", "status": "passed"}), encoding="utf-8")
+    seen = {}
+
+    def fake_run(command: list[str]) -> str:
+        seen["pom"] = (Path(command[command.index("--project") + 1]) / "pom.xml").read_text(encoding="utf-8")
+        return json.dumps({"status": "passed", "findings": []})
+
+    monkeypatch.setattr(probes, "run_script", fake_run)
+    probes.run_probe(folder, None, {"app.runtime": "4.11.4", "munit.version": "3.7.6"})
+    assert "<app.runtime>4.11.4</app.runtime>" in seen["pom"]
+    assert "<munit.version>3.7.6</munit.version>" in seen["pom"]
+    assert (folder / "pom.xml").read_text(encoding="utf-8") == pom
+
+
+def test_a_version_option_must_look_like_a_version(capsys):
+    with pytest.raises(SystemExit):
+        probes.main(["--runtime", "4.11.4</app.runtime><x>"])
+    assert "take a version" in capsys.readouterr().err

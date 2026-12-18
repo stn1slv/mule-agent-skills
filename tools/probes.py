@@ -1,7 +1,7 @@
 """Run the probes in probes/ and compare each result with what its probe.json expects.
 
 Usage:
-    python3 tools/probes.py [NAME ...] [--maven MVN] [--json]
+    python3 tools/probes.py [NAME ...] [--maven MVN] [--runtime VERSION] [--munit VERSION] [--json]
 
 A probe is a small Mule application in probes/NAME with a probe.json:
 
@@ -14,6 +14,10 @@ A probe is a small Mule application in probes/NAME with a probe.json:
 Each probe runs offline in a temporary copy, so no build output stays in the repository. Maven must find every
 artifact in the local repository, including the Mule EE runtime for a probe that needs it. CI never runs probes.
 
+--runtime and --munit run the probes on other versions: they replace the ``app.runtime`` and
+``munit.version`` properties in the copy of each probe's pom.xml. A probe whose pom.xml lacks the property
+keeps its own version. The expected results stay the same, so a mismatch shows a behaviour that changed.
+
 A probe whose script reports ``environment`` (for example an artifact missing from the local repository) is
 "not run", not a mismatch. Output: one line per probe, or JSON with --json. Exit codes: 0 no probe differed,
 1 a probe did not match, 2 usage error. Standard library only.
@@ -25,6 +29,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -81,11 +86,12 @@ def compare(spec: dict[str, Any], result: dict[str, Any]) -> list[str]:
     return problems
 
 
-def run_probe(folder: Path, maven: str | None) -> dict[str, Any]:
+def run_probe(folder: Path, maven: str | None, versions: dict[str, str] | None = None) -> dict[str, Any]:
     spec = load(folder)
     with tempfile.TemporaryDirectory(prefix="mule-probe-") as temp:
         project = Path(temp) / folder.name
         shutil.copytree(folder, project, ignore=shutil.ignore_patterns("target", "probe.json"))
+        set_versions(project / "pom.xml", versions or {})
         stdout = run_script(command(spec, project, maven))
     if stdout is None:
         return {"probe": folder.name, "matched": False, "status": None, "problems": [f"no result after {TIMEOUT} s"]}
@@ -99,6 +105,16 @@ def run_probe(folder: Path, maven: str | None) -> dict[str, Any]:
         return {"probe": folder.name, "matched": None, "status": "environment", "problems": reasons}
     problems = compare(spec, result)
     return {"probe": folder.name, "matched": not problems, "status": result.get("status"), "problems": problems}
+
+
+def set_versions(pom: Path, versions: dict[str, str]) -> None:
+    """Replace the given properties, such as app.runtime, in a probe's pom.xml; a missing property stays absent."""
+    if not versions:
+        return
+    text = pom.read_text(encoding="utf-8")
+    for name, value in versions.items():
+        text = re.sub(rf"<{re.escape(name)}>[^<]*</{re.escape(name)}>", f"<{name}>{value}</{name}>", text)
+    pom.write_text(text, encoding="utf-8")
 
 
 def run_script(arguments: list[str]) -> str | None:
@@ -120,6 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the probes and compare them with probe.json.")
     parser.add_argument("names", nargs="*", help="probe folders to run (default: all)")
     parser.add_argument("--maven", help="Maven executable for the scripts (default: their own choice)")
+    parser.add_argument("--runtime", help="Mule runtime version for the probes (the app.runtime property)")
+    parser.add_argument("--munit", help="MUnit version for the probes (the munit.version property)")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     folders = sorted(p for p in PROBES.iterdir() if (p / "probe.json").is_file()) if not args.names else []
@@ -129,7 +147,10 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"no probe named {name}")
         folders.append(folder)
     try:
-        reports = [run_probe(folder, args.maven) for folder in folders]
+        versions = {k: v for k, v in (("app.runtime", args.runtime), ("munit.version", args.munit)) if v}
+        if any(not re.fullmatch(r"[0-9A-Za-z.\-]+", value) for value in versions.values()):
+            parser.error("--runtime and --munit take a version such as 4.11.4")
+        reports = [run_probe(folder, args.maven, versions) for folder in folders]
     except ProbeError as err:
         parser.error(str(err))
     if args.json:
