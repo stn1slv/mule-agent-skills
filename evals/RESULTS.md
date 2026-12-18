@@ -8,6 +8,44 @@ Commit IDs in this file refer to the development history before the repository b
 
 **Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected below. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
 
+## Two harder tasks at the ceiling, and what the evaluations measure from now on, 2026-12-17 to 2026-12-18
+
+The two change tasks below (D3, D4) left little room above the baseline. Before more paired runs, two new tasks were written to be harder, and each was first run without the plugin to check that a gain could show at all. Claude Haiku without the plugin passed every hidden test of both tasks once it had enough tokens. So the share of hidden tests passed cannot show a gain on tasks of this size, and from now on the evaluations are a no-harm check for each release.
+
+### Setup
+
+- **Agent:** Claude Code with `claude-haiku-5-5`, baseline only (no plugin), limits of 40M tokens and 7200 seconds per run unless stated.
+- **Tasks:** two synthetic Mule 4.9 change tasks, E1 and E2. A new Claude agent wrote each one from a brief with no plugin material. A second agent checked each task blind: every hidden test follows from written material, and no test depends on timing. It also counted the tests that mainly check something the plugin taught in its latest releases: 7 in E1 before its revision, 1 after it, and none in E2.
+  - **E1:** a change to an existing application, 75 hidden tests in two environments, half of them about failures and unusual input.
+  - **E2:** a change to a larger existing application. Its requirements are spread over a change request, a team standards document and schema files, and the hidden tests run in two environments with different property values. More than half of its 84 hidden tests check failures, repeated requests, partial failure of single records and behaviour that only one environment has.
+- **Rules, frozen before any run:** a task is used for a comparison only when baseline runs pass at most 85% of the hidden tests and at most 70% of the failure tests, and at least 30% in one run. A task above that range gets one revision. If it is still above, it is not used to measure a gain.
+
+### Results
+
+| Task | Run | Hidden tests passed | Tokens | Time |
+|---|---|---|---|---|
+| E1 | 1 (20M token limit) | 48 of 150 (32%) | 19.7M, stopped at the limit | 27 min |
+| E1 | 2 | 150 of 150 | 14.3M | 22 min |
+| E1 | 3 | 150 of 150 | 12.6M | 24 min |
+| E1, revised | 4 | 144 of 144 | 17.7M | 23 min |
+| E2, revised | 1 | 168 of 168 | 5.5M | 12 min |
+
+A test count covers both environments: 75 tests run twice give 150. E2 was revised before its first run, because a review predicted that the baseline would pass about 93%. Its run still passed every test. Its grade is 0, because the agent also changed the task's existing test file, which the task protects.
+
+### What the results show
+
+- **With enough tokens, the agent solves written tasks of this size without help.** It builds and runs its own tests 11 to 43 times, until they pass. A requirement that is written down, even in a second document or for one environment only, is then met.
+- **The one low score came from a token limit.** The only low E1 run stopped at its 20M limit.
+- **So the share of hidden tests cannot show a gain here.** It can still show harm: a plugin that misleads the agent would lower it. Each release is checked that way, as in the two sections below.
+- **Cost can differ.** On D3 the 6 plugin runs used 69.4M streamed tokens in total against 104.6M, and took 19.4 against 29.0 minutes on average. On D4 the two conditions cost the same: 65.9M against 64.5M CLI tokens in total, 21.0 against 20.2 minutes.
+- **The plugin's value is measured elsewhere.** Its checks ran read-only on about 200 real Mule 4 applications. Real defects they found and the false alarms they raised changed the checks in 0.6.13 and 0.6.14. Counts per rule are kept for each release.
+
+### Limits
+
+- Two tasks, one model, one agent. Other agents or smaller models may leave more room.
+- The tasks were written by a Claude agent started by the plugin author's session, not by a model of another family. The plugin author saw generic descriptions of each task's shape before the runs.
+- The 32% run of E1 used a lower token limit than the other runs.
+
 ## The plugin in GitHub Copilot CLI, with and without the session-start hook, 2026-12-16 to 2026-12-17
 
 In GitHub Copilot CLI, Claude Haiku seldom loaded the plugin's skills on its own: in 2 of 6 runs on one synthetic task, and in none of 7 runs on a small toy task. With the session-start hook that is now in the plugin, it loaded them in every run: 8 of 8 on the toy task and 12 of 12 on three synthetic tasks. It then also ran the plugin's checks. Across all runs, the hook runs scored the same as or higher than the other arms, and used fewer AI credits than the runs without the plugin. The task scores come from 3 to 6 runs per arm and are close to the ceiling, so they show a direction only. The main result is the change in skill loading.
