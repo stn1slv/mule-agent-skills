@@ -51,6 +51,10 @@ global-property sets the environment property to it. It reports:
   when the deployment sets another value. A name whose last segment is only
   "key" counts when the two last segments name a secret, such as encrypt.key
   or mule.key. The message never shows the value.
+- property-files (warning): the configuration reads properties, but no file in
+  src/main/mule loads a property file, so none was checked; they can come
+  from an imported file, such as one from a library, or from the deployment.
+  Without this warning the result would be clean although nothing was read.
 - deploy-plain-secret (warning): a key named like a secret in the plain
   <properties> of a cloudhub2Deployment or runtimeFabricDeployment section of
   pom.xml or of another POM file of the project, such as a deployment POM of a
@@ -194,6 +198,8 @@ SECRET_SOURCES = {
     "aws-secrets-manager": ASM + "config",
 }
 POM = "{http://maven.apache.org/POM/4.0.0}"
+# Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
+BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
 ENV_PLACEHOLDER = "${mule.env}"
 # Names that the ${mule.env} pattern may match but that mark a file shared by every environment.
 SHARED_FILE_NAMES = {"common", "shared", "global", "default", "defaults", "base", "application"}
@@ -994,6 +1000,44 @@ def _external_imports(project: Path, configs: list[tuple[Path, ET.Element]]) -> 
     )
 
 
+def check_no_property_files(
+    project: Path, configs: list[tuple[Path, ET.Element]], sources: list[Source], refs: list[tuple[str, str, int]]
+) -> list[Finding]:
+    """The configuration reads properties but loads no property file itself, so nothing was checked: say so,
+    instead of a clean result that looks like a passed check."""
+    if sources:
+        return []
+    # Keys that need no property file: global-property, MUnit's dynamic ports, Mule's built-in properties, and
+    # the environment property. A key of another properties provider, such as vault::name, needs none either.
+    defined = (
+        global_properties(configs) | dynamic_ports(project) | BUILT_IN_PROPERTIES | {environment_property(configs)}
+    )
+    read = [
+        (key, file, line)
+        for key, file, line in refs
+        if (key.startswith("secure::") or "::" not in key) and key not in defined
+    ]
+    if not read:
+        return []
+    key, file, line = read[0]
+    where = (
+        "an imported file that is not in the project, such as one from a library, or the deployment"
+        if _external_imports(project, configs)
+        else "the deployment"
+    )
+    return [
+        Finding(
+            "warning",
+            "property-files",
+            f"The configuration reads {len({k for k, _, _ in read})} properties, such as '{key}', but no file in "
+            "src/main/mule loads a property file (configuration-properties or secure-properties:config), so no "
+            f"property file was checked. The properties can come from {where}.",
+            file,
+            line,
+        )
+    ]
+
+
 @dataclass
 class ProjectSettings:
     """The places of the project that set a property, read once for the secret manager checks."""
@@ -1676,6 +1720,7 @@ def check(
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
     refs = _references(project, configs)
     findings += check_sources(project, sources, refs, keys, global_properties(configs), _read_kinds(project, configs))
+    findings += check_no_property_files(project, configs, sources, refs)
     settings = _project_settings(project, configs, sources)  # after check_sources has read the files
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)

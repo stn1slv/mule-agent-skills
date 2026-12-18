@@ -1384,3 +1384,24 @@ def test_a_secret_in_plain_deployment_properties_is_a_warning(tmp_path, section,
     assert (finding["file"], finding["line"], finding["severity"]) == (where, 9, "warning")
     assert "'anypoint.platform.client_secret'" in finding["message"]
     assert "pom-and-artifact.md" in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param('<import file="from-a-library.xml"/>', "an imported file", id="imported"),
+        pytest.param("", "the deployment.", id="deployment only"),
+        pytest.param('<global-property name="carrier.host" value="x"/>', None, id="global property"),
+    ],
+)
+def test_properties_without_any_property_file_say_nothing_was_checked(tmp_path, body, expected):
+    flow = f'<mule {NS}>\n  {body}\n  <flow name="f"><set-payload value="${{carrier.host}}"/></flow>\n</mule>\n'
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    found = [f for f in result["findings"] if f["rule"] == "property-files"]
+    if expected is None:
+        assert found == []
+        return
+    [finding] = found
+    assert finding["severity"] == "warning"
+    assert "no property file was checked" in finding["message"]
+    assert expected in finding["message"]
