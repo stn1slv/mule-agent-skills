@@ -1307,3 +1307,34 @@ def test_a_property_file_with_an_unsafe_path_does_not_claim_a_failed_start(proje
     [finding] = [f for f in mule_lint.lint(project)["findings"] if f["rule"] == "property"]
     assert "cannot be matched" in finding["message"]
     assert "does not start" not in finding["message"]
+
+
+def test_a_parallel_foreach_that_calls_out_without_max_concurrency_is_a_warning(project):
+    body = (
+        '<http:request-config name="api"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f">\n'
+        '<parallel-foreach collection="#[payload]">\n<http:request config-ref="api" method="GET" path="/a"/>\n'
+        "</parallel-foreach>\n"
+        '<parallel-foreach collection="#[payload]" maxConcurrency="4">\n<flow-ref name="g"/>\n</parallel-foreach>\n'
+        '<parallel-foreach collection="#[payload]">\n<set-payload value="#[payload * 2]"/>\n</parallel-foreach>\n'
+        '<parallel-foreach collection="#[payload]">\n<flow-ref name="g"/>\n</parallel-foreach>\n'
+        '</flow>\n<flow name="g"><logger/></flow>'
+    )
+    config(project, body)
+    found = findings(project, "parallel-unbounded")
+    assert [(f["line"], f["severity"]) for f in found] == [(4, "warning"), (13, "warning")]
+    assert "maxConcurrency" in found[0]["message"]
+
+
+def test_a_scheduler_without_disallow_concurrent_execution_is_a_warning(project):
+    strategy = "<scheduling-strategy><fixed-frequency frequency='1000'/></scheduling-strategy>"
+    body = (
+        f'<flow name="a"><scheduler>{strategy}</scheduler><logger/></flow>\n'
+        f'<flow name="b"><scheduler disallowConcurrentExecution="true">{strategy}</scheduler><logger/></flow>\n'
+        f'<flow name="c"><scheduler disallowConcurrentExecution="false">{strategy}</scheduler><logger/></flow>\n'
+        f'<flow name="d"><scheduler disallowConcurrentExecution="${{overlap}}">{strategy}</scheduler><logger/></flow>'
+    )
+    config(project, body)
+    write(project, "src/main/resources/config.yaml", 'overlap: "true"\n')
+    found = findings(project, "scheduler-overlap")
+    assert [f["line"] for f in found] == [2, 4]

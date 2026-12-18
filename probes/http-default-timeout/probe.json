@@ -1,0 +1,6 @@
+{
+  "description": "An http:request without responseTimeout on the request or its configuration fails with HTTP:TIMEOUT after 10 seconds when the answer takes 12 seconds.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md"],
+  "check": "munit",
+  "status": "passed"
+}

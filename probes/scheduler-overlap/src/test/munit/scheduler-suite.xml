@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <munit:config name="scheduler-suite.xml"/>
+  <!-- Overlaps: pairs of runs where one starts before the other ends. -->
+  <munit:test name="default-runs-overlap">
+    <munit:enable-flow-sources><munit:enable-flow-source value="default-scheduler"/></munit:enable-flow-sources>
+    <munit:execution>
+      <munit-tools:sleep time="3000"/>
+      <os:retrieve-all objectStore="defaultRuns"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[var r = valuesOf(payload) --- sizeOf(r flatMap ((a) -> r filter ((b) -> a.start &lt; b.start and b.start &lt; a.end))) &gt; 0]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="guarded-runs-do-not-overlap">
+    <munit:enable-flow-sources><munit:enable-flow-source value="guarded-scheduler"/></munit:enable-flow-sources>
+    <munit:execution>
+      <munit-tools:sleep time="3000"/>
+      <os:retrieve-all objectStore="guardedRuns"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[var r = valuesOf(payload) --- {runs: sizeOf(r) &gt;= 2, overlaps: sizeOf(r flatMap ((a) -> r filter ((b) -> a.start &lt; b.start and b.start &lt; a.end)))}]" is="#[MunitTools::equalTo({runs: true, overlaps: 0})]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
