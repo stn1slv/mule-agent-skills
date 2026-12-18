@@ -1342,7 +1342,7 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
             from_variable = variable in credential_variables
             leaking: list[str] = []  # configurations through which the request sends credentials
             defaults = []  # whether each of them follows redirects only by default
-            for name in [n for n in names if n in request_configs] or [reference or ""]:
+            for name in names or [reference or ""]:  # an unknown name counts like a literal unknown config-ref
                 from_config, config_follow, _ = request_configs.get(name, (False, None, 0))
                 if not (inline or from_variable or from_config):
                     continue

@@ -1259,3 +1259,24 @@ def test_a_shared_file_that_the_environment_pattern_matches_is_not_an_environmen
     result = project_check.check(project(tmp_path, files))
     assert result["environments"] == ["dev", "prod", "test"]
     assert "env-parity" not in rules(result)
+
+
+@pytest.mark.parametrize(("lacking", "checked", "summarized"), [(5, 10, True), (5, 11, False)])
+def test_the_summary_needs_half_of_the_keys(tmp_path, lacking, checked, summarized):
+    keys = [f"k{i}" for i in range(checked)]
+    full = "".join(f'{key}: "v"\n' for key in keys)
+    files = {
+        "src/main/resources/dev.yaml": full,
+        "src/main/resources/prod.yaml": "".join(f'{key}: "v"\n' for key in keys[lacking:]),
+    }
+    result = project_check.check(project(tmp_path, files, extra=_reads([*keys, "k0"])))
+    parity = [f for f in result["findings"] if f["rule"] == "env-parity"]
+    assert len(parity) == (1 if summarized else lacking)
+
+
+def test_a_shared_name_set_as_the_environment_is_an_environment(tmp_path):
+    files = {**ENVS, "src/main/resources/default.yaml": 'carrier:\n  host: "x"\n'}
+    root = project(tmp_path, files)
+    xml = root / "src/main/mule/global.xml"
+    xml.write_text(xml.read_text().replace('value="dev"', 'value="default"'))
+    assert "default" in project_check.check(root)["environments"]

@@ -12,7 +12,8 @@ the one the tests use. A file chosen by any other property is not checked
 (env-unknown, a warning). A file loaded without a placeholder, such as common.yaml, holds
 keys for every environment and is never an environment itself. Nor is a file that the
 pattern matches but whose environment name is common, shared, global, default,
-defaults, base or application: such a name marks a shared file. It reports:
+defaults, base or application: such a name marks a shared file, unless a
+global-property sets the environment property to it. It reports:
 
 - yaml-type (error): a value that YAML 1.1 reads as a number, a boolean, a null
   or a date, such as 443, 1e5, 12:30, true, yes, ~ or an empty value. Mule then does not start
@@ -588,10 +589,13 @@ def find_sources(
     findings: list[Finding] = []
     keys: list[tuple[str, str]] = []  # (property that holds the encryption key, configuration file)
     globals_: dict[str, str] = {}  # global-property name -> configuration file
+    env_default = None  # the global-property value of the environment property: a real environment
     for path, root in configs:
         relative = path.relative_to(project).as_posix()
         for element in root.iter(CORE + "global-property"):
             globals_.setdefault(element.get("name", ""), relative)
+            if element.get("name") == placeholder[2:-1].strip():
+                env_default = element.get("value")
         for element in root.iter():
             secure = element.tag == SECURE + "config"
             if element.tag != CORE + "configuration-properties" and not secure:
@@ -654,7 +658,7 @@ def find_sources(
                     matches.append((len(source.pattern.replace(source.placeholder, "")), source, match.group("env")))
             if matches:
                 _, source, env = max(matches, key=lambda m: m[0])
-                if env.lower() not in SHARED_FILE_NAMES:
+                if env.lower() not in SHARED_FILE_NAMES or env == env_default:
                     source.files.setdefault(env, PropertyFile(path))
     return sources, findings, keys
 

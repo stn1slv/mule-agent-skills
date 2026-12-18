@@ -1067,6 +1067,27 @@ def test_property_values_follow_java_rules():
     assert mule_lint._property_entry("a.b\\ c = x\\ty ") == ("a.b c", "x\ty ")
     assert mule_lint._property_entry("key:value") == ("key", "value")
     assert mule_lint._property_entry("key value") == ("key", "value")
+    assert mule_lint._property_entry("k\\u0041 = \\u0042\\\\") == ("kA", "B\\")
+    assert mule_lint._property_entry("empty") == ("empty", "")
+
+
+def test_an_unknown_name_in_a_config_ref_placeholder_is_not_hidden_by_a_safe_one(project):
+    body = (
+        '<configuration-properties file="${env}.yaml"/>\n'
+        '<global-property name="env" value="dev"/>\n'
+        '<http:request-config name="safe" followRedirects="false"><http:request-connection host="h"/>'
+        "</http:request-config>\n"
+        '<flow name="f">\n'
+        '<http:request config-ref="${target}" method="GET" path="/a">\n'
+        "<http:headers>#[{ 'Authorization': p('token') }]</http:headers>\n"
+        "</http:request>\n"
+        "</flow>"
+    )
+    config(project, body)
+    write(project, "src/main/resources/dev.yaml", 'target: "safe"\ntoken: "t"\n')
+    write(project, "src/main/resources/prod.yaml", 'target: "fromLibrary"\ntoken: "t"\n')
+    [finding] = findings(project, "credentials-redirect")
+    assert "from its headers" in finding["message"]
 
 
 KAFKA_NAMESPACE = 'xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"'
