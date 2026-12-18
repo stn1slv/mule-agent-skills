@@ -53,7 +53,9 @@ test also sets ``expectedErrorType``, or a ``mock-when``, ``spy`` or
 whose attributes match no processor of its type in the application, the test
 suites and the files they import: MUnit ignores such a matcher without an
 error (measured with MUnit 3.7.5; matching is exact). When an import cannot be
-read, matchers of a flow are not judged and the message names the import.
+read, matchers of a flow are not judged and the message names the import. It
+also names a test switched off with ``ignore="true"`` and a test that checks
+nothing: no assertion, ``verify-call``, ``spy``, ``fail`` or expected error.
 
 When all tests pass but the project's coverage limit fails the build, the
 finding says so. "coverage" is null unless the project's pom.xml switches MUnit
@@ -800,6 +802,70 @@ def run_tests(
     return _with_warnings(result, project)
 
 
+# munit-tools elements that check something: an assertion, a call count, a spy (its assertions run inside), a fail.
+CHECKING_TOOLS = ("assert-that", "assert-equals", "assert-expression", "assert", "verify-call", "spy", "fail")
+
+
+def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
+    """(problem, test name, line) for each test that is switched off ("ignored") or checks nothing ("empty")."""
+    munit, tools = MUNIT_NS.strip("{}"), TOOLS_NS.strip("{}")
+    found: list[tuple[str, str, int]] = []
+    current: list[Any] = []  # [name, line, depth, checks] of the open test
+    depth = 0
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+
+    def start(name: str, attrs: dict[str, str]) -> None:
+        nonlocal depth
+        depth += 1
+        if name == f"{munit} config" and attrs.get("ignore") == "true":
+            found.append(("suite", "", -1))  # the whole suite is switched off: reported once below
+        if name == f"{munit} test":
+            line = parser.CurrentLineNumber
+            if attrs.get("ignore") == "true":
+                found.append(("ignored", attrs.get("name", "?"), line))
+            checks = bool(attrs.get("expectedErrorType", "").strip() or attrs.get("expectedException", "").strip())
+            current[:] = [attrs.get("name", "?"), line, depth, checks, attrs.get("ignore") == "true"]
+        elif current and name.startswith(tools + " ") and name.rpartition(" ")[2] in CHECKING_TOOLS:
+            current[3] = True
+
+    def end(name: str) -> None:
+        nonlocal depth
+        if current and depth == current[2] and name == f"{munit} test":
+            test, line, _, checks, ignored = current
+            if not checks and not ignored:
+                found.append(("empty", test, line))
+            current.clear()
+        depth -= 1
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    try:
+        with path.open("rb") as handle:
+            parser.ParseFile(handle)
+    except (OSError, xml.parsers.expat.ExpatError):
+        return []
+    if any(problem == "suite" for problem, _, _ in found):
+        return []  # a switched-off suite: its tests do not run, and the run does not show it either way
+    return found
+
+
+def weak_tests(project: Path) -> list[Finding]:
+    """Tests that are switched off, and tests with no assertion, verify-call, spy or expected error."""
+    tests_dir = project / "src" / "test" / "munit"
+    findings = []
+    for path in sorted(tests_dir.rglob("*.xml")) if tests_dir.is_dir() else []:
+        for problem, test, line in _weak_tests_in_suite(path):
+            message = (
+                f"Test '{test}' is switched off with ignore=\"true\", so it never runs and hides whatever it would "
+                "find. Fix the test or the flow instead (team rule TST-01 by default)."
+                if problem == "ignored"
+                else f"Test '{test}' checks nothing: it has no assertion, verify-call, spy or expected error, so it "
+                "passes whenever the flow ends without an error. Assert the result the test is about."
+            )
+            findings.append(Finding(CHECK, "warning", message, path.relative_to(project).as_posix(), line))
+    return findings
+
+
 def _matchers_in_suite(path: Path) -> list[tuple[str, str, dict[str, str], int]]:
     """(element, processor, attributes to match, line) for each mock-when, spy and verify-call that can pass without a
     matching call: a verify-call only with times="0", atLeast="0" or atMost. Tests and suites that are switched off
@@ -924,7 +990,8 @@ def stale_matchers(project: Path) -> list[Finding]:
 
 def _with_warnings(result: dict[str, Any], project: Path) -> dict[str, Any]:
     """Add the static warnings about the suites; they do not change the status."""
-    result["findings"] += [asdict(finding) for finding in dead_validations(project) + stale_matchers(project)]
+    found = dead_validations(project) + stale_matchers(project) + weak_tests(project)
+    result["findings"] += [asdict(finding) for finding in found]
     return result
 
 

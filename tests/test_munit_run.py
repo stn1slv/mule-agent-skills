@@ -1047,7 +1047,9 @@ def test_a_validation_after_an_expected_error_is_reported_as_a_warning(project, 
     fake_maven(monkeypatch, fixture("pass.log"), 0)
     result = run(project)
     assert result["status"] == "passed"
-    warnings = [f for f in result["findings"] if f["severity"] == "warning"]
+    warnings = [
+        f for f in result["findings"] if f["severity"] == "warning" and "munit:validation never runs" in f["message"]
+    ]
     assert [(f["file"], f["line"]) for f in warnings] == [("src/test/munit/errors-suite.xml", 7)]
     assert "'dead'" in warnings[0]["message"]
 
@@ -1446,3 +1448,49 @@ def test_a_placeholder_on_either_side_is_not_judged(project):
     (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
     # The set-payload mock may match "${set.name}", and the spy's value is set at runtime: only the verify-call stays.
     assert [f.line for f in munit_run.stale_matchers(project)] == [21]
+
+
+WEAK_SUITE = """<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
+  <munit:config name="weak-suite"/>
+  <munit:test name="empty">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+  </munit:test>
+  <munit:test name="logged-only">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><logger message="done"/></munit:validation>
+  </munit:test>
+  <munit:test name="asserts">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="x"/></munit:validation>
+  </munit:test>
+  <munit:test name="expects-error" expectedErrorType="APP:NOT_FOUND">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+  </munit:test>
+  <munit:test name="verifies">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:verify-call processor="logger" times="1"/></munit:validation>
+  </munit:test>
+  <munit:test name="off" ignore="true">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+  </munit:test>
+</mule>
+"""
+
+
+def test_tests_that_check_nothing_or_are_switched_off_are_warnings(project):
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(WEAK_SUITE, encoding="utf-8")
+    found = munit_run.weak_tests(project)
+    assert [(f.line, f.message.split(":")[0].split(" is ")[0]) for f in found] == [
+        (4, "Test 'empty' checks nothing"),
+        (7, "Test 'logged-only' checks nothing"),
+        (22, "Test 'off'"),
+    ]
+    assert "switched off" in found[2].message
+    assert all(f.severity == "warning" for f in found)
+
+
+def test_a_switched_off_suite_gives_no_weak_test_warning(project):
+    suite = WEAK_SUITE.replace('<munit:config name="weak-suite"/>', '<munit:config name="weak-suite" ignore="true"/>')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    assert munit_run.weak_tests(project) == []
