@@ -359,9 +359,10 @@ class ConfigFile:
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
     request_timeouts: dict[str, str] = field(default_factory=dict)  # http:request-config name -> responseTimeout
     default_response_timeout: str | None = None  # defaultResponseTimeout of the global <configuration>
-    # Per flow or sub-flow: its http:request calls as (config-ref, responseTimeout, line), and the flows it calls
-    flow_requests: dict[str, list[tuple[str | None, str | None, int]]] = field(default_factory=dict)
-    flow_calls: dict[str, list[str]] = field(default_factory=dict)
+    # Per flow, sub-flow or top-level error-handler: its http:request calls as (config-ref, responseTimeout, line,
+    # inside async), and the flows it calls as (name, inside async)
+    flow_requests: dict[str, list[tuple[str | None, str | None, int, bool]]] = field(default_factory=dict)
+    flow_calls: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
     # Per until-successful that retries an http:request on every error: (line, the requests' methods)
     unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
@@ -406,13 +407,13 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     consumer: list[str] = []  # the open kafka:consumer-config, by name
     # The open until-successful scopes: [line, has a try, methods of requests without a response validator]
     retries: list[list[Any]] = []
-    request_methods: list[str] = []  # the method of each open http:request inside a retry scope
+    in_async = 0  # how many async scopes are open
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
 
     def start(tag: str, attributes: dict[str, str]) -> None:
-        nonlocal depth
+        nonlocal depth, in_async
         line = parser.CurrentLineNumber
         uri, _, local = tag.rpartition(SEPARATOR)
         parent = tags[-1] if tags else ""
@@ -434,6 +435,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         if depth == 2 and uri == CORE and local in ("flow", "sub-flow") and "name" in attributes:
             flow[:] = [attributes["name"]]
             config.flows.setdefault(attributes["name"], (local, False))
+        elif depth == 2 and uri == CORE and local == "error-handler":
+            flow[:] = [f"error-handler {attributes.get('name', '')}"]  # not a flow name: no flow-ref reaches it
         elif depth == 2:
             flow.clear()
         elif depth == 3 and flow and uri == HTTP and local == "listener":
@@ -460,8 +463,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         elif retries and uri == CORE and local == "try":
             retries[-1][1] = True
         elif retries and uri == HTTP and local == "request":
-            request_methods.append(attributes.get("method", "GET"))
-            retries[-1][2].append(request_methods[-1])
+            retries[-1][2].append(attributes.get("method", "GET"))
         elif retries and uri == HTTP and local == "response-validator" and parent == HTTP + SEPARATOR + "request":
             retries[-1][2].pop()  # the request decides which statuses fail: not judged
         if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
@@ -470,10 +472,12 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.request_timeouts[attributes.get("name", "")] = attributes["responseTimeout"]
         if flow and depth > 2 and uri == HTTP and local == "request":
             config.flow_requests.setdefault(flow[0], []).append(
-                (attributes.get("config-ref"), attributes.get("responseTimeout"), line)
+                (attributes.get("config-ref"), attributes.get("responseTimeout"), line, in_async > 0)
             )
         if flow and depth > 2 and uri == CORE and local == "flow-ref" and "name" in attributes:
-            config.flow_calls.setdefault(flow[0], []).append(attributes["name"])
+            config.flow_calls.setdefault(flow[0], []).append((attributes["name"], in_async > 0))
+        if uri == CORE and local == "async":
+            in_async += 1
         config.elements.append(
             (
                 local,
@@ -560,8 +564,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             bodies[-1].append(data)
 
     def end(tag: str) -> None:
-        nonlocal depth
+        nonlocal depth, in_async
         depth -= 1
+        if tag == CORE + SEPARATOR + "async":
+            in_async -= 1
         tags.pop()
         if tag == CORE + SEPARATOR + "error-handler":
             config.error_handlers.append(handlers.pop())
@@ -575,8 +581,6 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 config.unfiltered_retries.append((scope_line, methods))
             if retries and has_try:
                 retries[-1][1] = True
-        elif tag == HTTP + SEPARATOR + "request" and request_methods:
-            request_methods.pop()
         elif tag == CORE + SEPARATOR + "parallel-foreach":
             line, bounded, calls = parallel.pop()
             if calls and not bounded:
@@ -1783,39 +1787,69 @@ def _numbers(value: str | None, values: dict[str, set[str]]) -> list[float]:
     return [float(c) for c in candidates if re.fullmatch(r"\d+(?:\.\d+)?", c.strip())]
 
 
+def _request_timeouts(
+    config_ref: str | None,
+    timeout: str | None,
+    known: dict[str, str | None],
+    default: str | None,
+    values: dict[str, set[str]],
+) -> list[str | None] | None:
+    """The responseTimeout that applies to an http:request for each configuration it can use; None when its
+    configuration is not in the project (a library's, or a ${...} that no property file resolves)."""
+    if config_ref is None:
+        return [timeout or default]  # a request with a url and no configuration
+    whole = re.fullmatch(r"\$\{([^}]+)\}", config_ref.strip())
+    names = sorted(values.get(whole.group(1).strip(), set())) if whole else [config_ref]
+    if not names or any(name not in known for name in names):
+        return None
+    return [timeout or known[name] or default for name in names]
+
+
 def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
     """An http:request reached from a Kafka listener's flow whose responseTimeout is longer than the consumer's
-    maximumPollingInterval: one slow record then removes the consumer from the group."""
+    maximumPollingInterval: one slow record then removes the consumer from the group. Calls inside async do not
+    hold the listener and are left out. Values from property files are compared across environments: the longest
+    timeout against the shortest interval."""
     consumers: dict[str, tuple[str | None, str | None]] = {}
-    timeouts: dict[str, str] = {}
-    requests: dict[str, list[tuple[str, tuple[str | None, str | None, int]]]] = {}
-    calls: dict[str, list[str]] = {}
+    known: dict[str, str | None] = {}
+    default = None
+    requests: dict[str, list[tuple[str, tuple[str | None, str | None, int, bool]]]] = {}
+    calls: dict[str, list[tuple[str, bool]]] = {}
     for config in configs:
         consumers.update(config.kafka_consumers)
-        timeouts.update(config.request_timeouts)
+        default = default or config.default_response_timeout
+        for name in config.request_configs:
+            known[name] = config.request_timeouts.get(name)
         for name, found in config.flow_requests.items():
             requests.setdefault(name, []).extend((config.path, request) for request in found)
         for name, called in config.flow_calls.items():
             calls.setdefault(name, []).extend(called)
     findings = []
     for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies configurations
         for flow, config_ref, interval, unit, line in config.kafka_sources:
+            if interval is None and config_ref not in consumers:
+                continue  # the consumer configuration is not in the project: its interval is unknown
             connection = consumers.get(config_ref, (None, None))
-            interval_values = _numbers(interval or connection[0] or "60", values)
-            scale = TIME_UNITS.get((unit or connection[1] or "SECONDS").strip().upper())
+            # The interval and its unit come together, from the listener or from the connection.
+            chosen, chosen_unit = (interval, unit) if interval is not None else connection
+            interval_values = _numbers(chosen or "60", values)
+            scale = TIME_UNITS.get((chosen_unit or "SECONDS").strip().upper())
             if not interval_values or scale is None:
                 continue
             limit = min(interval_values) * scale
             seen, pending, reached = set(), [flow], []
-            while pending:  # the flow and every flow it calls, by name
+            while pending:  # the flow and every flow it calls outside async, by name
                 name = pending.pop()
                 if name in seen or "#[" in name:
                     continue
                 seen.add(name)
-                reached += requests.get(name, [])
-                pending += calls.get(name, [])
-            for file, (request_config, timeout, request_line) in reached:
-                waits = _numbers(timeout if timeout is not None else timeouts.get(request_config or ""), values)
+                reached += [(file, request) for file, request in requests.get(name, []) if not request[3]]
+                pending += [called for called, inside_async in calls.get(name, []) if not inside_async]
+            for file, (request_config, timeout, request_line, _) in reached:
+                options = _request_timeouts(request_config, timeout, known, default, values) or []
+                waits = [n for value in options for n in _numbers(value, values)]
                 if not waits or max(waits) <= limit:
                     continue
                 message = (
@@ -1926,17 +1960,17 @@ def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[st
     findings = []
     for config in configs:
         if "!/" in config.path:
-            continue  # a file from a dependency jar
+            continue  # a file from a dependency jar only supplies configurations
         for requests in config.flow_requests.values():
-            for config_ref, timeout, line in requests:
-                whole = re.fullmatch(r"\$\{([^}]+)\}", (config_ref or "").strip())
-                names = sorted(values.get(whole.group(1).strip(), set())) if whole else [config_ref or ""]
-                if not names or any(name not in known for name in names):
+            for config_ref, timeout, line, _ in requests:
+                effective = _request_timeouts(config_ref, timeout, known, default, values)
+                if effective is None:
                     continue  # a configuration this check cannot see, such as one from a library
-                effective = [timeout or known[name] or default for name in names]
                 if any(value is None for value in effective):
                     problem = "has no responseTimeout, on the request or on its configuration, so it waits 10 s"
-                elif setting == "from-properties" and any("${" not in (value or "") for value in effective):
+                elif setting == "from-properties" and any(
+                    "${" not in (value or "") and "#[" not in (value or "") for value in effective
+                ):
                     problem = "has a responseTimeout that is written in the configuration, not read from a property"
                 else:
                     continue
@@ -2147,8 +2181,8 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_mappings(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
-    findings += check_kafka_poll_timeouts(configs, values)
-    findings += check_http_timeouts(configs, http_timeout_setting(project), values)
+    findings += check_kafka_poll_timeouts(configs + library_configs, values)
+    findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
     findings += check_unfiltered_retries(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))

@@ -1685,3 +1685,61 @@ def test_a_retry_of_every_error_of_a_request_is_a_warning(project, scope, expect
         [finding] = result
         assert (finding["line"], finding["severity"]) == (4, "warning")
         assert expected in finding["message"]
+
+
+def test_a_kafka_listener_with_a_consumer_from_elsewhere_or_an_async_call_is_not_judged(project):
+    write(project, "src/main/resources/kafka.yaml", 'poll:\n  interval: "5"\ncall:\n  timeout: "9000"\n')
+    body = KAFKA_FLOW.format(unit="", config_timeout="12000", request_timeout="")
+    unknown = body.replace('<kafka:message-listener config-ref="in"', '<kafka:message-listener config-ref="other"')
+    config(project, '<configuration-properties file="kafka.yaml"/>\n' + unknown)
+    assert findings(project, "kafka-poll-timeout") == []
+    in_async = body.replace('<flow-ref name="call"/>', '<async><flow-ref name="call"/></async>')
+    config(project, '<configuration-properties file="kafka.yaml"/>\n' + in_async)
+    assert findings(project, "kafka-poll-timeout") == []
+
+
+def test_the_listener_interval_keeps_its_own_unit(project):
+    write(project, "src/main/resources/kafka.yaml", 'poll:\n  interval: "5"\ncall:\n  timeout: "9000"\n')
+    body = KAFKA_FLOW.format(
+        unit=' maximumPollingIntervalTimeUnit="MINUTES"', config_timeout="12000", request_timeout=""
+    )
+    body = body.replace(
+        '<kafka:message-listener config-ref="in"', '<kafka:message-listener config-ref="in" maximumPollingInterval="10"'
+    )
+    config(project, '<configuration-properties file="kafka.yaml"/>\n' + body)
+    [finding] = findings(project, "kafka-poll-timeout")
+    assert "maximumPollingInterval of 10 s" in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("body", "reported"),
+    [
+        pytest.param(
+            '<http:request-config name="c" responseTimeout="${t}"/>\n<flow name="a">\n'
+            '<http:request config-ref="${which}" method="GET" path="/"/>\n</flow>',
+            False,
+            id="config-ref from properties",
+        ),
+        pytest.param(
+            '<flow name="a">\n<http:request url="https://example.com/next" method="GET"/>\n</flow>',
+            True,
+            id="url without configuration",
+        ),
+        pytest.param(
+            '<http:request-config name="c" responseTimeout="#[p(\'t\')]"/>\n<flow name="a">\n'
+            '<http:request config-ref="c" method="GET" path="/"/>\n</flow>',
+            False,
+            id="p() expression",
+        ),
+        pytest.param(
+            '<http:request-config name="c"/>\n<error-handler name="shared">\n<on-error-continue>'
+            '<http:request config-ref="c" method="POST" path="/alert"/></on-error-continue>\n</error-handler>',
+            True,
+            id="top-level error handler",
+        ),
+    ],
+)
+def test_http_timeouts_in_more_places(project, body, reported):
+    write(project, "src/main/resources/c.yaml", 'which: "c"\nt: "5000"\n')
+    config(project, '<configuration-properties file="c.yaml"/>\n' + body)
+    assert len(findings(project, "http-timeout")) == (1 if reported else 0)

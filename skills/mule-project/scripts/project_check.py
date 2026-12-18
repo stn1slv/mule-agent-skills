@@ -1456,7 +1456,7 @@ def check_deployment_target(project: Path) -> list[Finding]:
         return []
     chosen = result["conventions"]["deployment"]["target"]
     findings = []
-    for target, pom in conventions.deployment_targets(project):
+    for target, pom in dict.fromkeys(conventions.deployment_targets(project)):  # profiles can repeat a section
         if target != chosen:
             section = next(name for name, value in conventions.DEPLOYMENT_SECTIONS.items() if value == target)
             findings.append(

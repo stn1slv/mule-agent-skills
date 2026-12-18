@@ -803,11 +803,23 @@ def run_tests(
 
 
 # munit-tools elements that check something: an assertion, a call count, a spy (its assertions run inside), a fail.
-CHECKING_TOOLS = ("assert-that", "assert-equals", "assert-expression", "assert", "verify-call", "spy", "fail")
+CHECKING_TOOLS = (
+    "assert-that",
+    "assert-equals",
+    "assert-expression",
+    "assert",
+    "verify-call",
+    "spy",
+    "fail",
+    "run-custom",
+)
+EXPECTED_ERROR = ("expectedErrorType", "expectedException", "expectedErrorDescription")
 
 
 def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
-    """(problem, test name, line) for each test that is switched off ("ignored") or checks nothing ("empty")."""
+    """(problem, test name, line) for each test that is switched off ("ignored") or checks nothing ("empty"), or
+    ("suite", "", line) once when the whole suite is switched off. A flow-ref in munit:validation counts as a check:
+    it usually calls shared assertions."""
     munit, tools = MUNIT_NS.strip("{}"), TOOLS_NS.strip("{}")
     found: list[tuple[str, str, int]] = []
     current: list[Any] = []  # [name, line, depth, checks] of the open test
@@ -818,20 +830,26 @@ def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
         nonlocal depth
         depth += 1
         if name == f"{munit} config" and attrs.get("ignore") == "true":
-            found.append(("suite", "", -1))  # the whole suite is switched off: reported once below
+            found.append(("suite", "", parser.CurrentLineNumber))
         if name == f"{munit} test":
             line = parser.CurrentLineNumber
             if attrs.get("ignore") == "true":
                 found.append(("ignored", attrs.get("name", "?"), line))
-            checks = bool(attrs.get("expectedErrorType", "").strip() or attrs.get("expectedException", "").strip())
-            current[:] = [attrs.get("name", "?"), line, depth, checks, attrs.get("ignore") == "true"]
+            checks = any(attrs.get(key, "").strip() for key in EXPECTED_ERROR)
+            current[:] = [attrs.get("name", "?"), line, depth, checks, attrs.get("ignore") == "true", False]
         elif current and name.startswith(tools + " ") and name.rpartition(" ")[2] in CHECKING_TOOLS:
+            current[3] = True
+        elif current and name == f"{munit} validation":
+            current[5] = True
+        elif current and current[5] and name == "http://www.mulesoft.org/schema/mule/core flow-ref":
             current[3] = True
 
     def end(name: str) -> None:
         nonlocal depth
+        if current and name == f"{munit} validation":
+            current[5] = False
         if current and depth == current[2] and name == f"{munit} test":
-            test, line, _, checks, ignored = current
+            test, line, _, checks, ignored, _ = current
             if not checks and not ignored:
                 found.append(("empty", test, line))
             current.clear()
@@ -844,9 +862,8 @@ def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
             parser.ParseFile(handle)
     except (OSError, xml.parsers.expat.ExpatError):
         return []
-    if any(problem == "suite" for problem, _, _ in found):
-        return []  # a switched-off suite: its tests do not run, and the run does not show it either way
-    return found
+    suite = [entry for entry in found if entry[0] == "suite"]
+    return suite or found  # a switched-off suite: one warning for the suite, none for its tests
 
 
 def weak_tests(project: Path) -> list[Finding]:
@@ -855,13 +872,21 @@ def weak_tests(project: Path) -> list[Finding]:
     findings = []
     for path in sorted(tests_dir.rglob("*.xml")) if tests_dir.is_dir() else []:
         for problem, test, line in _weak_tests_in_suite(path):
-            message = (
-                f"Test '{test}' is switched off with ignore=\"true\", so it never runs and hides whatever it would "
-                "find. Fix the test or the flow instead (team rule TST-01 by default)."
-                if problem == "ignored"
-                else f"Test '{test}' checks nothing: it has no assertion, verify-call, spy or expected error, so it "
-                "passes whenever the flow ends without an error. Assert the result the test is about."
-            )
+            if problem == "suite":
+                message = (
+                    'The suite is switched off with ignore="true" on munit:config, so none of its tests run. Fix the '
+                    "tests or the flows instead (team rule TST-01 by default)."
+                )
+            elif problem == "ignored":
+                message = (
+                    f"Test '{test}' is switched off with ignore=\"true\", so it never runs and hides whatever it "
+                    "would find. Fix the test or the flow instead (team rule TST-01 by default)."
+                )
+            else:
+                message = (
+                    f"Test '{test}' checks nothing: it has no assertion, verify-call, spy or expected error, so it "
+                    "passes whenever the flow ends without an error. Assert the result the test is about."
+                )
             findings.append(Finding(CHECK, "warning", message, path.relative_to(project).as_posix(), line))
     return findings
 

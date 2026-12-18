@@ -1490,7 +1490,22 @@ def test_tests_that_check_nothing_or_are_switched_off_are_warnings(project):
     assert all(f.severity == "warning" for f in found)
 
 
-def test_a_switched_off_suite_gives_no_weak_test_warning(project):
+def test_a_switched_off_suite_is_one_warning(project):
     suite = WEAK_SUITE.replace('<munit:config name="weak-suite"/>', '<munit:config name="weak-suite" ignore="true"/>')
     (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
-    assert munit_run.weak_tests(project) == []
+    [finding] = munit_run.weak_tests(project)
+    assert finding.line == 3
+    assert "The suite is switched off" in finding.message
+
+
+def test_shared_assertions_and_custom_checks_count(project):
+    suite = WEAK_SUITE.replace(
+        '<munit:validation><logger message="done"/></munit:validation>',
+        '<munit:validation><flow-ref name="assert-response"/></munit:validation>',
+    ).replace(
+        '<munit:test name="empty">\n    <munit:execution><flow-ref name="main"/></munit:execution>',
+        '<munit:test name="empty">\n    <munit:execution><flow-ref name="main"/></munit:execution>\n'
+        '    <munit:validation><munit-tools:run-custom assertion="com.example.Check"/></munit:validation>',
+    )
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    assert [f.message.split(" is ")[0] for f in munit_run.weak_tests(project)] == ["Test 'off'"]
