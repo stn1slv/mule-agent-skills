@@ -92,8 +92,150 @@ def test_config_refs_resolve_through_local_imports_and_skip_dynamic_values(proje
         f'<mule {NAMESPACES}><http:request-config name="shared-config"/></mule>',
     )
     [finding] = findings(project, "config-ref")
-    assert "'from-library'" in finding["message"]
-    assert "one of the 1 imported files this check cannot read" in finding["message"]
+    assert "1 config-ref target does not name a global element" in finding["message"]
+    assert ": from-library." in finding["message"]
+    assert "from 1 imported file that could be read neither" in finding["message"]
+
+
+def _library_jar(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entries: dict[str, str]) -> None:
+    import zipfile
+
+    repository = tmp_path / "repo"
+    folder = repository / "com" / "example" / "common-lib" / "1.0.0"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / "common-lib-1.0.0-mule-plugin.jar", "w") as jar:
+        for name, text in entries.items():
+            jar.writestr(name, text)
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencies><dependency><groupId>com.example</groupId>'
+        "<artifactId>common-lib</artifactId><version>1.0.0</version><classifier>mule-plugin</classifier>"
+        "</dependency></dependencies></project>",
+    )
+
+
+def test_an_import_and_its_property_file_are_read_from_a_dependency_jar(project, tmp_path, monkeypatch):
+    library_xml = (
+        f'<mule {NAMESPACES}><configuration-properties file="common/lib.yaml"/>'
+        '<http:request-config name="from-library"/><global-property name="lib.flag" value="x"/>'
+        '<flow name="library-flow"><http:request config-ref="not-checked-here"/></flow></mule>'
+    )
+    _library_jar(
+        project, tmp_path, monkeypatch, {"common-config.xml": library_xml, "common/lib.yaml": "lib:\n  host: h\n"}
+    )
+    config(
+        project,
+        '<import file="common-config.xml"/>\n<flow name="a">\n<http:request config-ref="from-library" path="/"/>\n'
+        '<logger message="${lib.host} ${lib.flag}"/>\n<http:request config-ref="typo" path="/"/>\n</flow>',
+    )
+    result = mule_lint.lint(project)
+    [finding] = [f for f in result["findings"] if f["rule"] == "config-ref"]
+    assert finding["message"].startswith("config-ref 'typo' does not name a global element")
+    assert finding["line"] == 6  # the library's own references are not checked
+    assert [f for f in result["findings"] if f["rule"] == "property"] == []
+    assert result["complete"] is True
+
+
+def test_a_property_file_from_a_dependency_jar_counts_without_an_import(project, tmp_path, monkeypatch):
+    _library_jar(project, tmp_path, monkeypatch, {"shared/settings.yaml": "shared:\n  name: n\n"})
+    config(
+        project,
+        '<configuration-properties file="shared/settings.yaml"/>\n'
+        '<flow name="a"><logger message="${shared.name}"/></flow>',
+    )
+    result = mule_lint.lint(project)
+    assert [f for f in result["findings"] if f["rule"] == "property"] == []
+    assert result["complete"] is True
+
+
+def test_an_unreadable_import_gives_one_finding_per_rule(project):
+    config(
+        project,
+        '<import file="from-a-missing-library.xml"/>\n<flow name="a">\n<http:request config-ref="one" path="/"/>\n'
+        '<http:request config-ref="two" path="/"/>\n<logger message="${first.key} ${second.key}"/>\n</flow>',
+    )
+    [refs] = findings(project, "config-ref")
+    assert refs["message"].startswith("2 config-ref targets do not name a global element")
+    assert ": one, two." in refs["message"]
+    assert "from 1 imported file that could be read neither" in refs["message"]
+    assert "(from-a-missing-library.xml)" in refs["message"]
+    assert refs["line"] == 4
+    [props] = findings(project, "property")
+    assert props["message"].startswith("2 properties are not defined")
+    assert ": first.key, second.key." in props["message"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "inside"),
+    [
+        ("common/lib.yaml", True),
+        ("/etc/lib.yaml", False),
+        ("../lib.yaml", False),
+        ("common/../../lib.yaml", False),
+        ("common\\..\\lib.yaml", False),
+        ("META-INF/lib.yaml", False),
+        ("common/", False),
+    ],
+)
+def test_a_jar_entry_never_leaves_the_library_folder(tmp_path, entry, inside):
+    target = mule_lint._library_target(tmp_path, entry)
+    assert (target is not None) is inside
+    if target is not None:
+        assert target.is_relative_to(tmp_path.resolve())
+
+
+def test_a_missing_property_file_of_a_library_file_keeps_the_check_complete(project, tmp_path, monkeypatch):
+    library_xml = f'<mule {NAMESPACES}><configuration-properties file="absent/lib.yaml"/></mule>'
+    _library_jar(project, tmp_path, monkeypatch, {"common-config.xml": library_xml})
+    config(project, '<import file="common-config.xml"/>\n<flow name="a"><logger message="${lib.host}"/></flow>')
+    result = mule_lint.lint(project)
+    assert result["complete"] is True
+    [props] = [f for f in result["findings"] if f["rule"] == "property"]
+    assert props["message"].startswith("1 property is not defined")
+    assert "absent/lib.yaml (named in common-lib-1.0.0-mule-plugin.jar!/common-config.xml)" in props["message"]
+    assert "mule-lint-" not in props["message"]
+
+
+def test_the_projects_own_dependencies_come_before_the_parents(project, tmp_path, monkeypatch):
+    import zipfile
+
+    repository = tmp_path / "repo"
+    for artifact in ("from-parent", "from-project"):
+        folder = repository / "com" / "example" / artifact / "1.0.0"
+        folder.mkdir(parents=True)
+        with zipfile.ZipFile(folder / f"{artifact}-1.0.0.jar", "w") as jar:
+            jar.writestr("x.txt", "x")
+    parent = repository / "com" / "example" / "parent" / "1.0.0"
+    parent.mkdir(parents=True)
+    (parent / "parent-1.0.0.pom").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>com.example</groupId><artifactId>parent</artifactId>'
+        "<version>1.0.0</version><dependencies><dependency><groupId>com.example</groupId>"
+        "<artifactId>from-parent</artifactId><version>1.0.0</version></dependency></dependencies></project>",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+        "<artifactId>parent</artifactId><version>1.0.0</version><relativePath/></parent><artifactId>app</artifactId>"
+        "<dependencies><dependency><groupId>com.example</groupId><artifactId>from-project</artifactId>"
+        "<version>1.0.0</version></dependency></dependencies></project>",
+    )
+    assert [jar.name for jar in mule_lint.dependency_jars(project)] == [
+        "from-project-1.0.0.jar",
+        "from-parent-1.0.0.jar",
+    ]
+
+
+def test_an_import_missing_twice_is_listed_once(project):
+    config(project, '<import file="gone.xml"/>\n<flow name="a"><http:request config-ref="one" path="/"/></flow>')
+    config(project, '<import file="gone.xml"/>', "b.xml")
+    [refs] = findings(project, "config-ref")
+    assert "from 1 imported file that could be read neither" in refs["message"]
+    assert "(gone.xml)" in refs["message"]
 
 
 def test_config_refs_follow_nested_imports_and_ignore_files_outside_the_project(project):
@@ -105,8 +247,8 @@ def test_config_refs_follow_nested_imports_and_ignore_files_outside_the_project(
         project, '<flow name="a"><http:request config-ref="deep"/><http:request config-ref="outside"/></flow>', "b.xml"
     )
     [finding] = findings(project, "config-ref")
-    assert "'outside'" in finding["message"]
-    assert "one of the 1 imported files" in finding["message"]
+    assert ": outside." in finding["message"]
+    assert "from 1 imported file that could be read neither" in finding["message"]
 
 
 def test_property_file_names_with_adjacent_placeholders_match_only_property_files(project):

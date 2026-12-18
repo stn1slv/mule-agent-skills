@@ -9,16 +9,22 @@ cheap to find before Maven runs:
 - ``xml``: a configuration file in src/main/mule is not well-formed XML or uses
   an undeclared namespace prefix. Error: Mule cannot load such a file.
 - ``config-ref``: a literal config-ref names no global element in the project's
-  configuration files, including the files they import from the project.
-  Warning: the target can come from an imported file that
-  this check cannot read (for example from a plugin jar). mule_validate.py
-  checks the same thing with certainty after a clean Maven build.
+  configuration files, including the files they import from the project or
+  from a dependency jar in the local Maven repository (files from a jar only
+  supply names; they are not checked themselves). Warning: the target can come
+  from an imported file that this check cannot read; when there is such a file,
+  one warning lists every missing name instead of one per reference.
+  mule_validate.py checks the same thing with certainty after a clean Maven
+  build.
 - ``property``: a ``${key}`` placeholder in a configuration file is not defined
   in any property file that the configuration loads, in a global-property or
   as a built-in property. Every file that matches a file name with a
   placeholder counts (``${mule.env}.yaml`` matches every .yaml, .yml or
   .properties file in that place).
-  Warning: deployment properties can supply a key. One warning per key.
+  Property files and global-property elements from imported files of
+  dependency jars, and property files that a jar holds, count too.
+  Warning: deployment properties can supply a key. One warning per key; when
+  an imported file cannot be read, one warning lists every missing key.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
   DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
   in the jar of a dependency (also one from a parent POM) in the local Maven
@@ -118,6 +124,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 import zipfile
@@ -523,47 +530,198 @@ def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
         return Finding(CHECK, "warning", f"File not analysed: {err}", _relative(project, path), rule="xml")
 
 
+class _Library:
+    """A folder that mirrors the classpath of the dependency jars, filled on first use: their property files, and
+    the .xml entries that imports name."""
+
+    def __init__(self, project: Path, folder: Path) -> None:
+        self.project, self.path = project, folder
+        self._entries: dict[str, Path] | None = None
+
+    def entries(self) -> dict[str, Path]:
+        if self._entries is None:
+            self._entries = _jar_entries(self.project, self.path)
+        return self._entries
+
+
+def _read_imports(
+    project: Path, configs: list[ConfigFile], library: _Library
+) -> tuple[list[ConfigFile | Finding], list[ConfigFile], list[str]]:
+    """Follow the imports: project files are linted, files from dependency jars only supply globals and property files.
+
+    Returns the imported project files (or the findings for those that could not be read), the library files, and
+    the imports that could be read neither from the project nor from a jar of the local Maven repository. The jar
+    entries are copied into library, which mirrors the classpath; the property files of the jars go there too.
+    """
+    root, resources = project / "src" / "main" / "mule", project / "src" / "main" / "resources"
+    seen = {config.path for config in configs}
+    found: list[ConfigFile | Finding] = []
+    library_configs: list[ConfigFile] = []
+    unreadable: list[str] = []
+    pending = [name for config in configs for name in config.imports]
+    while pending:  # imported files can import other files
+        name = pending.pop(0)
+        local = None if "${" in name else _local_file(project, (resources, root), name)
+        if local is not None:
+            if _relative(project, local) in seen:
+                continue
+            seen.add(_relative(project, local))
+            parsed = _parse_or_finding(local, project)
+            found.append(parsed)
+            if isinstance(parsed, ConfigFile):
+                pending += parsed.imports
+            continue
+        jars = library.entries()
+        entry = name.lstrip("/")
+        if "${" in name or entry not in jars or f"jar:{entry}" in seen:
+            if "${" in name or entry not in jars:
+                unreadable.append(name)
+            continue
+        seen.add(f"jar:{entry}")
+        copy = _library_target(library.path, entry)
+        copied = False
+        if copy is not None:
+            with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jars[entry]) as archive:
+                copied = _copy_entry(archive, entry, copy)
+        if copy is None or not copied:
+            unreadable.append(name)
+            continue
+        try:
+            parsed_library = parse_config(copy, library.path)
+        except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError):
+            unreadable.append(name)
+            continue
+        parsed_library.path = f"{jars[entry].name}!/{entry}"
+        library_configs.append(parsed_library)
+        pending += parsed_library.imports
+    return found, library_configs, list(dict.fromkeys(unreadable))
+
+
+# A jar entry larger than this is not copied: configuration and property files are small.
+LIBRARY_ENTRY_LIMIT = 5 * 1024 * 1024
+
+
+def _library_target(library: Path, entry: str) -> Path | None:
+    """Where a jar entry goes in the library folder; None for an entry that could leave it or is not a file."""
+    if entry.startswith(("/", "META-INF/")) or entry.endswith("/") or "\\" in entry or ".." in entry.split("/"):
+        return None
+    target = (library / entry).resolve()
+    return target if target.is_relative_to(library.resolve()) else None
+
+
+def _copy_entry(archive: zipfile.ZipFile, entry: str, target: Path) -> bool:
+    """Copy one jar entry; False when it is too large or cannot be written, such as a file where a folder is."""
+    try:
+        if archive.getinfo(entry).file_size > LIBRARY_ENTRY_LIMIT:
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(archive.read(entry))
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+    return True
+
+
+def _jar_entries(project: Path, library: Path) -> dict[str, Path]:
+    """The .xml entries of the dependency jars, by entry name; the property files of the jars are copied into
+    library. The first jar that holds an entry wins."""
+    entries: dict[str, Path] = {}
+    for jar in dependency_jars(project):
+        with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
+            for entry in archive.namelist():
+                target = _library_target(library, entry)
+                if target is None:
+                    continue
+                if entry.endswith(".xml"):
+                    entries.setdefault(entry, jar)
+                elif entry.lower().endswith(PROPERTY_SUFFIXES) and not target.exists():
+                    _copy_entry(archive, entry, target)
+    return entries
+
+
 def _known(names: dict[str, str], uri: str) -> str:
     known = sorted(name for name, owner in names.items() if owner == uri)
     listed = ", ".join(known[:KNOWN_NAMES_LIMIT]) + (", ..." if len(known) > KNOWN_NAMES_LIMIT else "")
     return f"; global elements in the same namespace: {listed}" if known else ""
 
 
-def check_config_refs(configs: list[ConfigFile], external_imports: int) -> list[Finding]:
+def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[Finding]:
     names: dict[str, str] = {}
     for config in configs:
         for name, uri in config.globals.items():
             names.setdefault(name, uri)
-    note = (
-        f" It can also be defined in one of the {external_imports} imported files this check cannot read; "
-        "mule_validate.py checks this with certainty."
-        if external_imports
-        else ""
-    )
-    findings = []
+    missing: list[tuple[str, str, str, int]] = []  # (target, uri, file, line) in the project's own files
     for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies names
         for target, uri, line in config.references:
             if "${" in target or "#[" in target or target in names:
                 continue
-            message = f"config-ref '{target}' does not name a global element in the project files{_known(names, uri)}."
-            findings.append(Finding(CHECK, "warning", message + note, config.path, line, rule="config-ref"))
-    return findings
+            missing.append((target, uri, config.path, line))
+    if missing and unreadable:
+        # The names may come from the imported files that could not be read: one finding, not one per reference.
+        targets = sorted({target for target, *_ in missing})
+        message = (
+            f"{_count(targets, 'config-ref target does', 'config-ref targets do')} not name a global element in "
+            f"the project files or in the dependency jars: {_listed(targets)}. They can come from "
+            f"{_count(unreadable, 'imported file', 'imported files')} that could be read neither from the project "
+            f"nor from a dependency jar in the local Maven repository ({_listed(unreadable)}); mule_validate.py "
+            "checks this with certainty."
+        )
+        _, _, file, line = missing[0]
+        return [Finding(CHECK, "warning", message, file, line, rule="config-ref")]
+    return [
+        Finding(
+            CHECK,
+            "warning",
+            f"config-ref '{target}' does not name a global element in the project files{_known(names, uri)}.",
+            file,
+            line,
+            rule="config-ref",
+        )
+        for target, uri, file, line in missing
+    ]
 
 
-def check_properties(configs: list[ConfigFile], project: Path) -> tuple[list[Finding], bool]:
-    """Report placeholders that no loaded source defines; return (findings, whether every source was read)."""
+def _count(items: list[str], one: str, many: str) -> str:
+    return f"1 {one}" if len(items) == 1 else f"{len(items)} {many}"
+
+
+def _listed(names: list[str], limit: int = 10) -> str:
+    return ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+def check_properties(
+    configs: list[ConfigFile],
+    project: Path,
+    library: _Library | None = None,
+    library_configs: list[ConfigFile] | None = None,
+    unreadable: list[str] | None = None,
+) -> tuple[list[Finding], bool]:
+    """Report placeholders that no loaded source defines; return (findings, whether every source was read).
+
+    library holds the property files of the dependency jars; library_configs are files imported from those jars,
+    whose property files and global properties count too.
+    """
     resources = project / "src" / "main" / "resources"
     test_resources = project / "src" / "test" / "resources"  # where a test-only property file may live
     plain: set[str] = set(BUILT_IN_PROPERTIES)
     secure: set[str] = set()
     problems: list[Finding] = []
-    for config in configs:
+    unreadable = list(unreadable or [])
+    for config in configs + (library_configs or []):
         plain |= config.global_properties
+        from_jar = "!/" in config.path
         for names, target in ((config.property_files, plain), (config.secure_files, secure)):
             for name in names:
                 files = _matching_files(resources, name)
                 if files is not None:
                     files += _matching_files(test_resources, name) or []
+                if files == [] and library is not None:
+                    library.entries()  # copies the property files of the dependency jars
+                    files = _matching_files(library.path, name)
+                if not files and from_jar:
+                    unreadable.append(f"{name} (named in {config.path})")  # like an import that cannot be read
+                    continue
                 if not files:
                     reason = "uses a placeholder that cannot be matched" if files is None else "matches no file"
                     message = (
@@ -574,7 +732,13 @@ def check_properties(configs: list[ConfigFile], project: Path) -> tuple[list[Fin
                     continue
                 for path in files:
                     keys = _keys_or_error(path)
-                    if isinstance(keys, str):
+                    shown = None
+                    if library is not None and path.resolve().is_relative_to(library.path):
+                        shown = f"{path.resolve().relative_to(library.path).as_posix()} in a dependency jar"
+                    in_jar = shown is not None
+                    if isinstance(keys, str) and (from_jar or in_jar):
+                        unreadable.append(shown or name)  # a library file: like an import that cannot be read
+                    elif isinstance(keys, str):
                         message = (
                             f"Property file '{_relative(project, path)}' could not be read ({keys}), so property keys "
                             "were not checked."
@@ -595,6 +759,19 @@ def check_properties(configs: list[ConfigFile], project: Path) -> tuple[list[Fin
                 continue
             first.setdefault(key, (config.path, line))
             count[key] = count.get(key, 0) + 1
+    unreadable = list(dict.fromkeys(unreadable))
+    if first and unreadable:
+        # The keys may come from the imported files that could not be read: one finding, not one per key.
+        undefined = sorted(first)
+        file, line = min(first.values())
+        message = (
+            f"{_count(undefined, 'property is', 'properties are')} not defined in a property file, a "
+            f"global-property or a built-in property: {_listed(undefined)}. They can come from "
+            f"{_count(unreadable, 'imported file', 'imported files')} that could be read neither from the project "
+            f"nor from a dependency jar in the local Maven repository ({_listed(unreadable)}), or from the "
+            "deployment."
+        )
+        return [Finding(CHECK, "warning", message, file, line, rule="property")], True
     findings = []
     for key, (file, line) in sorted(first.items(), key=lambda item: item[1]):
         source = "a secure properties file" if key.startswith("secure::") else "a property file, a global-property"
@@ -785,11 +962,24 @@ def _artifact_id(pom: Path) -> str:
 
 
 def dependency_modules(project: Path) -> set[str]:
-    """DataWeave modules in the jars of the project's dependencies that are in the local Maven repository.
+    """DataWeave modules in the jars of the project's dependencies that are in the local Maven repository."""
+    modules: set[str] = set()
+    for jar in dependency_jars(project):
+        with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
+            modules |= {
+                "::".join(entry[: -len(".dwl")].split("/"))
+                for entry in archive.namelist()
+                if entry.endswith(".dwl") and not entry.startswith("META-INF/")
+            }
+    return modules
+
+
+def dependency_jars(project: Path) -> list[Path]:
+    """The jars of the project's dependencies that are in the local Maven repository.
 
     Dependencies, versions and properties also come from parent POMs found next to the project or in the local
     repository. Only the local repository is read, never the network. For a dependency whose version cannot
-    be resolved, every local version of the artifact is read.
+    be resolved, every local version of the artifact is returned.
     """
     repository = _local_repository()
     chain = _pom_chain(project / "pom.xml", repository)
@@ -807,7 +997,8 @@ def dependency_modules(project: Path) -> set[str]:
             )
             for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency")
         )
-        dependencies += [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
+        # The nearest POM's dependencies come first, as on the classpath: the first jar with an entry wins.
+        dependencies[:0] = [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
     if chain:  # project.* names the project itself, with values it inherits from its parent
         ns = chain[0].tag[: chain[0].tag.index("}") + 1] if chain[0].tag.startswith("{") else ""
         for name in ("groupId", "version"):
@@ -825,7 +1016,7 @@ def dependency_modules(project: Path) -> set[str]:
     for group, artifact, version in managed_raw:
         if version:  # an entry without a version, such as one that only sets a scope, keeps the earlier version
             managed[(resolve(group), resolve(artifact))] = version
-    modules: set[str] = set()
+    jars: list[Path] = []
     for dependency, ns in dependencies:
         group, artifact, version, classifier = (
             resolve((dependency.findtext(f"{ns}{name}") or "").strip())
@@ -837,16 +1028,21 @@ def dependency_modules(project: Path) -> set[str]:
         folder = repository.joinpath(*group.split("."), artifact)
         # A version that cannot be resolved here, such as one from a parent POM that is not in the local
         # repository: every local version of the artifact is read.
-        versions = [version] if version and "${" not in version else sorted(p.name for p in _folders(folder))
+        versions = (
+            [version]
+            if version and "${" not in version
+            else sorted((p.name for p in _folders(folder)), key=_version_key, reverse=True)  # newest first
+        )
         for found in versions:
-            name = f"{artifact}-{found}" + (f"-{classifier}" if classifier else "") + ".jar"
-            with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(folder / found / name) as archive:
-                modules |= {
-                    "::".join(entry[: -len(".dwl")].split("/"))
-                    for entry in archive.namelist()
-                    if entry.endswith(".dwl") and not entry.startswith("META-INF/")
-                }
-    return modules
+            jar = folder / found / (f"{artifact}-{found}" + (f"-{classifier}" if classifier else "") + ".jar")
+            if jar.is_file():
+                jars.append(jar)
+    return jars
+
+
+def _version_key(version: str) -> tuple[tuple[int, ...], str]:
+    numbers = tuple(int(part) for part in re.findall(r"\d+", version.split("-")[0]))
+    return numbers, version
 
 
 def _folders(folder: Path) -> list[Path]:
@@ -1262,31 +1458,20 @@ def lint(project: Path) -> dict[str, Any]:
             complete = False
         else:
             configs.append(parsed)
-    resources = project / "src" / "main" / "resources"
-    seen = {config.path for config in configs}
-    external = 0
-    pending = [name for config in configs for name in config.imports]
-    while pending:  # imported files can import other files
-        name = pending.pop(0)
-        local = None if "${" in name else _local_file(project, (resources, root), name)
-        if local is None:
-            external += 1
-            continue
-        if _relative(project, local) in seen:
-            continue
-        seen.add(_relative(project, local))
-        parsed = _parse_or_finding(local, project)
-        if isinstance(parsed, Finding):
-            findings.append(parsed)
-            complete = False
-        else:
-            configs.append(parsed)
-            pending += parsed.imports
-    if complete:
-        # A configuration file that could not be read can define globals and properties: skip these checks then.
-        findings += check_config_refs(configs, external)
-        property_findings, complete = check_properties(configs, project)
-        findings += property_findings
+    with tempfile.TemporaryDirectory(prefix="mule-lint-") as folder:
+        library = _Library(project, Path(folder).resolve())  # resolved, as the copies are
+        found, library_configs, external = _read_imports(project, configs, library)
+        for parsed in found:
+            if isinstance(parsed, Finding):
+                findings.append(parsed)
+                complete = False
+            else:
+                configs.append(parsed)
+        if complete:
+            # A configuration file that could not be read can define globals and properties: skip these checks then.
+            findings += check_config_refs(configs + library_configs, external)
+            property_findings, complete = check_properties(configs, project, library, library_configs, external)
+            findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_redirects(configs)
