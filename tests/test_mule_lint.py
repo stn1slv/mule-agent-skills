@@ -92,8 +92,79 @@ def test_config_refs_resolve_through_local_imports_and_skip_dynamic_values(proje
         f'<mule {NAMESPACES}><http:request-config name="shared-config"/></mule>',
     )
     [finding] = findings(project, "config-ref")
-    assert "'from-library'" in finding["message"]
-    assert "one of the 1 imported files this check cannot read" in finding["message"]
+    assert "1 config-ref target does not name a global element" in finding["message"]
+    assert ": from-library." in finding["message"]
+    assert "from 1 imported file that could be read neither" in finding["message"]
+
+
+def _library_jar(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entries: dict[str, str]) -> None:
+    import zipfile
+
+    repository = tmp_path / "repo"
+    folder = repository / "com" / "example" / "common-lib" / "1.0.0"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / "common-lib-1.0.0-mule-plugin.jar", "w") as jar:
+        for name, text in entries.items():
+            jar.writestr(name, text)
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencies><dependency><groupId>com.example</groupId>'
+        "<artifactId>common-lib</artifactId><version>1.0.0</version><classifier>mule-plugin</classifier>"
+        "</dependency></dependencies></project>",
+    )
+
+
+def test_an_import_and_its_property_file_are_read_from_a_dependency_jar(project, tmp_path, monkeypatch):
+    library_xml = (
+        f'<mule {NAMESPACES}><configuration-properties file="common/lib.yaml"/>'
+        '<http:request-config name="from-library"/><global-property name="lib.flag" value="x"/>'
+        '<flow name="library-flow"><http:request config-ref="not-checked-here"/></flow></mule>'
+    )
+    _library_jar(
+        project, tmp_path, monkeypatch, {"common-config.xml": library_xml, "common/lib.yaml": "lib:\n  host: h\n"}
+    )
+    config(
+        project,
+        '<import file="common-config.xml"/>\n<flow name="a">\n<http:request config-ref="from-library" path="/"/>\n'
+        '<logger message="${lib.host} ${lib.flag}"/>\n<http:request config-ref="typo" path="/"/>\n</flow>',
+    )
+    result = mule_lint.lint(project)
+    [finding] = [f for f in result["findings"] if f["rule"] == "config-ref"]
+    assert finding["message"].startswith("config-ref 'typo' does not name a global element")
+    assert finding["line"] == 6  # the library's own references are not checked
+    assert [f for f in result["findings"] if f["rule"] == "property"] == []
+    assert result["complete"] is True
+
+
+def test_a_property_file_from_a_dependency_jar_counts_without_an_import(project, tmp_path, monkeypatch):
+    _library_jar(project, tmp_path, monkeypatch, {"shared/settings.yaml": "shared:\n  name: n\n"})
+    config(
+        project,
+        '<configuration-properties file="shared/settings.yaml"/>\n'
+        '<flow name="a"><logger message="${shared.name}"/></flow>',
+    )
+    result = mule_lint.lint(project)
+    assert [f for f in result["findings"] if f["rule"] == "property"] == []
+    assert result["complete"] is True
+
+
+def test_an_unreadable_import_gives_one_finding_per_rule(project):
+    config(
+        project,
+        '<import file="from-a-missing-library.xml"/>\n<flow name="a">\n<http:request config-ref="one" path="/"/>\n'
+        '<http:request config-ref="two" path="/"/>\n<logger message="${first.key} ${second.key}"/>\n</flow>',
+    )
+    [refs] = findings(project, "config-ref")
+    assert refs["message"].startswith("2 config-ref targets do not name a global element")
+    assert ": one, two." in refs["message"]
+    assert "from 1 imported file that could be read neither" in refs["message"]
+    assert "(from-a-missing-library.xml)" in refs["message"]
+    assert refs["line"] == 4
+    [props] = findings(project, "property")
+    assert props["message"].startswith("2 properties are not defined")
+    assert ": first.key, second.key." in props["message"]
 
 
 def test_config_refs_follow_nested_imports_and_ignore_files_outside_the_project(project):
@@ -105,8 +176,8 @@ def test_config_refs_follow_nested_imports_and_ignore_files_outside_the_project(
         project, '<flow name="a"><http:request config-ref="deep"/><http:request config-ref="outside"/></flow>', "b.xml"
     )
     [finding] = findings(project, "config-ref")
-    assert "'outside'" in finding["message"]
-    assert "one of the 1 imported files" in finding["message"]
+    assert ": outside." in finding["message"]
+    assert "from 1 imported file that could be read neither" in finding["message"]
 
 
 def test_property_file_names_with_adjacent_placeholders_match_only_property_files(project):
