@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <os:object-store name="defaultRuns" persistent="false"/>
+  <os:object-store name="guardedRuns" persistent="false"/>
+  <!-- Each run takes 600 ms; the scheduler fires every 100 ms. Each run stores its start and end. -->
+  <flow name="default-scheduler">
+    <scheduler><scheduling-strategy><fixed-frequency frequency="100"/></scheduling-strategy></scheduler>
+    <set-variable variableName="start" value="#[now() as Number {unit: 'milliseconds'}]"/>
+    <set-payload value="#[dw::Runtime::wait(1, 600)]"/>
+    <os:store key="#[correlationId]" objectStore="defaultRuns"><os:value>#[{start: vars.start, end: now() as Number {unit: 'milliseconds'}}]</os:value></os:store>
+  </flow>
+  <flow name="guarded-scheduler">
+    <scheduler disallowConcurrentExecution="true"><scheduling-strategy><fixed-frequency frequency="100"/></scheduling-strategy></scheduler>
+    <set-variable variableName="start" value="#[now() as Number {unit: 'milliseconds'}]"/>
+    <set-payload value="#[dw::Runtime::wait(1, 600)]"/>
+    <os:store key="#[correlationId]" objectStore="guardedRuns"><os:value>#[{start: vars.start, end: now() as Number {unit: 'milliseconds'}}]</os:value></os:store>
+  </flow>
+</mule>

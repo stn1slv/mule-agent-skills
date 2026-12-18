@@ -80,7 +80,7 @@ Measured on Mule 4.9.9 with a page sub-flow that set an XML payload and `vars.ne
 
 ## Schedulers
 
-A scheduler starts a flow on a timer. Set `disallowConcurrentExecution="true"` so a run does not start while the previous one is still running:
+A scheduler starts a flow on a timer. Without `disallowConcurrentExecution="true"` a new run starts while the previous one is still running: measured on Mule 4.9.22, runs of 600 ms every 100 ms overlapped, and with the attribute they did not. Set it unless runs may overlap; `mule_lint.py` warns (`scheduler-overlap`):
 
 ```xml
 <scheduler doc:name="Every minute" disallowConcurrentExecution="true">

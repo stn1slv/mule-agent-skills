@@ -86,6 +86,18 @@ cheap to find before Maven runs:
   is one placeholder, such as ``${target.config}``, counts as every
   configuration that the project's property files set that key to.
 
+- ``parallel-unbounded``: a ``parallel-foreach`` without ``maxConcurrency``
+  whose body calls a connector operation (an element with ``config-ref``, not
+  one of the validation, Object Store or JSON logger modules) or a flow.
+  Warning: it starts every item at once (measured on Mule 4.9.9), so a large
+  collection opens as many calls at the same time.
+
+- ``scheduler-overlap``: a ``scheduler`` without
+  ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
+  previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
+  100 ms overlapped; with the attribute they did not). A placeholder value is
+  not reported.
+
 - ``transform-variable``: a script of an ``ee:transform`` reads a variable
   (``vars.name``, ``vars."name"`` or ``vars["name"]``) that another
   ``ee:set-variable`` of the same transform sets. Warning: every script of one
@@ -269,6 +281,8 @@ class ConfigFile:
     # Per ee:transform, its scripts: [variable name or None for the payload and attributes, resource or None,
     # inline DataWeave text, first line]
     transforms: list[list[list[Any]]] = field(default_factory=list)
+    unbounded_parallel: list[int] = field(default_factory=list)  # lines of parallel-foreach to report
+    overlapping_schedulers: list[int] = field(default_factory=list)  # lines of scheduler to report
 
 
 class _UnsupportedError(Exception):
@@ -304,6 +318,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     request_config: list[str] = []  # the open http:request-config, by name
     variables: list[str] = []  # the open ee:set-variable elements, by variable name
     transforms: list[list[list[Any]]] = []  # the open ee:transform elements and their scripts
+    parallel: list[list[Any]] = []  # the open parallel-foreach elements: [line, has maxConcurrency, calls out]
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -319,6 +334,17 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.kafka_attributes += [
                 (local, name, line) for name in KAFKA_REFERENCE_ATTRIBUTES if name in attributes
             ]
+        if uri == CORE and local == "parallel-foreach":
+            parallel.append([line, "maxConcurrency" in attributes, False])
+        elif parallel and (
+            ("config-ref" in attributes and not uri.endswith(LOCAL_MODULES)) or (uri == CORE and local == "flow-ref")
+        ):
+            for scope in parallel:
+                scope[2] = True
+        if uri == CORE and local == "scheduler":
+            value = attributes.get("disallowConcurrentExecution")
+            if value is None or value.strip().lower() == "false":
+                config.overlapping_schedulers.append(line)
         if uri == CORE and local == "error-handler":
             handlers.append([])
         elif handlers and parent == CORE + SEPARATOR + "error-handler":
@@ -398,6 +424,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             request_config.pop()
         elif tag == EE + SEPARATOR + "transform":
             config.transforms.append(transforms.pop())
+        elif tag == CORE + SEPARATOR + "parallel-foreach":
+            line, bounded, calls = parallel.pop()
+            if calls and not bounded:
+                config.unbounded_parallel.append(line)
         first, body = starts.pop(), "".join(bodies.pop())
         if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
             transforms[-1][-1][2:] = [body, first]
@@ -1372,6 +1402,31 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+# Modules whose operations take a config-ref but call no other system.
+LOCAL_MODULES = ("/validation", "/os", "/json-logger")
+
+
+def check_concurrency(configs: list[ConfigFile]) -> list[Finding]:
+    """A parallel-foreach without maxConcurrency that calls out, and a scheduler whose runs can overlap."""
+    findings = []
+    for config in configs:
+        for line in config.unbounded_parallel:
+            message = (
+                "This parallel-foreach has no maxConcurrency, so it starts every item at once (measured on Mule "
+                "4.9.9: three items of 400 ms ended together in about 415 ms), and a large collection opens as many "
+                "calls at the same time. Set maxConcurrency to what the called system can take."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="parallel-unbounded"))
+        for line in config.overlapping_schedulers:
+            message = (
+                'This scheduler has no disallowConcurrentExecution="true", so a new run starts while the previous '
+                "one still runs (measured on Mule 4.9.22: runs of 600 ms every 100 ms overlapped). Set it unless "
+                "runs may overlap."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="scheduler-overlap"))
+    return findings
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -1517,6 +1572,8 @@ def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[
 # The reference that explains a rule, named once per rule: (skill, file in its references folder).
 RULE_REFERENCES = {
     "credentials-redirect": ("mule-flows", "http-and-apikit.md"),
+    "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
+    "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
@@ -1567,6 +1624,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_redirects(configs, _property_values(configs, project))
+    findings += check_concurrency(configs)
     findings += check_kafka_attributes(configs)
     findings += check_status_code_text(configs, project)
     findings += check_infix_precedence(configs, project)
