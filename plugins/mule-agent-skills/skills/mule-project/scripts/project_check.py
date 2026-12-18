@@ -41,10 +41,11 @@ global-property sets the environment property to it. It reports:
 - secure-plain (warning): a value in a secure properties file that is not
   encrypted (not ![...]).
 - plain-secret (warning): a key named like a secret (password, secret, token,
-  apikey, client secret, private or access key) with a literal value that
-  looks generated (16 or more characters with lower case letters, upper case
-  letters and digits) in a plain property file under src/main/resources: the
-  secret is stored in the application. Files in src/test/resources are not
+  apikey, client secret, secret key, private or access key) with a literal value
+  that looks generated (16 or more characters with lower case letters, upper
+  case letters and digits; not a URL, a key file name or a sentence) in a
+  plain property file under src/main/resources: the secret is stored in the
+  application. Files in src/test/resources are not
   checked. The message never shows the value.
 - secure-placeholder (warning): ![...] with characters that Mule's Base64
   decoder rejects, such as ![REPLACE_WITH_KEY]: a value still to supply, not
@@ -182,7 +183,9 @@ POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
 # Names that the ${mule.env} pattern may match but that mark a file shared by every environment.
 SHARED_FILE_NAMES = {"common", "shared", "global", "default", "defaults", "base", "application"}
-SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|apikey|privatekey|accesskey|token)$")
+SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|secretkey|apikey|privatekey|accesskey|token)$")
+# Values that name a file, a URL or a sentence, not a secret.
+NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s", re.IGNORECASE)
 SUMMARY_MIN = 5  # an environment file that lacks this many keys, and at least half, gets one finding
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
 BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
@@ -746,7 +749,13 @@ def _plain_secrets(read: PropertyFile, relative: str) -> list[Finding]:
     for key, value in read.values.items():
         name = re.sub(r"[^a-z0-9]", "", key.rsplit(".", 1)[-1].lower())
         text = value.strip()
-        if not SECRET_NAME.search(name) or "${" in text or "#[" in text or text.startswith("!["):
+        if (
+            not SECRET_NAME.search(name)
+            or "${" in text
+            or "#[" in text
+            or text.startswith("![")
+            or NOT_SECRET.search(text)
+        ):
             continue
         if len(text) >= 16 and all(re.search(p, text) for p in ("[a-z]", "[A-Z]", "[0-9]")):
             findings.append(

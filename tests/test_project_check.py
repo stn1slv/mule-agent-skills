@@ -1300,3 +1300,19 @@ def test_a_generated_looking_secret_in_a_plain_file_is_a_warning(tmp_path):
     ]
     assert all(secret not in json.dumps(f) for f in result["findings"])
     assert all(f["severity"] == "warning" for f in found)
+
+
+@pytest.mark.parametrize(
+    ("line", "reported"),
+    [
+        pytest.param('oauth.token: "https://login.example.com/AbCd1234efGh/oauth2/token"', False, id="url"),
+        pytest.param('sftp.privateKey: "certs/MyApp-Prod-Key2.pem"', False, id="key file"),
+        pytest.param('db.password: "Set in Runtime Manager 1 Please"', False, id="sentence"),
+        pytest.param('auth.token: "Bearer eyJhbGciOiJIUzI1NiJ9abc"', True, id="bearer value"),
+        pytest.param('aws.secretKey: "wJalrXUtnFEMI2K7MDENGbPxRfiCY"', True, id="secret key"),
+    ],
+)
+def test_values_that_are_not_secrets_are_not_reported(tmp_path, line, reported):
+    files = {**ENVS, "src/main/resources/dev.yaml": f'carrier:\n  host: "a"\n{line}\n'}
+    result = project_check.check(project(tmp_path, files))
+    assert ("plain-secret" in rules(result)) is reported

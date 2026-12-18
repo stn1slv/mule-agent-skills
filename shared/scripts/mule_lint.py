@@ -771,10 +771,12 @@ def check_properties(
                         parent = missing_parent(project)
                         if parent:
                             where += f" (the parent POM {parent} is not there, so its dependencies were not read)"
-                    message = (
-                        f"Property file '{name}' {where}, so property keys were not checked. Unless the runtime "
-                        "supplies the file, the application does not start."
-                    )
+                    if files is not None:
+                        where += ", so property keys were not checked. Unless the runtime supplies the file, the "
+                        where += "application does not start"
+                    else:
+                        where += ", so property keys were not checked"
+                    message = f"Property file '{name}' {where}."
                     problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
                     continue
                 for path in files:
@@ -971,6 +973,11 @@ def _local_repository() -> Path:
 def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
     """The POM and its parents, nearest first: a parent from relativePath (default ../pom.xml) or the local
     repository. Stops at a parent that cannot be found, and after 10 levels."""
+    return _pom_walk(pom, repository)[0]
+
+
+def _pom_walk(pom: Path, repository: Path) -> tuple[list[ET.Element], str | None]:
+    """The POM chain, and groupId:artifactId:version of a parent that was looked for and not found."""
     chain: list[ET.Element] = []
     seen: set[Path] = set()
     current: Path | None = pom
@@ -997,20 +1004,16 @@ def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
             local = current.parent / relative
             candidates.insert(0, local / "pom.xml" if local.is_dir() else local)
         current = next((c for c in candidates if c.is_file() and _artifact_id(c) == artifact), None)
-    return chain
+        if current is None:
+            return chain, f"{group}:{artifact}:{version}"
+    return chain, None
 
 
 def missing_parent(project: Path) -> str | None:
-    """groupId:artifactId:version of the first parent POM that is neither next to the project nor in the local
-    Maven repository; None when every parent was found."""
-    chain = _pom_chain(project / "pom.xml", _local_repository())
-    if not chain:
-        return None
-    ns = chain[-1].tag[: chain[-1].tag.index("}") + 1] if chain[-1].tag.startswith("{") else ""
-    parent = chain[-1].find(f"{ns}parent")
-    if parent is None or len(chain) >= 10:
-        return None
-    return ":".join((parent.findtext(f"{ns}{name}") or "").strip() for name in ("groupId", "artifactId", "version"))
+    """groupId:artifactId:version of a parent POM that is neither next to the project nor in the local Maven
+    repository; None when every parent was found, or the walk stopped for another reason (a cycle, 10 levels,
+    incomplete coordinates)."""
+    return _pom_walk(project / "pom.xml", _local_repository())[1]
 
 
 def _artifact_id(pom: Path) -> str:
@@ -1146,12 +1149,14 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
         names = ", ".join(f"'{module}'" for module, _ in missing[:10])
         more = f" and {len(missing) - 10} more" if len(missing) > 10 else ""
         file, line = missing[0][1]
+        one = len(missing) == 1
         message = (
-            f"DataWeave modules {names}{more} are not in the DataWeave 2.9 standard library, in src/main/resources "
-            f"or in a dependency jar in the local Maven repository. The parent POM {parent} is not in the local "
-            "repository either, so the dependencies it declares were not read. Build or download the parent "
-            "(for example mvn validate with access to its repository) and run the check again; unless a "
-            "dependency supplies these modules, the scripts that import them fail when they run."
+            f"DataWeave module{'' if one else 's'} {names}{more} {'is' if one else 'are'} not in the DataWeave 2.9 "
+            "standard library, in src/main/resources or in a dependency jar in the local Maven repository. The "
+            f"parent POM {parent} is not in the local repository either, so the dependencies it declares were not "
+            "read. Build or download the parent (for example mvn validate with access to its repository) and run "
+            f"the check again; unless a dependency supplies {'it' if one else 'these modules'}, the scripts that "
+            f"import {'it' if one else 'them'} fail when they run."
         )
         findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
         missing = []
