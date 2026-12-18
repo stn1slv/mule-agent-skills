@@ -15,7 +15,9 @@ keys for every environment and is never an environment itself. It reports:
 - yaml-type (error): a value that YAML 1.1 reads as a number, a boolean, a null
   or a date, such as 443, 1e5, 12:30, true, yes, ~ or an empty value. Mule then does not start
   in that environment: "YAML configuration properties only supports string
-  values". Quote it: "443".
+  values". Quote it: "443". The same for an item of a list, inline or block:
+  "List of complex objects are not supported as property values" (measured on
+  Mule 4.9.22).
 - yaml-tab, yaml-syntax (error): a file that Mule cannot read, or a quoted
   value that is not closed. Block scalars (| and >) and lists are accepted;
   anchors and aliases are not followed, so env-parity skips such files.
@@ -25,7 +27,8 @@ keys for every environment and is never an environment itself. It reports:
 - env-parity (warning): a key that the configuration reads, set for one
   environment and missing for another, or an environment without a file. The
   platform may set such a key; ports in the MUnit plugin's dynamicPorts and
-  keys of a file loaded for every environment are not reported.
+  keys of a file loaded for every environment are not reported, nor keys
+  read only as p('key') default ..., where the default applies.
 - secure-prefix (error): ${key} or p('key') for a key that only a secure
   properties file holds. ${key} stops the start; p('key') returns null without
   an error. Write ${secure::key} or p('secure::key').
@@ -104,8 +107,8 @@ environment goes into environment_property. Global
 configurations are created, and some connectors may open connections then
 (database pools, brokers, token providers; not measured). The environment and each
 --property are written into the copy's MUnit configuration, so they win over
-the pom and global-property elements; an <argLine> that sets them may still win
-(not measured).
+the pom and global-property elements, and over a -D option in the plugin's
+<argLines> (measured with MUnit 3.7.5 for the environment property).
 The copy has no coverage limit and no pinned suite. A start resolves the
 ${...} placeholders, not p() calls in expressions, which run only in a flow. Values of --property are
 masked in the output. Use --start only for environments whose settings may be
@@ -307,6 +310,8 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
     flat: dict[str, int] = {}  # full dotted name -> line of the value that set it
     block: int | None = None  # indent of the key whose block scalar (| or >) is being read
     until = 0  # last line of a quoted value that spans several lines
+    list_key: str | None = None  # the key whose block list (- item) is being read
+    reported_lists: set[str] = set()
     for number, raw in enumerate(lines, start=1):
         if number <= until:
             continue
@@ -324,8 +329,13 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
         text = _strip_comment(raw)
         if not text.strip() or text.strip() in ("---", "..."):
             continue
-        if text.lstrip().startswith("- "):
-            continue  # a list item: Mule property files rarely use lists; not checked
+        if text.lstrip().startswith("- ") or text.strip() == "-":
+            item = text.strip()[1:].strip()
+            if list_key and list_key not in reported_lists and _not_text(item):
+                reported_lists.add(list_key)
+                findings.append(_list_finding(list_key, relative, number))
+            continue
+        list_key = None
         indent = len(text) - len(text.lstrip())
         entry = _split(text.strip())
         if entry is None:
@@ -383,6 +393,7 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
                 continue
             if nxt.lstrip().startswith("- ") and nxt_indent >= indent:
                 result.keys[full] = flat[full] = number  # a list
+                list_key = full
                 continue
             findings.append(_type_finding(full, "an empty value (null)", relative, number))
             result.keys[full] = flat[full] = number
@@ -415,7 +426,10 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
             result.keys[full] = number
             result.values[full] = value[1:-1] if len(value) > 1 and value[-1] == value[0] else value[1:]
             continue
-        if any(pattern.fullmatch(value) for pattern in NOT_STRING):
+        if value[:1] == "[" and value.rstrip()[-1:] == "]":
+            if any(_not_text(item) for item in _flow_items(value.strip()[1:-1])):
+                findings.append(_list_finding(full, relative, number))
+        elif any(pattern.fullmatch(value) for pattern in NOT_STRING):
             findings.append(_type_finding(full, "a value without quotes", relative, number))
         result.keys[full] = number
         result.values[full] = value
@@ -451,6 +465,45 @@ def read_properties(path: Path) -> tuple[PropertyFile, list[Finding]]:
 def _pair(text: str) -> tuple[str, str, str]:
     match = re.match(r"([^=:\s]+)\s*[=:\s]\s*(.*)", text)
     return (match.group(1), "=", match.group(2)) if match else (text, "", "")
+
+
+def _flow_items(text: str) -> list[str]:
+    """The items of an inline list [a, "b", c], split at commas outside quotes."""
+    items, current, quote = [], "", ""
+    for char in text:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == ",":
+            items.append(current.strip())
+            current = ""
+            continue
+        current += char
+    return [*items, current.strip()] if current.strip() else items  # YAML allows a trailing comma
+
+
+def _not_text(item: str) -> bool:
+    """A list item without quotes that YAML reads as a number, boolean, null or date (an empty item is null)."""
+    item = item.strip()
+    if item[:1] in "'\"":
+        return False
+    # A map item such as "- name: x" matches no pattern, so it is not reported.
+    return not item or any(pattern.fullmatch(item) for pattern in NOT_STRING)
+
+
+def _list_finding(key: str, file: str, line: int) -> Finding:
+    # Like _type_finding, the message never names the value.
+    return Finding(
+        "error",
+        "yaml-type",
+        f"'{key}' is a list with an item that YAML reads as a number, boolean, null or date. Mule does not start "
+        'with this file ("List of complex objects are not supported as property values", measured on Mule '
+        "4.9.22). Write each item in double quotes; a list of text items is read as one text value with the items "
+        "joined by commas.",
+        file,
+        line,
+    )
 
 
 def _type_finding(key: str, kind: str, file: str, line: int) -> Finding:
@@ -537,6 +590,8 @@ def find_sources(
             if element.tag != CORE + "configuration-properties" and not secure:
                 continue
             name = element.get("file", "")
+            if not secure:  # Mule 4.9.22 found config\dev.yaml on macOS too (measured): a folder separator
+                name = name.replace("\\", "/")
             loadable = not PLACEHOLDER.search(name.replace(placeholder, ""))  # no other placeholder left
             if name and loadable and not any(s.pattern == name for s in sources):
                 sources.append(Source(name, secure, relative, placeholder))
@@ -632,6 +687,27 @@ def _references(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[t
     return refs
 
 
+def _read_kinds(project: Path, configs: list[tuple[Path, ET.Element]]) -> dict[str, set[str]]:
+    """How each key is read: "placeholder" (${key}), "p" (p('key')) or "p-default" (p('key') default ...)."""
+    kinds: dict[str, set[str]] = {}
+    files = [path for path, _ in configs]
+    resources = project / "src" / "main" / "resources"
+    if resources.is_dir():
+        files += sorted(resources.rglob("*.dwl"))
+    for path in files:
+        try:
+            text = _without_comments(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            continue
+        text = text.replace("&apos;", "'").replace("&quot;", '"')
+        for m in PLACEHOLDER.finditer(text):
+            kinds.setdefault(m.group(1).strip(), set()).add("placeholder")
+        for m in P_CALL.finditer(text):
+            kind = "p-default" if re.match(r"\s*default\b", text[m.end() :]) else "p"
+            kinds.setdefault(m.group(2).strip(), set()).add(kind)
+    return kinds
+
+
 def dynamic_ports(project: Path) -> set[str]:
     """Port properties that MUnit sets in tests (dynamicPorts) and the platform sets when deployed (http.port)."""
     try:
@@ -651,6 +727,7 @@ def check_sources(
     refs: list[tuple[str, str, int]],
     keys: list[tuple[str, str]],
     globals_: set[str] | None = None,
+    read_kinds: dict[str, set[str]] | None = None,
 ) -> list[Finding]:
     findings: list[Finding] = []
     dynamic = dynamic_ports(project)
@@ -771,16 +848,23 @@ def check_sources(
                 continue
             if not source.secure and key in dynamic:
                 continue
+            kinds = (read_kinds or {}).get(f"secure::{key}" if source.secure else key, {"placeholder"})
+            if kinds == {"p-default"}:
+                continue  # every read is p('key') default ...: the default applies where the key is missing
             missing = [env for env in environments if env in source.files and key not in source.files[env].keys]
             if missing:
                 have = next(f for f in source.files.values() if key in f.keys)
+                effect = (
+                    "the application does not start in that environment"
+                    if "placeholder" in kinds
+                    else f"p('{'secure::' if source.secure else ''}{key}') returns null there without an error"
+                )
                 findings.append(
                     Finding(
                         "warning",
                         "env-parity",
                         f"'{key}' is read by the configuration but missing for {', '.join(missing)}. Unless the "
-                        "platform sets it there (for example as a Runtime Manager property), the application does "
-                        "not start in that environment.",
+                        f"platform sets it there (for example as a Runtime Manager property), {effect}.",
                         have.path.relative_to(project).as_posix(),
                         have.keys[key],
                     )
@@ -1401,7 +1485,7 @@ def check(
         raise UsageError(f"--property cannot set {env_property} (use --start)")
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
     refs = _references(project, configs)
-    findings += check_sources(project, sources, refs, keys, global_properties(configs))
+    findings += check_sources(project, sources, refs, keys, global_properties(configs), _read_kinds(project, configs))
     settings = _project_settings(project, configs, sources)  # after check_sources has read the files
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)

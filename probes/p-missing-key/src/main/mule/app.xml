@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <!-- No file defines carrier.timeout. With every flow initialised the application still starts, because p() runs
+       only when the flow runs: then it gives null, and a default applies. -->
+  <flow name="p-without-default"><set-payload value="#[{value: p('carrier.timeout')}]"/></flow>
+  <flow name="p-with-default"><set-payload value="#[p('carrier.timeout') default 30]"/></flow>
+</mule>

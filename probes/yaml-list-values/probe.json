@@ -1,0 +1,9 @@
+{
+  "description": "A YAML list of quoted items is read as one text value joined by commas, through p() and ${...}. The failing case, unquoted numbers, is the probe yaml-list-unquoted.",
+  "claims": [
+    "skills/mule-project/references/properties-and-environments.md",
+    "skills/mule-project/scripts/project_check.py"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

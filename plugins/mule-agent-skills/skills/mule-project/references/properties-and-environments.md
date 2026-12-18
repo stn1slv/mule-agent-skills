@@ -40,7 +40,7 @@ Write every value in double quotes: `port: "8081"`. The error appears only when 
 
 A tab in the indentation also stops the start: "Couldn't read from file dev.yaml: while scanning for the next token".
 
-A YAML list is read as one text value with the items joined by commas. Measured on Mule 4.9.9: a block list (`- alpha`, `- beta`) gave the String `"alpha,beta"` through `p()` and through `${...}`, and an inline list (`[gamma, delta]`) gave `"gamma,delta"` through `p()`. Split it in DataWeave (`p('orders.regions') splitBy ","`), and do not use a list for items that contain a comma. Each item follows the text rule above, so quote items that look like numbers or booleans: `["400", "404"]` (read in the Mule 4.9.9 code, not measured).
+A YAML list is read as one text value with the items joined by commas. Measured on Mule 4.9.9: a block list (`- alpha`, `- beta`) gave the String `"alpha,beta"` through `p()` and through `${...}`, and an inline list (`[gamma, delta]`) gave `"gamma,delta"` through `p()`. Split it in DataWeave (`p('orders.regions') splitBy ","`), and do not use a list for items that contain a comma. Quote every item that looks like a number or a boolean: `["400", "404"]` gave `"400,404"`, while `[400, 404]`, or a block list with an unquoted `400` or `true`, stopped the start with "List of complex objects are not supported as property values" (measured on Mule 4.9.22). `project_check.py` reports such a list (`yaml-type`).
 
 ## Keys written twice
 
@@ -80,4 +80,4 @@ Port properties listed in the MUnit plugin's `dynamicPorts`, such as `http.port`
 
 `project_check.py --project .` reads every environment's files and reports the problems above with file and line. `project_check.py --project . --start prod` starts the application with `prod` in a throwaway copy: every flow is created, but listeners and schedulers do not start (a scheduler flow with a logger did not run in the measurement). Global configurations are created, and some connectors may open connections then, for example database pools, brokers or token providers; that was not measured. Start only environments whose systems you may reach from this machine. A start resolves every `${...}` placeholder; a `p()` call in an expression runs only when the flow runs, so a start did not fail for a `p('secure::...')` value encrypted with another key.
 
-A `-Dmule.env` in the MUnit plugin's `<argLine>` may win over the value that `--start` writes; it was not measured.
+A `-Dmule.env` in the MUnit plugin's `<argLines>` cannot override the value that `--start` writes. Measured on Mule 4.9.22 with MUnit 3.7.5: `<argLines><argLine>-Dmule.env=dev</argLine></argLines>` alone made the application read the `dev` file, but with `mule.env` set to `prod` in `systemPropertyVariables` as well, which is where `--start` writes it, the application read the `prod` file.

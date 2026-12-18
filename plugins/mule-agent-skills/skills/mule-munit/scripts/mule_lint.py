@@ -20,8 +20,9 @@ cheap to find before Maven runs:
   .properties file in that place).
   Warning: deployment properties can supply a key. One warning per key.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
-  DataWeave 2.9 standard library nor a .dwl file in src/main/resources.
-  Warning: a dependency can supply the module. One warning per module, at its
+  DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
+  in the jar of a dependency (also one from a parent POM) in the local Maven
+  repository. Warning: a dependency that is not there can supply the module. One warning per module, at its
   first import. An imported module name with a hyphen is an error: DataWeave
   cannot parse it. Inline DataWeave is the text of
   the ee: elements and ``#[...]`` expressions. The module list is the one of
@@ -57,7 +58,8 @@ cheap to find before Maven runs:
   an empty one). Warning: the mapping then takes every error of the operation
   (the schema default is ``ANY``), so connectivity and timeout errors also
   become the target type (measured on Mule 4.9.9). Mapping every error can be
-  intended: ``sourceType="ANY"`` says so and is not reported.
+  intended: ``sourceType="ANY"`` says so and is not reported. A mapping on a
+  ``validation:`` operation is not reported: it makes no connection.
 
 - ``credentials-redirect``: an ``http:request`` that carries credentials and
   follows redirects. Credentials are a header in its ``http:headers`` whose
@@ -76,8 +78,10 @@ cheap to find before Maven runs:
   ``ee:set-variable`` of the same transform sets. Warning: every script of one
   transform reads the event as it was before the transform, so it gets null
   when the variable did not exist, or its old value (measured on Mule 4.9.22).
-  A script that reads its own variable is not reported. Scripts loaded with
-  ``resource=`` are read from src/main/resources.
+  A script that reads its own variable is not reported, nor a read that gets
+  the same value either way: the other script sets ``null`` (read, then
+  clear), or it is ``vars.name default <literal>`` and the read uses the same
+  default. Scripts loaded with ``resource=`` are read from src/main/resources.
 
 - ``kafka-attribute``: a ``bootstrapServers`` or ``topicPatterns`` attribute on
   a Kafka connection. Error: Mule reads a fixed or ``${...}`` value as the
@@ -108,10 +112,15 @@ from __future__ import annotations
 import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
 
 import argparse
+import contextlib
 import json
+import os
 import re
+import shlex
 import sys
+import xml.etree.ElementTree as ET
 import xml.parsers.expat
+import zipfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -124,6 +133,7 @@ EE = "http://www.mulesoft.org/schema/mule/ee/core"
 SECURE = "http://www.mulesoft.org/schema/mule/secure-properties"
 HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
+VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -233,7 +243,8 @@ class ConfigFile:
     # Per error-handler element, its on-error-propagate and on-error-continue children in order:
     # (element name, type or None, has a when condition, line). An <on-error ref=...> is (on-error, None, True, line).
     error_handlers: list[list[tuple[str, str | None, bool, int]]] = field(default_factory=list)
-    error_mappings: list[tuple[str | None, str | None, int]] = field(default_factory=list)  # (source, target, line)
+    # (source, target, line, namespace of the operation that holds the mapping)
+    error_mappings: list[tuple[str | None, str | None, int, str]] = field(default_factory=list)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -302,7 +313,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
         if uri == CORE and local == "error-mapping":
-            config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line))
+            holders = [t for t in tags[:-1] if t != CORE + SEPARATOR + "error-mappings"]
+            operation = holders[-1].rpartition(SEPARATOR)[0] if holders else ""
+            config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line, operation))
         if uri == HTTP and local == "request-config":
             request_config.append(attributes.get("name", ""))
             config.request_configs[request_config[-1]] = (False, attributes.get("followRedirects"), line)
@@ -337,7 +350,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         if depth == 2 and "name" in attributes:
             config.globals.setdefault(attributes["name"], uri)
         if uri == CORE and local == "configuration-properties" and "file" in attributes:
-            config.property_files.append(attributes["file"])
+            # Mule 4.9.22 found config\dev.yaml on macOS too (measured), so a backslash is a folder separator.
+            config.property_files.append(attributes["file"].replace("\\", "/"))
         if uri == SECURE and local == "config" and "file" in attributes:
             config.secure_files.append(attributes["file"])
         if uri == CORE and local == "global-property" and "name" in attributes:
@@ -721,6 +735,127 @@ def _imports(script: str, *, module_file: bool) -> list[tuple[str, int]]:
     return [(match.group("module"), header.count("\n", 0, match.start())) for match in IMPORT.finditer(header)]
 
 
+def _local_repository() -> Path:
+    """Maven's local repository: -Dmaven.repo.local in MAVEN_OPTS, else ~/.m2/repository."""
+    with contextlib.suppress(ValueError):  # unbalanced quotes
+        for option in shlex.split(os.environ.get("MAVEN_OPTS", "")):
+            if option.startswith("-Dmaven.repo.local="):
+                return Path(option.split("=", 1)[1]).expanduser()
+    return Path.home() / ".m2" / "repository"
+
+
+def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
+    """The POM and its parents, nearest first: a parent from relativePath (default ../pom.xml) or the local
+    repository. Stops at a parent that cannot be found, and after 10 levels."""
+    chain: list[ET.Element] = []
+    seen: set[Path] = set()
+    current: Path | None = pom
+    while current is not None and len(chain) < 10 and current.resolve() not in seen:
+        seen.add(current.resolve())
+        try:
+            root = ET.parse(current).getroot()  # noqa: S314  # the project's own POM or one in the local repository
+        except (OSError, ET.ParseError):
+            break
+        chain.append(root)
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        parent = root.find(f"{ns}parent")
+        if parent is None:
+            break
+        group, artifact, version = (
+            (parent.findtext(f"{ns}{name}") or "").strip() for name in ("groupId", "artifactId", "version")
+        )
+        if not (group and artifact and version):
+            break
+        candidates = [repository.joinpath(*group.split("."), artifact, version, f"{artifact}-{version}.pom")]
+        element = parent.find(f"{ns}relativePath")  # an empty <relativePath/> means: only the repository
+        relative = "../pom.xml" if element is None else (element.text or "").strip()
+        if relative:
+            local = current.parent / relative
+            candidates.insert(0, local / "pom.xml" if local.is_dir() else local)
+        current = next((c for c in candidates if c.is_file() and _artifact_id(c) == artifact), None)
+    return chain
+
+
+def _artifact_id(pom: Path) -> str:
+    with contextlib.suppress(OSError, ET.ParseError):
+        root = ET.parse(pom).getroot()  # noqa: S314  # a POM, read only
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        return (root.findtext(f"{ns}artifactId") or "").strip()
+    return ""
+
+
+def dependency_modules(project: Path) -> set[str]:
+    """DataWeave modules in the jars of the project's dependencies that are in the local Maven repository.
+
+    Dependencies, versions and properties also come from parent POMs found next to the project or in the local
+    repository. Only the local repository is read, never the network. For a dependency whose version cannot
+    be resolved, every local version of the artifact is read.
+    """
+    repository = _local_repository()
+    chain = _pom_chain(project / "pom.xml", repository)
+    properties: dict[str, str] = {}
+    managed_raw: list[tuple[str, str, str]] = []  # (groupId, artifactId, version) as written, farthest POM first
+    dependencies: list[tuple[ET.Element, str]] = []
+    for root in reversed(chain):  # the nearest POM wins
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        properties.update({c.tag[len(ns) :]: (c.text or "").strip() for c in root.findall(f"{ns}properties/*")})
+        managed_raw.extend(
+            (
+                (dependency.findtext(f"{ns}groupId") or "").strip(),
+                (dependency.findtext(f"{ns}artifactId") or "").strip(),
+                (dependency.findtext(f"{ns}version") or "").strip(),
+            )
+            for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency")
+        )
+        dependencies += [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
+    if chain:  # project.* names the project itself, with values it inherits from its parent
+        ns = chain[0].tag[: chain[0].tag.index("}") + 1] if chain[0].tag.startswith("{") else ""
+        for name in ("groupId", "version"):
+            inherited = (chain[0].findtext(f"{ns}parent/{ns}{name}") or "").strip()
+            properties[f"project.parent.{name}"] = inherited
+            properties[f"project.{name}"] = (chain[0].findtext(f"{ns}{name}") or "").strip() or inherited
+        properties["project.artifactId"] = (chain[0].findtext(f"{ns}artifactId") or "").strip()
+
+    def resolve(text: str) -> str:
+        for _ in range(5):  # a property may name another property
+            text = re.sub(r"\$\{([^}]+)\}", lambda m: properties.get(m.group(1), m.group(0)), text)
+        return text
+
+    managed: dict[tuple[str, str], str] = {}
+    for group, artifact, version in managed_raw:
+        if version:  # an entry without a version, such as one that only sets a scope, keeps the earlier version
+            managed[(resolve(group), resolve(artifact))] = version
+    modules: set[str] = set()
+    for dependency, ns in dependencies:
+        group, artifact, version, classifier = (
+            resolve((dependency.findtext(f"{ns}{name}") or "").strip())
+            for name in ("groupId", "artifactId", "version", "classifier")
+        )
+        version = version or resolve(managed.get((group, artifact), ""))
+        if not (group and artifact) or "${" in group + artifact:
+            continue
+        folder = repository.joinpath(*group.split("."), artifact)
+        # A version that cannot be resolved here, such as one from a parent POM that is not in the local
+        # repository: every local version of the artifact is read.
+        versions = [version] if version and "${" not in version else sorted(p.name for p in _folders(folder))
+        for found in versions:
+            name = f"{artifact}-{found}" + (f"-{classifier}" if classifier else "") + ".jar"
+            with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(folder / found / name) as archive:
+                modules |= {
+                    "::".join(entry[: -len(".dwl")].split("/"))
+                    for entry in archive.namelist()
+                    if entry.endswith(".dwl") and not entry.startswith("META-INF/")
+                }
+    return modules
+
+
+def _folders(folder: Path) -> list[Path]:
+    try:
+        return [p for p in folder.iterdir() if p.is_dir()]
+    except OSError:
+        return []
+
+
 def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[list[Finding], bool]:
     """Report imports of unknown modules; return (findings, whether every .dwl file could be read)."""
     resources = project / "src" / "main" / "resources"
@@ -748,7 +883,10 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
                 continue
             unknown.setdefault(module, (file, first + offset))
             uses[module] = uses.get(module, 0) + 1
+    supplied = dependency_modules(project) if unknown else set()
     for module, (file, line) in sorted(unknown.items(), key=lambda item: item[1]):
+        if module in supplied:
+            continue  # a dependency jar in the local Maven repository holds it
         count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
         message = (
             f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "
@@ -944,9 +1082,11 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     """An error-mapping without sourceType, which maps every error of the operation."""
     findings = []
     for config in configs:
-        for source, target, line in config.error_mappings:
+        for source, target, line, operation in config.error_mappings:
             if source is not None and source.strip():
                 continue
+            if operation == VALIDATION:
+                continue  # a validation operation makes no connection, so no connectivity or timeout error
             mapped = target or "its target type"
             message = (
                 f"This error-mapping has no sourceType, so every error of the operation becomes {mapped}, "
@@ -1015,6 +1155,42 @@ VARIABLE_READ = re.compile(
 )
 
 
+def _script_text(project: Path, resources: Path, path: str, entry: list[Any]) -> tuple[str, str, int]:
+    """(file, text, first line) of one script of an ee:transform, inline or from its resource file."""
+    _, resource, body, first = entry
+    if resource and not body.strip():
+        local = None if "${" in resource else _local_file(project, (resources,), resource)
+        text = (_read_text(local) if local else None) or ""
+        return (_relative(project, local) if local else path), text, 1
+    return path, body, first
+
+
+# A literal for "vars.x default <literal>": a number, a quoted string, true, false or null.
+LITERAL = r"(?:-?\d+(?:\.\d+)?|\"[^\"\n]*\"|'[^'\n]*'|true|false|null)"
+
+
+def _expression(script: str) -> str:
+    """The body of a DataWeave script without comments and header, on one line."""
+    kept = _mask(script, keep_strings=True)
+    body = kept.split("---", 1)[1] if re.search(r"^\s*---", kept, re.MULTILINE) else kept
+    return " ".join(body.split())
+
+
+def _same_either_way(setter: str, name: str, before_read: str, after_read: str) -> bool:
+    """The read gets the same value before and after the setter: it sets null (read, then clear), or it is
+    vars.<name> default <literal> and the read uses the same default."""
+    expression = _expression(setter)
+    if expression == "null":
+        return True
+    found = re.fullmatch(rf"vars\s*\.\s*{re.escape(name)}\s+default\s+({LITERAL})", expression)
+    if not found:
+        return False
+    # default binds less tightly than +, ++, as and most other operators, so the read must stand alone:
+    # vars.x default 0 + 1 is vars.x default (0 + 1), and 1 + vars.x default 0 is (1 + vars.x) default 0.
+    after = re.match(rf"\s+default\s+{re.escape(found.group(1))}\s*(?:[,)\]}}]|$)", after_read)
+    return after is not None and re.search(r"(?:^|[(\[{,:]|(?<![=!<>~])=)\s*$", before_read) is not None
+
+
 def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[Finding]:
     """A script of an ee:transform that reads a variable another ee:set-variable of the same transform sets."""
     resources = project / "src" / "main" / "resources"
@@ -1022,18 +1198,18 @@ def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[
     for config in configs:
         for scripts in config.transforms:
             set_here = {name for name, *_ in scripts if name}
-            for owner, resource, body, first in scripts:
-                file, text, start = config.path, body, first
-                if resource and not body.strip():
-                    local = None if "${" in resource else _local_file(project, (resources,), resource)
-                    text = (_read_text(local) if local else None) or ""
-                    file, start = (_relative(project, local) if local else file), 1
+            texts = [_script_text(project, resources, config.path, entry) for entry in scripts]
+            setters = {entry[0]: text for entry, (_, text, _) in zip(scripts, texts) if entry[0]}
+            for (owner, *_), (file, text, start) in zip(scripts, texts):
                 masked, with_strings = _mask(text), _mask(text, keep_strings=True)
                 reported: set[str] = set()
                 for match in VARIABLE_READ.finditer(with_strings):
                     name = match.group("name") or match.group("quoted") or match.group("key")
                     if masked[match.start()] == " " or name == owner or name not in set_here or name in reported:
                         continue  # inside a string or comment, the script's own variable, or set elsewhere
+                    before, after = with_strings[: match.start()], with_strings[match.end() :]
+                    if _same_either_way(setters.get(name, ""), name, _expression(before), after):
+                        continue
                     reported.add(name)
                     message = (
                         f"This script reads vars.{name}, which another ee:set-variable of the same ee:transform "

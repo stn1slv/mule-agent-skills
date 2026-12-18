@@ -143,6 +143,15 @@ def test_properties_from_every_matching_file_count(project):
     assert findings(project, "property") == []
 
 
+def test_a_backslash_in_a_property_file_path_is_a_folder_separator(project):
+    write(project, "src/main/resources/config/dev.yaml", 'greeting: "hello"\n')
+    config(
+        project,
+        '<configuration-properties file="config\\dev.yaml"/>\n<flow name="a"><logger message="${greeting}"/></flow>',
+    )
+    assert findings(project, "property") == []
+
+
 def test_an_undefined_property_is_one_warning_per_key(project):
     config(
         project,
@@ -308,6 +317,149 @@ def test_an_unknown_module_is_one_warning_at_its_first_import(project):
     [finding] = findings(project, "dw-module")
     assert finding["line"] == 3
     assert "'modules::LoggerModule' (imported 2 times)" in finding["message"]
+
+
+def test_a_module_in_a_dependency_jar_of_the_local_repository_is_known(project, tmp_path, monkeypatch):
+    import zipfile
+
+    repository = tmp_path / "repo"
+    folder = repository / "com" / "example" / "dw-lib" / "1.2.0"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / "dw-lib-1.2.0-mule-plugin.jar", "w") as jar:
+        jar.writestr("modules/Common.dwl", "fun f() = 1\n")
+        jar.writestr("META-INF/mule-artifact/x.dwl", "fun g() = 1\n")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><properties><lib.version>1.2.0</lib.version>'
+        "</properties><dependencies><dependency><groupId>com.example</groupId><artifactId>dw-lib</artifactId>"
+        "<version>${lib.version}</version><classifier>mule-plugin</classifier></dependency></dependencies></project>",
+    )
+    supplied = "#[import modules::Common output json --- {}]"
+    missing = "#[import modules::Other output json --- {}]"
+    config(project, f'<flow name="a">\n<logger message="{supplied}"/>\n<logger message="{missing}"/>\n</flow>')
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["modules::Other"]
+
+
+def _jar(repository: Path, group: str, artifact: str, version: str, module: str) -> None:
+    import zipfile
+
+    folder = repository.joinpath(*group.split("."), artifact, version)
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(folder / f"{artifact}-{version}-mule-plugin.jar", "w") as jar:
+        jar.writestr(module, "fun f() = 1\n")
+
+
+def test_a_module_from_a_dependency_of_the_parent_pom_is_known(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "2.0.0", "lib/Shared.dwl")
+    parent = repository / "com" / "example" / "parent" / "1.0.0"
+    parent.mkdir(parents=True)
+    (parent / "parent-1.0.0.pom").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>com.example</groupId>'
+        "<artifactId>parent</artifactId><version>1.0.0</version><properties><lib.version>2.0.0</lib.version>"
+        "</properties><dependencies><dependency><groupId>${project.groupId}</groupId><artifactId>dw-lib</artifactId>"
+        "<version>${lib.version}</version><classifier>mule-plugin</classifier></dependency></dependencies></project>",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+        "<artifactId>parent</artifactId><version>1.0.0</version><relativePath/></parent>"
+        "<artifactId>app</artifactId></project>",
+    )
+    config(project, '<flow name="a"><logger message="#[import lib::Shared output json --- {}]"/></flow>')
+    assert findings(project, "dw-module") == []
+
+
+def test_a_dependency_version_from_a_missing_parent_reads_every_local_version(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "3.1.0", "lib/Shared.dwl")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+        "<artifactId>gone</artifactId><version>9</version></parent><artifactId>app</artifactId><dependencies>"
+        "<dependency><groupId>com.example</groupId><artifactId>dw-lib</artifactId><version>${lib.version}</version>"
+        "<classifier>mule-plugin</classifier></dependency></dependencies></project>",
+    )
+    config(project, '<flow name="a"><logger message="#[import lib::Shared output json --- {}]"/></flow>')
+    assert findings(project, "dw-module") == []
+
+
+POM = '<project xmlns="http://maven.apache.org/POM/4.0.0">{}</project>'
+IMPORT_SHARED = '<flow name="a"><logger message="#[import lib::Shared output json --- {}]"/></flow>'
+
+
+def test_managed_versions_resolve_project_properties_and_keep_the_parent_version(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "4.0.0", "lib/Shared.dwl")
+    _jar(repository, "com.example", "dw-lib", "9.0.0", "lib/OnlyInNine.dwl")  # read only if 4.0.0 is not resolved
+    parent = repository / "com" / "example" / "parent" / "1.0.0"
+    parent.mkdir(parents=True)
+    (parent / "parent-1.0.0.pom").write_text(
+        POM.format(
+            "<groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version>"
+            "<dependencyManagement><dependencies><dependency><groupId>${project.groupId}</groupId>"
+            "<artifactId>dw-lib</artifactId><version>4.0.0</version></dependency></dependencies>"
+            "</dependencyManagement>"
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        POM.format(
+            "<parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version>"
+            "<relativePath/></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency>"
+            "<groupId>com.example</groupId><artifactId>dw-lib</artifactId><scope>compile</scope></dependency>"
+            "</dependencies></dependencyManagement><dependencies><dependency><groupId>com.example</groupId>"
+            "<artifactId>dw-lib</artifactId><classifier>mule-plugin</classifier></dependency></dependencies>"
+        ),
+    )
+    nine = '<flow name="b"><logger message="#[import lib::OnlyInNine output json --- {}]"/></flow>'
+    config(project, IMPORT_SHARED + "\n" + nine)
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["lib::OnlyInNine"]
+
+
+def test_an_empty_relative_path_skips_the_parent_folder_and_a_cycle_stops(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repo"
+    _jar(repository, "com.example", "dw-lib", "5.0.0", "lib/Shared.dwl")
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    # A POM in the parent folder with the parent's artifactId would supply the module, but <relativePath/> is
+    # empty, so Maven, and the check, read only the repository, where this parent is missing.
+    (project.parent / "pom.xml").write_text(
+        POM.format(
+            "<groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version><dependencies>"
+            "<dependency><groupId>com.example</groupId><artifactId>dw-lib</artifactId><version>5.0.0</version>"
+            "<classifier>mule-plugin</classifier></dependency></dependencies>"
+        ),
+        encoding="utf-8",
+    )
+    write(
+        project,
+        "pom.xml",
+        POM.format(
+            "<parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version>"
+            "<relativePath/></parent><artifactId>app</artifactId>"
+        ),
+    )
+    config(project, IMPORT_SHARED)
+    assert [f["message"].split("'")[1] for f in findings(project, "dw-module")] == ["lib::Shared"]
+    write(
+        project,
+        "pom.xml",
+        POM.format(
+            "<parent><groupId>com.example</groupId><artifactId>app</artifactId><version>1</version>"
+            "<relativePath>.</relativePath></parent><artifactId>app</artifactId>"
+        ),
+    )
+    assert mule_lint.dependency_modules(project) == set()
 
 
 def test_only_dataweave_element_text_is_read_as_dataweave(project):
@@ -627,6 +779,17 @@ def test_an_error_mapping_outside_the_core_namespace_is_not_read(project):
     assert findings(project, "error-mapping-any") == []
 
 
+def test_an_error_mapping_on_a_validation_operation_is_not_reported(project):
+    body = (
+        '<flow name="f" xmlns:validation="http://www.mulesoft.org/schema/mule/validation">\n'
+        '<validation:is-true expression="#[true]">\n'
+        '<error-mappings><error-mapping targetType="APP:INVALID"/></error-mappings>\n'
+        "</validation:is-true>\n</flow>"
+    )
+    config(project, body)
+    assert findings(project, "error-mapping-any") == []
+
+
 def test_a_request_with_credentials_that_follows_redirects_is_a_warning(project):
     body = (
         '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
@@ -807,6 +970,46 @@ def set_variable(name: str, script: str) -> str:
             id="one finding per variable and script",
         ),
         pytest.param(transform(set_variable("n", "vars.n + 1")), [], id="its own variable"),
+        pytest.param(transform(set_variable("a", "null") + set_variable("b", "vars.a")), [], id="read, then clear"),
+        pytest.param(
+            transform(
+                set_variable("a", "%dw 2.0\noutput application/java\n---\n// clear it\nnull")
+                + set_variable("b", "vars.a")
+            ),
+            [],
+            id="read, then clear, with a header",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "(vars.a default 0) + 1")),
+            [],
+            id="the same default either way",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 0 + 1")),
+            ["a"],
+            id="default binds less tightly than plus",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "1 + vars.a default 0")),
+            ["a"],
+            id="an operator before the read",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "0 == vars.a default 0")),
+            ["a"],
+            id="a comparison before the read",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a default 1")),
+            ["a"],
+            id="another default",
+        ),
+        pytest.param(
+            transform(set_variable("a", "vars.a default 0") + set_variable("b", "vars.a")), ["a"], id="no default"
+        ),
+        pytest.param(
+            transform(set_variable("a", "null ++ vars.c") + set_variable("b", "vars.a")), ["a"], id="not only null"
+        ),
         pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "vars.ab")), [], id="a longer name"),
         pytest.param(transform(set_variable("a", '"A"') + set_variable("b", "payload.vars.a")), [], id="a field"),
         pytest.param(transform(set_variable("a", '"A"') + set_variable("b", '"vars.a"')), [], id="inside a string"),

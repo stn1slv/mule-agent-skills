@@ -106,6 +106,28 @@ def test_values_that_yaml_does_not_read_as_text_stop_the_start(tmp_path, value, 
         assert result["status"] == "errors"
 
 
+@pytest.mark.parametrize(
+    ("yaml", "line"),
+    [
+        pytest.param('carrier:\n  host: "a"\n  codes: [400, 404]\n', 3, id="inline numbers"),
+        pytest.param('carrier:\n  host: "a"\n  codes:\n    - "400"\n    - true\n', 5, id="block boolean"),
+        pytest.param('carrier:\n  host: "a"\n  codes: ["400", \'404\', "a,b"]\n', None, id="quoted"),
+        pytest.param('carrier:\n  host: "a"\n  codes:\n    - alpha\n    - beta\n', None, id="text items"),
+        pytest.param('carrier:\n  host: "a"\n  items:\n    - name: x\n', None, id="a map item"),
+        pytest.param('carrier:\n  host: "a"\n  at:\n    - 2026-01-01T12:00:00Z\n', 4, id="a timestamp"),
+        pytest.param('carrier:\n  host: "a"\n  codes: ["400", "404",]\n', None, id="a trailing comma"),
+    ],
+)
+def test_a_list_item_that_is_not_text_is_an_error(tmp_path, yaml, line):
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": yaml}))
+    found = [f for f in result["findings"] if f["rule"] == "yaml-type"]
+    assert [f["line"] for f in found] == ([line] if line else [])
+    if line:
+        assert "List of complex objects are not supported" in found[0]["message"]
+        assert "400" not in found[0]["message"]
+        assert "true" not in found[0]["message"]
+
+
 def test_a_comment_after_a_quoted_value_is_not_part_of_it(tmp_path):
     files = {**ENVS, "src/main/resources/prod.yaml": 'carrier:\n  host: "example.com" # the prod host\n'}
     assert project_check.check(project(tmp_path, files))["findings"] == []
@@ -636,6 +658,53 @@ def test_property_cannot_set_the_environment_property(tmp_path):
     }
     with pytest.raises(project_check.UsageError, match="cannot set env"):
         project_check.check(project(tmp_path, files), starts=["prod"], properties={"env": "dev"}, maven=["mvn"])
+
+
+@pytest.mark.parametrize(
+    ("read", "expected"),
+    [
+        pytest.param("#[p('carrier.timeout') default 30]", [], id="p with a default"),
+        pytest.param(
+            "#[p('carrier.timeout')]",
+            [
+                "'carrier.timeout' is read by the configuration but missing for prod. Unless the platform sets it "
+                "there (for example as a Runtime Manager property), p('carrier.timeout') returns null there without "
+                "an error."
+            ],
+            id="p without a default",
+        ),
+        pytest.param(
+            "#[p('carrier.timeout') default 30] ${carrier.timeout}",
+            [
+                "'carrier.timeout' is read by the configuration but missing for prod. Unless the platform sets it "
+                "there (for example as a Runtime Manager property), the application does not start in that "
+                "environment."
+            ],
+            id="also a placeholder",
+        ),
+    ],
+)
+def test_a_key_read_with_p_and_a_default_is_not_missing(tmp_path, read, expected):
+    files = {
+        "src/main/resources/dev.yaml": 'carrier:\n  host: "a"\n  timeout: "10"\n',
+        "src/main/resources/test.yaml": 'carrier:\n  host: "b"\n  timeout: "10"\n',
+        "src/main/resources/prod.yaml": 'carrier:\n  host: "c"\n',
+    }
+    result = project_check.check(project(tmp_path, files, extra=f'<set-payload value="{read}"/>'))
+    found = [f["message"] for f in result["findings"] if f["rule"] == "env-parity"]
+    assert [m.split(" See references/")[0] for m in found] == expected
+
+
+def test_a_backslash_in_the_file_pattern_is_a_folder_separator(tmp_path):
+    files = {
+        "src/main/resources/config/dev.yaml": 'carrier:\n  host: "a"\n',
+        "src/main/resources/config/prod.yaml": 'other: "b"\n',
+    }
+    root = project(tmp_path, files, extra='<configuration-properties file="config\\${mule.env}.yaml"/>')
+    result = project_check.check(root)
+    assert {"dev", "prod"} <= set(result["environments"])
+    messages = [f["message"] for f in result["findings"] if f["rule"] == "env-parity"]
+    assert any(m.startswith("'carrier.host' is read by the configuration but missing for prod") for m in messages)
 
 
 def test_a_test_file_in_test_resources_is_an_environment_and_is_copied_for_the_start(tmp_path, monkeypatch):

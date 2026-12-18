@@ -1,0 +1,7 @@
+{
+  "description": "A YAML list with unquoted numbers ([400, 404]): the application does not start, and munit_run.py names the cause.",
+  "claims": ["skills/mule-project/references/properties-and-environments.md", "skills/mule-project/scripts/project_check.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["List of complex objects are not supported as property values"]
+}
