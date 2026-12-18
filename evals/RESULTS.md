@@ -1,12 +1,36 @@
 # Evaluation results
 
-Commit IDs in this file refer to the development history before the repository became public. That history is not published, so these IDs do not resolve here.
+This file records every evaluation round, with the newest rounds at the top (the 2026-12-09 round follows the 2026-12-08 round it extends). The method is in [README.md](README.md).
 
-**Note on the run setup (found 2026-12-03, fixed in 0.4.4):** the separate configuration folder did not isolate the runs. All 38 held-out runs of the two re-evaluations on 2026-12-02 listed the skills synced from the claude.ai account (none about MuleSoft), in both conditions; 5 of them (2 baseline, 3 plugin) also loaded claude.ai MCP servers; no run called a skill or tool outside the plugin. In other agent runs of the same days with the same setup, the agents also had the user's global `CLAUDE.md` in their context, found through the search for `CLAUDE.md` files from the workspace upwards; the held-out runs used the same setup, so they most likely had it too (not checked for each run). Both conditions had the same setup, but the results above do not come from the clean setup that README.md described. Since 0.4.4 the run settings block all of this, and a run that loads anything from outside the plugin is invalid.
+## In short
 
-**Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections below whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
+- The skills and the plugin were compared with the same agent without them, on held-out tasks. No round showed a proven gain in task success.
+- On small tasks both conditions scored about the same, and the plugin usually cost more tokens. On harder tasks the plugin scored as high or higher in most rounds and often cost fewer tokens, but the samples were small.
+- On the two hardest tasks, Haiku without the plugin passed every hidden test once it had enough tokens. So from 2026-12-18 the evaluations only check that a release does no harm. The lint and project checks are measured on about 200 real Mule 4 applications instead.
+- In GitHub Copilot CLI, Haiku seldom loaded the skills on its own. With the session-start hook, it loaded them in every run.
 
-**Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected below. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
+## Rounds
+
+| Date | What was compared | Model | Result |
+|---|---|---|---|
+| 2026-12-17 to 12-18 | [Two harder change tasks, no plugin only](#two-harder-tasks-at-the-ceiling-and-what-the-evaluations-measure-from-now-on-2026-12-17-to-2026-12-18) | Haiku | Haiku without the plugin passed every hidden test once it had enough tokens. From here on, evaluations are a no-harm check. |
+| 2026-12-16 to 12-17 | [Plugin with and without the session-start hook, and no plugin, in Copilot CLI](#the-plugin-in-github-copilot-cli-with-and-without-the-session-start-hook-2026-12-16-to-2026-12-17) | Haiku | Without the hook Haiku seldom loaded the skills; with it, in every run. Scores near the ceiling on D2 and D3. |
+| 2026-12-16 | [Plugin against no plugin, change task D4](#a-second-change-task-main-after-0610-against-no-plugin-2026-12-16) | Haiku | Both at the ceiling: plugin 99.7%, baseline 100% of hidden tests. No harm. |
+| 2026-12-15 | [Plugin against no plugin, change task D3](#a-change-to-an-existing-application-0610-against-no-plugin-2026-12-15) | Haiku | Plugin 98.5%, baseline 87.8% of hidden tests, not significant (p=0.375). 34% fewer tokens with the plugin. |
+| 2026-12-08 | [Plugin against no plugin, four harder tasks](#harder-tasks-053-against-no-plugin-2026-12-08) | Sonnet | Plugin 10, baseline 5 of 12 registered passes; the whole gap is workspace hygiene. Plugin used fewer tokens in 9 of 12 pairs. |
+| 2026-12-09 | [The official MuleSoft skill package as a third condition](#harder-tasks-the-official-mulesoft-skill-package-as-a-third-condition-2026-12-09) | Sonnet | Plugin 10, official package 8, baseline 5 of 12. The package used 4.5 times the plugin's tokens. |
+| 2026-12-05 | [Plugin against no plugin, three multi-app tasks](#multi-app-quality-pilot-053-against-no-plugin-2026-12-05) | Sonnet | Tie: 66 of 66 requirements and 9 of 9 mutants each. Plugin 45% more tokens. |
+| 2026-12-04 | [Token audit of three held-out rounds, no new runs](#where-the-tokens-go-three-held-out-rounds-2026-12-04) | Sonnet | Where the plugin's extra tokens go (corrected 2026-12-13). |
+| 2026-12-04 | [`mule-interface` entry skill, before 0.5.0](#whole-plugin-with-the-mule-interface-entry-skill-before-050-2026-12-04) | Sonnet | 9 of 9 in both conditions; the entry skill stayed out of small tasks. Plugin 55% more tokens. |
+| 2026-12-04 | [Whole plugin before 0.4.5, 9 held-out tasks, 1 round](#whole-plugin-re-evaluation-before-045-2026-12-04) | Sonnet | 9 of 9 in both conditions. Plugin 49% more tokens. |
+| 2026-12-03 | [Whole plugin before 0.4.4, 9 held-out tasks, 1 round, first clean setup](#whole-plugin-re-evaluation-before-044-2026-12-03) | Sonnet | Plugin 9, baseline 8 of 9. Plugin 47% more tokens. |
+| 2026-12-02 | [Whole plugin before 0.4.3, 9 held-out tasks, 1 round](#whole-plugin-re-evaluation-before-043-2026-12-02) | Sonnet | Plugin 9, baseline 8 of 9. Plugin 47% more tokens. |
+| 2026-12-02 | [Whole plugin before 0.4.2, 9 held-out tasks, 1 round](#whole-plugin-re-evaluation-before-042-2026-12-02) | Sonnet | Plugin 8, baseline 9 of 9. Plugin 11% more tokens. |
+| 2026-12-01 | [Whole plugin, 9 held-out tasks, 3 rounds per model](#whole-plugin-2026-12-01) | Sonnet and Haiku | Sonnet: plugin 23, baseline 22 of 27. Haiku: 10 of 27 in both. No proven effect. |
+| 2026-11-30 | [`mule-project` skill, 3 held-out tasks](#mule-project-2026-11-30) | Sonnet | 9 of 9 in both conditions. Skill 44% more tokens. |
+| 2026-11-30 | [`mule-dataweave` skill, 3 held-out tasks](#mule-dataweave-2026-11-30) | Sonnet | Skill 9, baseline 8 of 9. Skill 29% fewer tokens. |
+| 2026-11-30 | [`mule-munit` skill, 3 held-out tasks](#mule-munit-2026-11-30) | Sonnet | Skill 9, baseline 6 of 9, all differences on one task. |
+| 2026-11-30 | [`mule-flows` skill, 9 reserved tasks](#reserved-comparison-2026-11-30) | Sonnet | Skill 26, baseline 24 of 27; 2 baseline runs did not build. Skill about 1.8 times the tokens. |
 
 ## Two harder tasks at the ceiling, and what the evaluations measure from now on, 2026-12-17 to 2026-12-18
 
@@ -494,7 +518,7 @@ Skill calls in the 9 plugin runs: `mule-dataweave` 7, `mule-flows` 5, `mule-proj
 
 ## Whole plugin, re-evaluation before 0.4.4, 2026-12-03
 
-The first round on the clean run setup (see the note at the top): no skill, plugin, MCP server or `CLAUDE.md` from outside the repository reached the runs, and a run that loaded one would have been invalid. The same 9 held-out tasks were run again, to check the cost and look for regressions after the 0.4.4 changes. 0.4.4 also fixes the cut `mule-dataweave` description, so skill calls and cost can change for two reasons. The 0.4.4 reference changes were written from other work, not from the logs of these tasks.
+The first round on the clean run setup (see "Notes and corrections to older sections" at the end): no skill, plugin, MCP server or `CLAUDE.md` from outside the repository reached the runs, and a run that loaded one would have been invalid. The same 9 held-out tasks were run again, to check the cost and look for regressions after the 0.4.4 changes. 0.4.4 also fixes the cut `mule-dataweave` description, so skill calls and cost can change for two reasons. The 0.4.4 reference changes were written from other work, not from the logs of these tasks.
 
 ### Setup
 
@@ -859,3 +883,14 @@ Results per task, rounds 1 to 3 (P = success, F = failure):
 - The token limit stopped only skill runs. One of them is the skill's only failure (T2 round 2), so the limit may count against the skill.
 - One model and one version of Claude Code.
 - The skill was tuned on the 3 development tasks only. The reserved failures were not used to change it, and further changes based on them would make these tasks useless as a blind test.
+
+## Notes and corrections to older sections
+
+Commit IDs in this file refer to the development history before the repository became public. That history is not published, so these IDs do not resolve here.
+
+**Note on the run setup (found 2026-12-03, fixed in 0.4.4):** the separate configuration folder did not isolate the runs. All 38 held-out runs of the two re-evaluations on 2026-12-02 listed the skills synced from the claude.ai account (none about MuleSoft), in both conditions; 5 of them (2 baseline, 3 plugin) also loaded claude.ai MCP servers; no run called a skill or tool outside the plugin. In other agent runs of the same days with the same setup, the agents also had the user's global `CLAUDE.md` in their context, found through the search for `CLAUDE.md` files from the workspace upwards; the held-out runs used the same setup, so they most likely had it too (not checked for each run). Both conditions had the same setup, but those results do not come from the clean setup that README.md described. Since 0.4.4 the run settings block all of this, and a run that loads anything from outside the plugin is invalid.
+
+**Note on the `mule-dataweave` description (found 2026-12-03, fixed in 0.4.4):** the description in its `SKILL.md` was not quoted, so YAML read the ` #[...]` in it as the start of a comment. Agents saw the description only up to "src/main/resources,", without the mention of `dw_run.py` and the sentence that says when to use the skill. The text was like this from the first version of the skill, so it applies to the sections whose code includes the skill: `mule-dataweave` and `mule-project` of 2026-11-30, the whole plugin of 2026-12-01, and both re-evaluations of 2026-12-02. The unquoted text was checked in the 20 kept plugin copies, and the cut itself was seen in the start event of a later run. The reserved comparison and `mule-munit` ran on code without this skill. The skill was still called in many of those runs (see the skill calls in each section), but the results may understate what the full description does.
+
+**Note on the harder-task sections (found 2026-12-14):** two statements were wrong and are corrected in those sections. Each of the four tasks has one Mule 4.9 application, which the starter already holds; the text said 1 to 3. In the runs without skills and with the plugin, the permission rules, not the sandbox, refused every delete command: through Bash, those runs could run only Maven and the plugin's scripts. No result changes.
+
