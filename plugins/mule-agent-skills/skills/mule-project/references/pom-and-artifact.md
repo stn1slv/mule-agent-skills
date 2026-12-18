@@ -100,6 +100,21 @@ These fail at once, but some messages point elsewhere:
 
 "MUnit runs no test" means the application did not start; it is not a problem of the tests.
 
+## Deployment properties
+
+The `mule-maven-plugin` deploys with a section such as `cloudhub2Deployment` or `runtimeFabricDeployment`. Its `<properties>` become application properties. Put secrets, such as `anypoint.platform.client_secret` or an encryption key, in `<secureProperties>` of the same section instead. MuleSoft documentation: they "instruct CloudHub 2.0 to encrypt the values before storing them", and the same for Runtime Fabric. A `${...}` value that CI fills in is still stored without encryption when it is in `<properties>`. `project_check.py` reports such a key as `deploy-plain-secret`, in `pom.xml` and in other POM files of the project, such as a deployment POM of a CI pipeline.
+
+```xml
+<runtimeFabricDeployment>
+  <properties>
+    <anypoint.platform.client_id>${ANYPOINT_CLIENT_ID}</anypoint.platform.client_id>
+  </properties>
+  <secureProperties>
+    <anypoint.platform.client_secret>${ANYPOINT_CLIENT_SECRET}</anypoint.platform.client_secret>
+  </secureProperties>
+</runtimeFabricDeployment>
+```
+
 ## mule-artifact.json
 
 ```json

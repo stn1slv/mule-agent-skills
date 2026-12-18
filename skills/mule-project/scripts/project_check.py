@@ -46,7 +46,16 @@ global-property sets the environment property to it. It reports:
   case letters and digits; not a URL, a key file name or a sentence) in a
   plain property file under src/main/resources: the secret is stored in the
   application. Files in src/test/resources are not
-  checked. The message never shows the value.
+  checked. A global-property with such a name and value is reported too, also
+  when the deployment sets another value. A name whose last segment is only
+  "key" counts when the two last segments name a secret, such as encrypt.key
+  or mule.key. The message never shows the value.
+- deploy-plain-secret (warning): a key named like a secret in the plain
+  <properties> of a cloudhub2Deployment or runtimeFabricDeployment section of
+  pom.xml or of another POM file of the project, such as a deployment POM of a
+  CI pipeline: the platform stores it without encryption, while
+  <secureProperties> are encrypted (MuleSoft documentation). Also for a
+  ${...} value, which CI fills in at deployment.
 - secure-placeholder (warning): ![...] with characters that Mule's Base64
   decoder rejects, such as ![REPLACE_WITH_KEY]: a value still to supply, not
   an encrypted one. Only the text before the first = is read, as the decoder
@@ -188,6 +197,14 @@ ENV_PLACEHOLDER = "${mule.env}"
 # Names that the ${mule.env} pattern may match but that mark a file shared by every environment.
 SHARED_FILE_NAMES = {"common", "shared", "global", "default", "defaults", "base", "application"}
 SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|secretkey|apikey|privatekey|accesskey|token)$")
+# Keys whose last segment is only "key", such as encrypt.key or mule.key: the two last segments name a secret.
+KEY_NAME = re.compile(
+    r"(mule|secure|encrypt|encryption|decrypt|decryption|signing|master|vault|kms|api|client|private|access|secret)key$"
+)
+# Deployment sections of the mule-maven-plugin whose <secureProperties> the platform encrypts before it stores them.
+ENCRYPTING_DEPLOYMENTS = ("cloudhub2Deployment", "runtimeFabricDeployment")
+# Folders that hold build output or copies, not the project's own POM files.
+NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-project", "bin"}
 # Values that name a file, a URL or a sentence, not a secret.
 NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s", re.IGNORECASE)
 SUMMARY_MIN = 5  # an environment file that lacks this many keys, and at least half, gets one finding
@@ -747,21 +764,26 @@ def global_properties(configs: list[tuple[Path, ET.Element]]) -> set[str]:
     return {e.get("name", "") for _, root in configs for e in root.iter(CORE + "global-property")}
 
 
+def _secret_name(key: str) -> bool:
+    """A property name that names a secret: its last segment, or its two last segments for one such as encrypt.key."""
+    parts = key.split(".")
+    last, two = (re.sub(r"[^a-z0-9]", "", "".join(p).lower()) for p in (parts[-1:], parts[-2:]))
+    return bool(SECRET_NAME.search(last) or KEY_NAME.search(two))
+
+
+def _looks_generated(value: str) -> bool:
+    """A literal that looks like a generated secret: 16 or more characters with lower and upper case and digits."""
+    text = value.strip()
+    if "${" in text or "#[" in text or text.startswith("![") or NOT_SECRET.search(text):
+        return False
+    return len(text) >= 16 and all(re.search(p, text) for p in ("[a-z]", "[A-Z]", "[0-9]"))
+
+
 def _plain_secrets(read: PropertyFile, relative: str) -> list[Finding]:
     """Keys named like a secret whose literal value looks generated, in a plain property file."""
     findings = []
     for key, value in read.values.items():
-        name = re.sub(r"[^a-z0-9]", "", key.rsplit(".", 1)[-1].lower())
-        text = value.strip()
-        if (
-            not SECRET_NAME.search(name)
-            or "${" in text
-            or "#[" in text
-            or text.startswith("![")
-            or NOT_SECRET.search(text)
-        ):
-            continue
-        if len(text) >= 16 and all(re.search(p, text) for p in ("[a-z]", "[A-Z]", "[0-9]")):
+        if _secret_name(key) and _looks_generated(value):
             findings.append(
                 Finding(
                     "warning",
@@ -1337,6 +1359,84 @@ def check_aws_secrets_manager(
     return findings
 
 
+def _first_line(path: Path, pattern: str, start: int = 0) -> int | None:
+    """The number of the first line from line index start on that matches pattern, or None."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return next((number for number, text in enumerate(lines, 1) if number > start and re.search(pattern, text)), None)
+
+
+def check_global_property_secrets(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
+    """A global-property named like a secret whose literal value looks generated: stored in the application."""
+    findings = []
+    for path, root in configs:
+        for element in root.iter(CORE + "global-property"):
+            name = element.get("name", "")
+            if not (_secret_name(name) and _looks_generated(element.get("value", ""))):
+                continue
+            findings.append(
+                Finding(
+                    "warning",
+                    "plain-secret",
+                    f"global-property '{name}' looks like a secret written in plain text, so it is stored in the "
+                    "application and in its repository, even when the deployment sets another value. Remove the "
+                    "value and let the platform or a secrets manager supply it, and change the secret if the "
+                    "repository was shared.",
+                    path.relative_to(project).as_posix(),
+                    _first_line(path, r'name\s*=\s*["\']' + re.escape(name) + r'["\']'),
+                )
+            )
+    return findings
+
+
+def _deployment_poms(project: Path) -> list[Path]:
+    """pom.xml and other POM files of the project, such as a deployment POM that a CI pipeline uses."""
+    others = sorted(
+        path
+        for path in project.rglob("*pom*.xml")
+        if path != project / "pom.xml" and not NOT_PROJECT_FOLDERS.intersection(path.relative_to(project).parts[:-1])
+    )
+    return [project / "pom.xml", *others]
+
+
+def check_deployment_secrets(project: Path) -> list[Finding]:
+    """A secret passed in the plain properties of a CloudHub 2.0 or Runtime Fabric deployment section."""
+    findings = []
+    for pom in _deployment_poms(project):
+        try:
+            root = ET.parse(pom).getroot()  # noqa: S314  # a POM of the project, read only
+        except (OSError, ET.ParseError):
+            continue
+        for section in root.iter():
+            name = section.tag.rpartition("}")[2]
+            if name not in ENCRYPTING_DEPLOYMENTS:
+                continue
+            for holder in section:
+                if holder.tag.rpartition("}")[2] != "properties":
+                    continue
+                for item in holder:
+                    key = item.tag.rpartition("}")[2] if isinstance(item.tag, str) else ""
+                    if not _secret_name(key):
+                        continue
+                    start = _first_line(pom, rf"<{name}\b") or 0
+                    properties = _first_line(pom, r"<properties\s*>", start) or start
+                    findings.append(
+                        Finding(
+                            "warning",
+                            "deploy-plain-secret",
+                            f"'{key}' is a plain deployment property of {name}, so the platform stores it without "
+                            "encryption. MuleSoft documentation: <secureProperties> instruct CloudHub 2.0 and Runtime "
+                            "Fabric to encrypt the values before they store them. Move it to <secureProperties> of "
+                            "the same section.",
+                            pom.relative_to(project).as_posix(),
+                            _first_line(pom, rf"<{re.escape(key)}\s*>", properties),
+                        )
+                    )
+    return findings
+
+
 def _line(project: Path, file: str, line: int) -> str:
     try:
         return (project / file).read_text(encoding="utf-8").splitlines()[line - 1]
@@ -1545,7 +1645,7 @@ RULE_REFERENCES = (
     (("asm-",), "aws-secrets-manager.md"),
     (("secure-", "plain-secret"), "secure-properties.md"),
     (("env-", "yaml-"), "properties-and-environments.md"),
-    (("artifact",), "pom-and-artifact.md"),
+    (("artifact", "deploy-"), "pom-and-artifact.md"),
 )
 
 
@@ -1579,6 +1679,8 @@ def check(
     findings += check_hashicorp_vault(project, configs, refs, settings)
     findings += check_aws_secrets_manager(project, configs, refs, settings)
     findings += check_secrets_provider(project, configs)
+    findings += check_global_property_secrets(project, configs)
+    findings += check_deployment_secrets(project)
     findings += check_artifact(project)
     _point_to_references(findings)
     if maven_error:
