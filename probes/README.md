@@ -27,6 +27,8 @@ make probes
 uv run python tools/probes.py batch object-store
 ```
 
+To check that the measured behaviour still holds on another runtime, such as a new patch of the LTS line or the next LTS version, run them with `--runtime` (and `--munit` for another MUnit version): `uv run python tools/probes.py --runtime 4.9.24`. The expected results stay the same, so a mismatch shows a behaviour that changed. The runtime must be in the local Maven repository first: one MUnit run without `--offline` downloads it. On 2026-12-18 every probe matched on 4.9.24, the latest 4.9 LTS patch then.
+
 Each probe runs offline in a temporary copy, so no build output stays here. Maven must find every artifact in the local repository: Mule 4.9.22, MUnit 3.7.5, mule-maven-plugin 4.10.3 and 4.3.0, the Object Store connector 1.3.4, for `transactions` the Database connector 1.16.6, Derby 10.16.1.1 (derby, derbyshared, derbytools), the VM connector 2.0.4 and the HTTP connector 1.11.1, and for `batch` the Enterprise Edition runtime, which needs access to the MuleSoft Enterprise repository. A run online once, outside this tool, fills the local repository. A probe whose script reports `environment`, for example because an artifact is missing, shows as "not run", not as a difference. CI never runs probes.
 
 To add a probe, see "Checking behaviour with a probe" in [CONTRIBUTING.md](../CONTRIBUTING.md). Put only deterministic values in the assertions: a count that changes from run to run belongs in the reference text, not in a probe.
