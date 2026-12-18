@@ -1611,3 +1611,41 @@ def test_a_request_with_the_default_timeout_is_not_judged(project):
     body = KAFKA_FLOW.format(unit="", config_timeout="", request_timeout="").replace(' responseTimeout=""', "")
     config(project, body.replace("${poll.interval}", "5"))
     assert findings(project, "kafka-poll-timeout") == []
+
+
+@pytest.mark.parametrize(
+    ("setting", "request_config", "attribute", "expected"),
+    [
+        pytest.param(None, '<http:request-config name="c"/>', "", "has no responseTimeout", id="missing"),
+        pytest.param(None, '<http:request-config name="c" responseTimeout="${t}"/>', "", None, id="from property"),
+        pytest.param(
+            None, '<http:request-config name="c"/>', ' responseTimeout="5000"', "written in the", id="literal"
+        ),
+        pytest.param(
+            "literal", '<http:request-config name="c"/>', ' responseTimeout="5000"', None, id="literal allowed"
+        ),
+        pytest.param("default", '<http:request-config name="c"/>', "", None, id="check off"),
+        pytest.param(
+            None,
+            '<configuration defaultResponseTimeout="${t}"/>\n<http:request-config name="c"/>',
+            "",
+            None,
+            id="global default",
+        ),
+        pytest.param(None, "", "", None, id="configuration from a library"),
+    ],
+)
+def test_an_http_request_without_the_teams_timeout_is_a_warning(project, setting, request_config, attribute, expected):
+    if setting:
+        write(project, "mule-conventions.yaml", f"version: 1\nresilience:\n  http-timeout: {setting}\n")
+    config(
+        project,
+        f'{request_config}\n<flow name="a">\n<http:request config-ref="c" method="GET" path="/"{attribute}/>\n</flow>',
+    )
+    result = findings(project, "http-timeout")
+    if expected is None:
+        assert result == []
+    else:
+        [finding] = result
+        assert finding["severity"] == "warning"
+        assert expected in finding["message"]

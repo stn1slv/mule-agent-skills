@@ -145,6 +145,14 @@ cheap to find before Maven runs:
   stores the record, and a rejected record is lost without an error (measured
   with Kafka connector 4.12.2). A placeholder value is not reported.
 
+- ``http-timeout``: an ``http:request`` without a ``responseTimeout`` on the
+  request, its ``http:request-config`` or the global ``defaultResponseTimeout``;
+  with ``resilience.http-timeout: from-properties`` (the default) also one
+  whose timeout is not a ``${...}`` property. Warning: without a timeout the
+  request fails with ``HTTP:TIMEOUT`` after 10 seconds (measured on Mule
+  4.9.22). ``resilience.http-timeout: default`` turns the check off. A request
+  whose configuration is not in the project is not judged.
+
 - ``kafka-poll-timeout``: an ``http:request`` in the flow of a Kafka listener,
   or in a flow it calls with ``flow-ref``, whose ``responseTimeout`` (on the
   request or its configuration, ``${...}`` read from the property files) is
@@ -344,6 +352,7 @@ class ConfigFile:
     # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
     request_timeouts: dict[str, str] = field(default_factory=dict)  # http:request-config name -> responseTimeout
+    default_response_timeout: str | None = None  # defaultResponseTimeout of the global <configuration>
     # Per flow or sub-flow: its http:request calls as (config-ref, responseTimeout, line), and the flows it calls
     flow_requests: dict[str, list[tuple[str | None, str | None, int]]] = field(default_factory=dict)
     flow_calls: dict[str, list[str]] = field(default_factory=dict)
@@ -435,6 +444,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                     line,
                 )
             )
+        if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
+            config.default_response_timeout = attributes["defaultResponseTimeout"]
         if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
             config.request_timeouts[attributes.get("name", "")] = attributes["responseTimeout"]
         if flow and depth > 2 and uri == HTTP and local == "request":
@@ -1843,6 +1854,52 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
 PRODUCER_ACKS = ("NONE", "LEADER", "ALL")
 
 
+def http_timeout_setting(project: Path) -> str:
+    """resilience.http-timeout of the team's conventions: from-properties (the default), literal or default."""
+    try:
+        chosen = conventions.effective(project)["conventions"].get("resilience", {}).get("http-timeout")
+    except conventions.ConventionsError:
+        chosen = None  # conventions.py reports an invalid team file
+    return chosen or "from-properties"
+
+
+def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[str, set[str]]) -> list[Finding]:
+    """An http:request without a responseTimeout, or with a literal one when the team reads it from properties."""
+    if setting == "default":
+        return []
+    known: dict[str, str | None] = {}  # every http:request-config of the project and its responseTimeout
+    default = None
+    for config in configs:
+        default = default or config.default_response_timeout
+        for name in config.request_configs:
+            known[name] = config.request_timeouts.get(name)
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for requests in config.flow_requests.values():
+            for config_ref, timeout, line in requests:
+                whole = re.fullmatch(r"\$\{([^}]+)\}", (config_ref or "").strip())
+                names = sorted(values.get(whole.group(1).strip(), set())) if whole else [config_ref or ""]
+                if not names or any(name not in known for name in names):
+                    continue  # a configuration this check cannot see, such as one from a library
+                effective = [timeout or known[name] or default for name in names]
+                if any(value is None for value in effective):
+                    problem = "has no responseTimeout, on the request or on its configuration, so it waits 10 s"
+                elif setting == "from-properties" and any("${" not in (value or "") for value in effective):
+                    problem = "has a responseTimeout that is written in the configuration, not read from a property"
+                else:
+                    continue
+                message = (
+                    f"This http:request {problem}; the team's conventions ask for an explicit timeout"
+                    f"{' read from a property' if setting == 'from-properties' else ''} (resilience.http-timeout: "
+                    f"{setting}, rule RES-01). Without one it fails with HTTP:TIMEOUT after 10 seconds (measured on "
+                    "Mule 4.9.22). Set responseTimeout on the request or its http:request-config."
+                )
+                findings.append(Finding(CHECK, "warning", message, config.path, line, rule="http-timeout"))
+    return findings
+
+
 def required_producer_ack(project: Path) -> str:
     """The weakest producerAck the team allows: messaging.kafka-producer-ack of its conventions, ALL by default."""
     try:
@@ -1970,6 +2027,7 @@ RULE_REFERENCES = {
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
+    "http-timeout": ("mule-flows", "http-and-apikit.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
@@ -2039,6 +2097,7 @@ def lint(project: Path) -> dict[str, Any]:
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_kafka_poll_timeouts(configs, values)
+    findings += check_http_timeouts(configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
