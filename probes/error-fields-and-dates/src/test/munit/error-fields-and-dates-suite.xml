@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="error-fields-and-dates-suite"/>
+  <!-- On Java 17 error.muleMessage and error.errors are null; errorMessage and childErrors work (the case of
+       StatusCode does not matter). -->
+  <munit:test name="internal-error-fields-are-null">
+    <munit:enable-flow-sources><munit:enable-flow-source value="backend"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="error-fields"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.muleMessage]" expected="null"/>
+      <munit-tools:assert-equals actual="#[payload.errorMessage]" expected="404"/>
+      <munit-tools:assert-equals actual="#[payload.errorMessageUpper]" expected="404"/>
+      <munit-tools:assert-equals actual="#[payload.errors]" expected="null"/>
+      <munit-tools:assert-equals actual="#[payload.childErrors]" expected="0"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="date-letters-mislead">
+    <munit:execution><flow-ref name="dates"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.weekYear28]" expected="2024-12-28"/>
+      <munit-tools:assert-equals actual="#[payload.weekYear30]" expected="2025-12-30"/>
+      <munit-tools:assert-equals actual="#[payload.weekYear31]" expected="2025-12-31"/>
+      <munit-tools:assert-equals actual="#[payload.year31]" expected="2024-12-31"/>
+      <munit-tools:assert-equals actual="#[payload.hourOf12]" expected="03:04"/>
+      <munit-tools:assert-equals actual="#[payload.dayOfYear]" expected="365"/>
+      <munit-tools:assert-that expression="#[payload.unquotedT]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
+      <munit-tools:assert-that expression="#[payload.readUnquotedT]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
+      <munit-tools:assert-that expression="#[payload.writeCarried]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
+      <munit-tools:assert-equals actual="#[payload.compareCarried]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

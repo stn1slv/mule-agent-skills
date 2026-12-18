@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="main">
+    <logger level="INFO" message="one" doc:name="Log one" doc:id="11111111-1111-4111-8111-111111111111"/>
+    <set-payload value="real" doc:name="Set real" doc:id="22222222-2222-4222-8222-222222222222"/>
+    <!-- Two loggers that share one doc:id. -->
+    <logger level="INFO" message="twin a" doc:name="Twin" doc:id="33333333-3333-4333-8333-333333333333"/>
+    <logger level="INFO" message="twin b" doc:name="Twin" doc:id="33333333-3333-4333-8333-333333333333"/>
+  </flow>
+</mule>

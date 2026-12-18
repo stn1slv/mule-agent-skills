@@ -1330,3 +1330,119 @@ def test_a_test_error_shows_a_problem_with_several_places_first(project):
     [(finding, _)] = munit_run.read_reports(project, {}, {})
     assert (finding.file, finding.line) == ("src/test/munit/orders-suite.xml", 10)
     assert finding.message.split(": ", 1)[1].startswith("[orders-suite.xml:10; orders-suite.xml:11]: The configuration")
+
+
+MATCHED_APP = """<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation">
+  <flow name="main">
+    <logger message="one" doc:name="Log one" doc:id="11111111-1111-4111-8111-111111111111"/>
+    <set-payload value="real" doc:name="Set real"/>
+  </flow>
+</mule>
+"""
+
+
+def with_(name: str, value: str) -> str:
+    """A matcher's with-attributes element with one attribute."""
+    attribute = f'<munit-tools:with-attribute attributeName="{name}" whereValue="{value}"/>'
+    return f"<munit-tools:with-attributes>{attribute}</munit-tools:with-attributes>"
+
+
+MATCHER_SUITE = f"""<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
+  <munit:config name="m-suite"/>
+  <munit:test name="t">
+    <munit:behavior>
+      <munit-tools:mock-when processor="set-payload">
+        {with_("doc:name", "Set old")}
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="set-payload">
+        {with_("doc:name", "Set real")}
+      </munit-tools:mock-when>
+      <munit-tools:spy processor="mule:logger">
+        {with_("doc:id", "99999999-9999-4999-8999-999999999999")}
+      </munit-tools:spy>
+      <munit-tools:mock-when processor="logger">
+        {with_("doc:name", "#[vars.name]")}
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="logger" times="0">
+        {with_("doc:name", "Log uno")}
+      </munit-tools:verify-call>
+      <munit-tools:verify-call processor="logger" times="1">
+        {with_("doc:name", "Log uno")}
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="off" ignore="true">
+    <munit:behavior>
+      <munit-tools:mock-when processor="set-payload">
+        {with_("doc:name", "Set old")}
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="main"/></munit:execution>
+  </munit:test>
+</mule>
+"""
+
+
+def test_a_matcher_that_matches_no_processor_is_a_warning(project):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(MATCHED_APP, encoding="utf-8")
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(MATCHER_SUITE, encoding="utf-8")
+    found = munit_run.stale_matchers(project)
+    # Not reported: the matching mock, the expression, the verify-call with times="1" (MUnit fails it) and the
+    # matcher of the ignored test.
+    assert [(f.line, f.message.split(" matches")[0]) for f in found] == [
+        (6, 'munit-tools:mock-when for set-payload with doc:name="Set old"'),
+        (12, 'munit-tools:spy for mule:logger with doc:id="99999999-9999-4999-8999-999999999999"'),
+        (21, 'munit-tools:verify-call for logger with doc:name="Log uno"'),
+    ]
+    assert all(f.severity == "warning" and f.file == "src/test/munit/orders-suite.xml" for f in found)
+
+
+def test_a_flow_matcher_is_not_judged_when_an_import_cannot_be_read(project):
+    app = MATCHED_APP.replace('<flow name="main">', '<import file="from-a-library.xml"/>\n  <flow name="main">')
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(app, encoding="utf-8")
+    suite = MATCHER_SUITE.replace('processor="set-payload">', 'processor="flow-ref">', 1)
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    found = munit_run.stale_matchers(project)
+    assert [f.line for f in found] == [12, 21]
+    assert all("from-a-library.xml" in f.message for f in found)
+
+
+def test_a_switched_off_suite_gives_no_matcher_warning(project):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(MATCHED_APP, encoding="utf-8")
+    suite = MATCHER_SUITE.replace('<munit:config name="m-suite"/>', '<munit:config name="m-suite" ignore="true"/>')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    assert munit_run.stale_matchers(project) == []
+
+
+@pytest.mark.parametrize(
+    ("counts", "reported"),
+    [
+        pytest.param('atLeast="1" atMost="3"', False, id="at least one"),
+        pytest.param('atMost="3"', True, id="only at most"),
+        pytest.param('atLeast="0"', True, id="at least zero"),
+        pytest.param("", False, id="default count"),
+    ],
+)
+def test_only_a_verify_call_that_allows_zero_calls_is_judged(project, counts, reported):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(MATCHED_APP, encoding="utf-8")
+    suite = MATCHER_SUITE.replace(
+        '<munit-tools:verify-call processor="logger" times="0">',
+        f'<munit-tools:verify-call processor="logger" {counts}>',
+    )
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    lines = [f.line for f in munit_run.stale_matchers(project)]
+    assert (21 in lines) is reported
+
+
+def test_a_placeholder_on_either_side_is_not_judged(project):
+    app = MATCHED_APP.replace('doc:name="Set real"', 'doc:name="${set.name}"')
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(app, encoding="utf-8")
+    suite = MATCHER_SUITE.replace('whereValue="99999999-9999-4999-8999-999999999999"', 'whereValue="${spy.id}"')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    # The set-payload mock may match "${set.name}", and the spy's value is set at runtime: only the verify-call stays.
+    assert [f.line for f in munit_run.stale_matchers(project)] == [21]

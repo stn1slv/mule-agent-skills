@@ -164,6 +164,8 @@ Put a spy where the checked property could still break. A check that the payload
 - `times="0"` checks that a call did not happen, for example that a cancelled order sends no notification.
 - `atLeast` and `atMost` give a range.
 - A wrong count fails the test: `On http:request. Expected 2 but got 1 calls`.
+- Every attribute of the matcher must equal the processor's attribute exactly. Measured with MUnit 3.7.5: a prefix, a suffix or a regular expression of `doc:name` matched nothing, and the right `doc:id` together with a wrong `doc:name` matched nothing. A `doc:id` that two processors share counted both (`Expected 1 but got 2 calls`).
+- A matcher that matches nothing fails `times="1"` and `atLeast="1"`, but passes `times="0"` without checking anything. A `spy` that matches nothing never runs its assertions. `munit_run.py` warns about such a `mock-when`, `spy` or `verify-call`.
 
 ## One test without a mock
 

@@ -43,13 +43,18 @@ global-property sets the environment property to it. It reports:
 - plain-secret (warning): a key named like a secret (password, secret, token,
   apikey, client secret, secret key, private or access key) with a literal value
   that looks generated (16 or more characters with lower case letters, upper
-  case letters and digits; not a URL, a key file name or a sentence) in a
+  case letters and digits; not a URL, a path with a query string, a key file
+  name or a sentence) in a
   plain property file under src/main/resources: the secret is stored in the
   application. Files in src/test/resources are not
   checked. A global-property with such a name and value is reported too, also
   when the deployment sets another value. A name whose last segment is only
   "key" counts when the two last segments name a secret, such as encrypt.key
   or mule.key. The message never shows the value.
+- property-files (warning): the configuration reads properties, but no file in
+  src/main/mule loads a property file, so none was checked; they can come
+  from an imported file, such as one from a library, or from the deployment.
+  Without this warning the result would be clean although nothing was read.
 - deploy-plain-secret (warning): a key named like a secret in the plain
   <properties> of a cloudhub2Deployment or runtimeFabricDeployment section of
   pom.xml or of another POM file of the project, such as a deployment POM of a
@@ -130,7 +135,10 @@ configurations are created, and some connectors may open connections then
 --property are written into the copy's MUnit configuration, so they win over
 the pom and global-property elements, and over a -D option in the plugin's
 <argLines> (measured with MUnit 3.7.5 for the environment property).
-The copy has no coverage limit and no pinned suite. A start resolves the
+The copy has no coverage limit and no pinned suite. When only a parent POM
+declares the munit-maven-plugin, the copy declares it too, and its parent
+reference points at the project's parent file (measured with Maven offline:
+the plugin then came from the parent's pluginManagement). A start resolves the
 ${...} placeholders, not p() calls in expressions, which run only in a flow. Values of --property are
 masked in the output. Use --start only for environments whose settings may be
 used from this machine.
@@ -162,7 +170,7 @@ from pathlib import Path
 from typing import Any
 
 import conventions
-from mule_lint import _local_file, read_property_keys
+from mule_lint import _local_file, _local_repository, _pom_walk, read_property_keys
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
 
@@ -193,6 +201,8 @@ SECRET_SOURCES = {
     "aws-secrets-manager": ASM + "config",
 }
 POM = "{http://maven.apache.org/POM/4.0.0}"
+# Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
+BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
 ENV_PLACEHOLDER = "${mule.env}"
 # Names that the ${mule.env} pattern may match but that mark a file shared by every environment.
 SHARED_FILE_NAMES = {"common", "shared", "global", "default", "defaults", "base", "application"}
@@ -205,8 +215,9 @@ KEY_NAME = re.compile(
 ENCRYPTING_DEPLOYMENTS = ("cloudhub2Deployment", "runtimeFabricDeployment")
 # Folders that hold build output or copies, not the project's own POM files.
 NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-project", "bin"}
-# Values that name a file, a URL or a sentence, not a secret.
-NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s", re.IGNORECASE)
+# Values that name a file, a URL, a path with a query string or a sentence, not a secret. A Base64 secret has no
+# "?" before its end, so "/?name=" marks a path such as "sap/opu/odata/srv/?sap-client=100".
+NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s|/\?[A-Za-z_][\w.-]*=", re.IGNORECASE)
 SUMMARY_MIN = 5  # an environment file that lacks this many keys, and at least half, gets one finding
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
 BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
@@ -992,6 +1003,49 @@ def _external_imports(project: Path, configs: list[tuple[Path, ET.Element]]) -> 
     )
 
 
+def _count_properties(count: int) -> str:
+    return "1 property" if count == 1 else f"{count} properties"
+
+
+def check_no_property_files(
+    project: Path, configs: list[tuple[Path, ET.Element]], sources: list[Source], refs: list[tuple[str, str, int]]
+) -> list[Finding]:
+    """The configuration reads properties but loads no property file itself, so nothing was checked: say so,
+    instead of a clean result that looks like a passed check."""
+    loads = (CORE + "configuration-properties", SECURE + "config")
+    if sources or any(next(root.iter(tag), None) is not None for _, root in configs for tag in loads):
+        return []  # a property file is loaded, even one whose name this check cannot resolve
+    # Keys that need no property file: global-property, MUnit's dynamic ports, Mule's built-in properties, and
+    # the environment property. A key of another properties provider, such as vault::name, needs none either.
+    defined = (
+        global_properties(configs) | dynamic_ports(project) | BUILT_IN_PROPERTIES | {environment_property(configs)}
+    )
+    read = [
+        (key, file, line)
+        for key, file, line in refs
+        if (key.startswith("secure::") or "::" not in key) and key not in defined
+    ]
+    if not read:
+        return []
+    key, file, line = read[0]
+    where = (
+        "an imported file that is not in the project, such as one from a library, or the deployment"
+        if _external_imports(project, configs)
+        else "the deployment"
+    )
+    return [
+        Finding(
+            "warning",
+            "property-files",
+            f"The configuration reads {_count_properties(len({k for k, _, _ in read}))}, such as '{key}', but no "
+            "file in src/main/mule loads a property file (configuration-properties or secure-properties:config), so no "
+            f"property file was checked. The properties can come from {where}.",
+            file,
+            line,
+        )
+    ]
+
+
 @dataclass
 class ProjectSettings:
     """The places of the project that set a property, read once for the secret manager checks."""
@@ -1565,14 +1619,61 @@ def check_artifact(project: Path) -> list[Finding]:
 # ---------------------------------------------------------------- start
 
 
-def _start_pom(pom: Path, properties: dict[str, str]) -> None:
-    """Write the properties into the MUnit plugin's systemPropertyVariables of a copied pom."""
+def _munit_in_parents(project: Path) -> bool | None:
+    """Whether a parent POM declares the munit-maven-plugin (in plugins or pluginManagement); None when a parent
+    is neither next to the project nor in the local Maven repository."""
+    chain, missing = _pom_walk(project / "pom.xml", _local_repository())
+    for parent in chain[1:]:
+        if any(plugin.findtext(POM + "artifactId") == "munit-maven-plugin" for plugin in parent.iter(POM + "plugin")):
+            return True
+    return None if missing else False
+
+
+def _keep_parent(root: ET.Element, project: Path, pom: Path) -> None:
+    """Point the copied pom's parent at the project's parent file: the copy lives in another folder."""
+    parent = root.find(POM + "parent")
+    if parent is None:
+        return
+    element = parent.find(POM + "relativePath")
+    relative = "../pom.xml" if element is None else (element.text or "").strip()
+    if not relative:
+        return  # an empty relativePath: only the local repository
+    original = project / relative
+    original = original / "pom.xml" if original.is_dir() else original
+    if not original.is_file():
+        return
+    if element is None:
+        element = ET.SubElement(parent, POM + "relativePath")
+    element.text = Path(os.path.relpath(original.resolve(), pom.parent.resolve())).as_posix()
+
+
+def _start_pom(pom: Path, properties: dict[str, str], project: Path | None = None) -> None:
+    """Write the properties into the MUnit plugin's systemPropertyVariables of a copied pom. When only a parent
+    POM declares the plugin, declare it in the copy too, so the properties reach it."""
     ET.register_namespace("", POM[1:-1])
     tree = ET.parse(pom)  # noqa: S314  # the project's own pom, in a throwaway copy
-    active = tree.getroot().findall(f"{POM}build/{POM}plugins/{POM}plugin")  # not pluginManagement or profiles
+    root = tree.getroot()
+    if project is not None:
+        _keep_parent(root, project, pom)
+    active = root.findall(f"{POM}build/{POM}plugins/{POM}plugin")  # not pluginManagement or profiles
     plugin = next((p for p in active if p.findtext(POM + "artifactId") == "munit-maven-plugin"), None)
     if plugin is None:
-        raise UsageError("pom.xml has no munit-maven-plugin, so the application cannot be started with MUnit.")
+        inherited = _munit_in_parents(project) if project is not None else False
+        if inherited is None:
+            raise UsageError(
+                "pom.xml has no munit-maven-plugin, and its parent POM is neither next to the project nor in the "
+                "local Maven repository, so the application cannot be started with MUnit. Build or install the "
+                "parent first."
+            )
+        if not inherited:
+            raise UsageError("pom.xml has no munit-maven-plugin, so the application cannot be started with MUnit.")
+        build = root.find(POM + "build")
+        build = ET.SubElement(root, POM + "build") if build is None else build
+        plugins = build.find(POM + "plugins")
+        plugins = ET.SubElement(build, POM + "plugins") if plugins is None else plugins
+        plugin = ET.SubElement(plugins, POM + "plugin")  # the version and executions come from the parent
+        ET.SubElement(plugin, POM + "groupId").text = "com.mulesoft.munit.tools"
+        ET.SubElement(plugin, POM + "artifactId").text = "munit-maven-plugin"
     configuration = plugin.find(POM + "configuration")
     if configuration is None:
         configuration = ET.SubElement(plugin, POM + "configuration")
@@ -1581,6 +1682,11 @@ def _start_pom(pom: Path, properties: dict[str, str]) -> None:
         for name in ("coverage", "munitTest", "munitTags"):
             for element in config.findall(POM + name):
                 config.remove(element)  # a coverage limit or a pinned suite would fail the empty test
+        if config is configuration:
+            # A parent POM can set a coverage limit too, and Maven merges it into this plugin: switch it off.
+            coverage = ET.SubElement(config, POM + "coverage")
+            ET.SubElement(coverage, POM + "runCoverage").text = "false"
+            ET.SubElement(coverage, POM + "failBuild").text = "false"
         variables = config.find(POM + "systemPropertyVariables")
         if variables is None:
             if config is not configuration:
@@ -1617,7 +1723,7 @@ def start(
             shutil.copytree(project / "src" / "test" / "resources", work / "src" / "test" / "resources")
         (work / "src" / "test" / "munit").mkdir(parents=True)
         (work / "src" / "test" / "munit" / "project-check-start.xml").write_text(START_SUITE, encoding="utf-8")
-        _start_pom(work / "pom.xml", {env_property: env, **properties})
+        _start_pom(work / "pom.xml", {env_property: env, **properties}, project)
         # The secrets also go to the runner, so it masks them before it shortens a message.
         result = run_tests(work, maven, offline=offline, check_all_flows=True, test=None, properties=secret)
     except MavenEnvironmentError as err:
@@ -1674,6 +1780,7 @@ def check(
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
     refs = _references(project, configs)
     findings += check_sources(project, sources, refs, keys, global_properties(configs), _read_kinds(project, configs))
+    findings += check_no_property_files(project, configs, sources, refs)
     settings = _project_settings(project, configs, sources)  # after check_sources has read the files
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)

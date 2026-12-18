@@ -1470,3 +1470,104 @@ def kafka_producer(project: Path, attributes: str) -> None:
         '<kafka:bootstrap-servers><kafka:bootstrap-server value="localhost:9092"/></kafka:bootstrap-servers>\n'
         "</kafka:consumer-plaintext-connection>\n</kafka:consumer-config>",
     )
+
+
+def test_internal_error_fields_are_errors(project):
+    config(
+        project,
+        '<flow name="a">\n<set-payload value="#[error.muleMessage.attributes.statusCode]"/>\n'
+        '<set-payload value="#[sizeOf(error.errors)]"/>\n'
+        '<set-payload value="#[error.suppressedErrors[0].muleMessage.payload]"/>\n'
+        '<set-payload value="#[error.errorMessage.attributes.statusCode ++ &quot;error.muleMessage&quot;]"/>\n'
+        '<set-payload value="#[vars.error.errors default []]"/>\n</flow>',
+    )
+    result = findings(project, "error-field")
+    assert [(f["line"], f["severity"], f["message"].split(" is an")[0]) for f in result] == [
+        (3, "error", "error.muleMessage"),
+        (4, "error", "error.errors"),
+        (5, "error", "error.muleMessage"),
+    ]
+    assert "Write error.errorMessage." in result[0]["message"]
+    assert "Write error.childErrors." in result[1]["message"]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "problems"),
+    [
+        pytest.param("YYYY-MM-dd", ["week-based year"], id="week year"),
+        pytest.param("YYYY-'W'ww", [], id="week year with week"),
+        pytest.param("hh:mm:ss", ["1 to 12"], id="hour without am pm"),
+        pytest.param("hh:mm a", [], id="hour with am pm"),
+        pytest.param("yyyy-MM-DD", ["day of the year"], id="day of year"),
+        pytest.param("yyyy-MM-ddTHH:mm:ss", ["Unknown pattern letter: T"], id="unquoted T"),
+        pytest.param("yyyy-MM-dd'T'HH:mm:ss", [], id="quoted T"),
+        pytest.param("YYYY-MM-dd'T'HH:mm:ss", ["week-based year"], id="week year with quoted T"),
+        pytest.param("yyyy-MM-dd'T'hh:mm:ss", ["1 to 12"], id="hour of 12 with quoted T"),
+        pytest.param("0.00 h", [], id="number with a unit"),
+        pytest.param("#,##0.00", [], id="number format"),
+    ],
+)
+def test_date_patterns_whose_letters_mislead_are_warnings(project, pattern, problems):
+    config(
+        project,
+        f'<flow name="a">\n<set-payload value="#[now() as String {{format: &quot;{pattern}&quot;}}]"/>\n</flow>',
+    )
+    result = findings(project, "date-pattern")
+    if not problems:
+        assert result == []
+        return
+    [finding] = result
+    assert (finding["line"], finding["severity"]) == (3, "warning")
+    assert all(text in finding["message"] for text in problems)
+
+
+def test_a_date_pattern_in_a_string_or_a_dwl_file_is_read_only_as_code(project):
+    write(project, "src/main/resources/dates.dwl", '%dw 2.0\noutput json\n---\n{a: now() as String {format: "YYYY"}}\n')
+    config(project, '<flow name="a">\n<set-payload value="#[&quot;format: \'YYYY\'&quot;]"/>\n</flow>')
+    assert [(f["file"], f["line"]) for f in findings(project, "date-pattern")] == [("src/main/resources/dates.dwl", 4)]
+
+
+@pytest.mark.parametrize(
+    ("artifact", "severity"),
+    [
+        pytest.param('{"minMuleVersion": "4.9.0"}', "error", id="mule 4.9"),
+        pytest.param('{"minMuleVersion": "4.5.0", "javaSpecificationVersions": ["17"]}', "error", id="java 17 only"),
+        pytest.param('{"minMuleVersion": "4.6.0", "javaSpecificationVersions": ["1.8", "17"]}', "warning", id="java 8"),
+        pytest.param('{"minMuleVersion": "4.5.0"}', "warning", id="no java version"),
+    ],
+)
+def test_an_internal_error_field_is_an_error_only_when_the_application_needs_java_17(project, artifact, severity):
+    write(project, "mule-artifact.json", artifact)
+    config(project, '<flow name="a">\n<set-payload value="#[error.muleMessage.payload]"/>\n</flow>')
+    assert [f["severity"] for f in findings(project, "error-field")] == [severity]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param('{format: "HTML", report: "hourly"}', id="object key"),
+        pytest.param('payload as Number {format: "#,##0.00 h"}', id="number"),
+    ],
+)
+def test_a_format_that_is_no_date_coercion_is_not_reported(project, script):
+    config(project, f'<flow name="a">\n<set-payload value="#[{script.replace(chr(34), "&quot;")}]"/>\n</flow>')
+    assert findings(project, "date-pattern") == []
+
+
+def test_a_date_pattern_in_single_quotes_and_after_other_properties_is_read(project):
+    config(
+        project,
+        "<flow name=\"a\">\n<set-payload value=\"#[now() as String {locale: 'en', format: 'YYYY'}]\"/>\n</flow>",
+    )
+    assert len(findings(project, "date-pattern")) == 1
+
+
+def test_an_internal_field_through_a_multi_value_selector_is_reported(project):
+    config(project, '<flow name="a">\n<set-payload value="#[error.childErrors.muleMessage]"/>\n</flow>')
+    assert len(findings(project, "error-field")) == 1
+
+
+def test_supported_java_versions_count_as_java_versions(project):
+    write(project, "mule-artifact.json", '{"minMuleVersion": "4.6.0", "supportedJavaVersions": ["17"]}')
+    config(project, '<flow name="a">\n<set-payload value="#[error.muleMessage]"/>\n</flow>')
+    assert [f["severity"] for f in findings(project, "error-field")] == ["error"]

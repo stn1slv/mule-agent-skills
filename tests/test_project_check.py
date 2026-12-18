@@ -389,7 +389,9 @@ def test_the_start_copy_drops_coverage_limits_and_pinned_suites(tmp_path, monkey
     monkeypatch.setattr(project_check, "run_tests", fake_run)
     result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}), starts=["dev"], maven=["mvn"])
     assert result["starts"] == [{"environment": "dev", "status": "started"}]
-    assert "coverage" not in seen["pom"]
+    assert "requiredApplicationCoverage" not in seen["pom"]
+    # Switched off, so a coverage limit that a parent POM sets cannot fail the empty test either.
+    assert "<coverage><runCoverage>false</runCoverage><failBuild>false</failBuild></coverage>" in seen["pom"]
     assert "munitTest" not in seen["pom"]
     assert "dynamicPort" in seen["pom"]
 
@@ -1308,6 +1310,13 @@ def test_a_generated_looking_secret_in_a_plain_file_is_a_warning(tmp_path):
         pytest.param('oauth.token: "https://login.example.com/AbCd1234efGh/oauth2/token"', False, id="url"),
         pytest.param('sftp.privateKey: "certs/MyApp-Prod-Key2.pem"', False, id="key file"),
         pytest.param('db.password: "Set in Runtime Manager 1 Please"', False, id="sentence"),
+        pytest.param(
+            'sap.endpoints.get-x-csrf-token: "sap/opu/odata/SAP/API_V2_SRV/?sap-client=100"',
+            False,
+            id="path with query",
+        ),
+        pytest.param('auth.token: "/sap/bc/Rest/Get_Token1/?client=100"', False, id="absolute path with query"),
+        pytest.param('aws.secretKey: "wJalr/XUtnFEMI/2K7MDENG/bPxRfiCY"', True, id="secret with slashes"),
         pytest.param('auth.token: "Bearer eyJhbGciOiJIUzI1NiJ9abc"', True, id="bearer value"),
         pytest.param('aws.secretKey: "wJalrXUtnFEMI2K7MDENGbPxRfiCY"', True, id="secret key"),
     ],
@@ -1377,3 +1386,82 @@ def test_a_secret_in_plain_deployment_properties_is_a_warning(tmp_path, section,
     assert (finding["file"], finding["line"], finding["severity"]) == (where, 9, "warning")
     assert "'anypoint.platform.client_secret'" in finding["message"]
     assert "pom-and-artifact.md" in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param('<import file="from-a-library.xml"/>', "an imported file", id="imported"),
+        pytest.param("", "the deployment.", id="deployment only"),
+        pytest.param('<global-property name="carrier.host" value="x"/>', None, id="global property"),
+    ],
+)
+def test_properties_without_any_property_file_say_nothing_was_checked(tmp_path, body, expected):
+    flow = f'<mule {NS}>\n  {body}\n  <flow name="f"><set-payload value="${{carrier.host}}"/></flow>\n</mule>\n'
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    found = [f for f in result["findings"] if f["rule"] == "property-files"]
+    if expected is None:
+        assert found == []
+        return
+    [finding] = found
+    assert finding["severity"] == "warning"
+    assert "no property file was checked" in finding["message"]
+    assert expected in finding["message"]
+
+
+PARENT_POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version><packaging>pom</packaging>
+  <build><pluginManagement><plugins><plugin>
+    <groupId>com.mulesoft.munit.tools</groupId><artifactId>munit-maven-plugin</artifactId><version>3.7.5</version>
+  </plugin></plugins></pluginManagement></build>
+</project>
+"""
+CHILD_POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version></parent>
+  <artifactId>app</artifactId>
+</project>
+"""
+
+
+def test_start_declares_the_munit_plugin_of_a_parent_pom_and_keeps_the_parent(tmp_path, monkeypatch):
+    (tmp_path / "pom.xml").write_text(PARENT_POM, encoding="utf-8")
+    root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
+    seen: dict[str, str] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        seen["parent"] = str((work / "../../../pom.xml").resolve())
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    result = project_check.check(root, starts=["prod"], maven=["mvn"])
+    assert result["starts"] == [{"environment": "prod", "status": "started"}]
+    assert "<artifactId>munit-maven-plugin</artifactId>" in seen["pom"]
+    assert "<mule.env>prod</mule.env>" in seen["pom"]
+    assert "<relativePath>../../../pom.xml</relativePath>" in seen["pom"]
+    assert seen["parent"] == str((tmp_path / "pom.xml").resolve())
+
+
+def test_start_with_a_parent_pom_that_is_not_there_is_a_usage_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(project_check, "_local_repository", lambda: tmp_path / "empty-repository")
+    root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
+    with pytest.raises(project_check.UsageError, match="parent POM is neither next to the project"):
+        project_check.check(root, starts=["prod"], maven=["mvn"])
+
+
+def test_a_property_file_with_a_name_this_check_cannot_resolve_is_not_reported_as_missing(tmp_path):
+    flow = (
+        f'<mule {NS}>\n  <configuration-properties file="${{region}}-${{mule.env}}.yaml"/>\n'
+        '  <flow name="f"><set-payload value="${carrier.host}"/></flow>\n</mule>\n'
+    )
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    assert "property-files" not in rules(result)
+
+
+def test_one_property_without_a_property_file_is_singular(tmp_path):
+    flow = f'<mule {NS}>\n  <flow name="f"><set-payload value="${{carrier.host}}"/></flow>\n</mule>\n'
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    [finding] = [f for f in result["findings"] if f["rule"] == "property-files"]
+    assert "reads 1 property," in finding["message"]

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="stale-matchers-suite"/>
+  <!-- The mock matches no processor: the real set-payload runs, and the test passes. -->
+  <munit:test name="mock-that-matches-nothing-is-ignored">
+    <munit:behavior><munit-tools:mock-when processor="set-payload"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="99999999-9999-4999-8999-999999999999"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['mocked']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="real"/></munit:validation>
+  </munit:test>
+  <!-- Its failing assertion never runs. -->
+  <munit:test name="spy-that-matches-nothing-never-runs">
+    <munit:behavior><munit-tools:spy processor="set-payload"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="99999999-9999-4999-8999-999999999999"/></munit-tools:with-attributes><munit-tools:before-call><munit-tools:assert-that expression="#[1]" is="#[MunitTools::equalTo(2)]"/></munit-tools:before-call></munit-tools:spy></munit:behavior>
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="real"/></munit:validation>
+  </munit:test>
+  <!-- times=0 passes without checking anything. -->
+  <munit:test name="verify-zero-calls-of-nothing-passes">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:verify-call processor="logger" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Log on"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <!-- A prefix of doc:name and the right doc:id with a wrong doc:name match nothing. -->
+  <munit:test name="matching-is-exact">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:verify-call processor="logger" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Log"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="11111111-1111-4111-8111-111111111111"/><munit-tools:with-attribute attributeName="doc:name" whereValue="Log uno"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Log one"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <!-- A doc:id that two processors share counts both. -->
+  <munit:test name="shared-doc-id-counts-both">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:verify-call processor="logger" times="2"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="33333333-3333-4333-8333-333333333333"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+</mule>

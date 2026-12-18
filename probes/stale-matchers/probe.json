@@ -1,0 +1,7 @@
+{
+  "description": "MUnit 3.7.5 ignores a mock-when, spy or verify-call whose attributes match no processor: the tests pass, and munit_run.py warns about each such matcher. Matching is exact, and a shared doc:id counts both processors.",
+  "claims": ["skills/mule-munit/references/mocking.md", "shared/scripts/munit_run.py"],
+  "check": "munit",
+  "status": "passed",
+  "findings": ["mock-when for set-payload", "spy for set-payload", "verify-call for logger with doc:name=\"Log on\"", "verify-call for logger with doc:name=\"Log\" matches", "doc:name=\"Log uno\""]
+}

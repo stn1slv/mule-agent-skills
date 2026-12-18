@@ -121,6 +121,23 @@ cheap to find before Maven runs:
   clear), or it is ``vars.name default <literal>`` and the read uses the same
   default. Scripts loaded with ``resource=`` are read from src/main/resources.
 
+- ``error-field``: ``error.muleMessage`` or ``error.errors`` in DataWeave, also
+  on an error of ``childErrors`` or ``suppressedErrors``. They are internal
+  fields, null on Java 17, the Java of Mule 4.9 (MuleSoft documentation;
+  measured on Mule 4.9.22). Use ``error.errorMessage`` and
+  ``error.childErrors``. Error when mule-artifact.json allows only Java 17 or
+  later (minMuleVersion 4.9 or later, or only such javaSpecificationVersions),
+  otherwise a warning: on an older Java the fields still work.
+
+- ``date-pattern``: the ``format`` of a DataWeave coercion to or from a String
+  or a date type (``as String {format: ...}``), whose letters do not
+  mean what they seem to: ``Y`` (week-based year) without ``w``, ``h`` (1 to
+  12) without ``a``, ``D`` (day of the year) next to ``M``, or an unquoted
+  ``T``. A pattern with ``#`` or ``0`` is a number format and is skipped.
+  Warning: measured on Mule 4.9.22, ``YYYY`` gave 2025 for 2024-12-30 and 31
+  (the week-based year also depends on the locale), and an unquoted ``T`` failed with "Unknown pattern letter: T" where
+  the pattern was used.
+
 - ``kafka-producer-ack``: a Kafka producer connection whose ``producerAck``
   (``NONE`` when it is missing) is weaker than ``messaging.kafka-producer-ack``
   of the team's conventions (``ALL`` by default; ``NONE`` turns the check
@@ -185,6 +202,7 @@ HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
+DOC = "http://www.mulesoft.org/schema/mule/documentation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -311,9 +329,10 @@ class ConfigFile:
     unbounded_parallel: list[int] = field(default_factory=list)  # lines of parallel-foreach to report
     overlapping_schedulers: list[int] = field(default_factory=list)  # lines of scheduler to report
     flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
-    autodiscoveries: list[tuple[str, int]] = field(
-        default_factory=list
-    )  # (flowRef, line) per api-gateway:autodiscovery
+    # (flowRef, line) per api-gateway:autodiscovery
+    autodiscoveries: list[tuple[str, int]] = field(default_factory=list)
+    # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
+    elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
 
 class _UnsupportedError(Exception):
@@ -382,6 +401,16 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             flow.clear()
         elif depth == 3 and flow and uri == HTTP and local == "listener":
             config.flows[flow[0]] = (config.flows[flow[0]][0], True)
+        config.elements.append(
+            (
+                local,
+                {
+                    (f"doc:{name.rpartition(SEPARATOR)[2]}" if name.startswith(DOC + SEPARATOR) else name): value
+                    for name, value in attributes.items()
+                    if SEPARATOR not in name or name.startswith(DOC + SEPARATOR)
+                },
+            )
+        )
         if uri == GATEWAY and local == "autodiscovery":
             config.autodiscoveries.append((attributes.get("flowRef", ""), line))
         if uri == CORE and local == "scheduler":
@@ -1333,6 +1362,110 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
     return findings
 
 
+# Fields of the error object that are internal on Java 17: null there (measured on Mule 4.9.22).
+# Also on an error in childErrors or suppressedErrors, such as error.suppressedErrors[0].muleMessage, and through a
+# multi-value selector such as error.childErrors.muleMessage.
+ERROR_FIELD = re.compile(
+    r"(?<![\w.$?])error\??\.(?:(?:childErrors|suppressedErrors)(?:\s*\[[^\]\n]*\])?\s*\??\.)?"
+    r"(?P<field>muleMessage|errors)\b"
+)
+ERROR_FIELD_FIX = {"muleMessage": "errorMessage", "errors": "childErrors"}
+
+
+def runs_only_on_java17(project: Path) -> bool:
+    """True when mule-artifact.json allows only Java 17 or later: minMuleVersion 4.9 or later (Mule 4.9 runs on
+    Java 17 and later), or javaSpecificationVersions without an older version."""
+    try:
+        artifact = json.loads((project / "mule-artifact.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(artifact, dict):
+        return False
+    version = re.match(r"(\d+)\.(\d+)", str(artifact.get("minMuleVersion", "")))
+    if version and (int(version.group(1)), int(version.group(2))) >= (4, 9):
+        return True
+    javas = artifact.get("javaSpecificationVersions") or artifact.get("supportedJavaVersions")
+    return (
+        isinstance(javas, list)
+        and bool(javas)
+        and all(re.fullmatch(r"\d+", str(java)) and int(java) >= 17 for java in javas)
+    )
+
+
+def check_error_fields(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """error.muleMessage or error.errors, internal fields of the error object that are null on Java 17: an error
+    when the application runs only on Java 17 or later, a warning when it may still run on an older Java."""
+    severity = "error" if runs_only_on_java17(project) else "warning"
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        masked = _mask(text)
+        for match in ERROR_FIELD.finditer(text):
+            if masked[match.start()] == " ":
+                continue  # inside a string or a comment
+            field, fix = match.group("field"), ERROR_FIELD_FIX[match.group("field")]
+            message = (
+                f"error.{field} is an internal field of the error object, so it is null on Java 17, the Java of "
+                f"Mule 4.9 (MuleSoft documentation on Java support: use error.{fix}). Measured on Mule 4.9.22 with "
+                "an HTTP 404: error.muleMessage.attributes.statusCode was null and "
+                "error.errorMessage.attributes.statusCode was 404; error.errors was null and error.childErrors an "
+                f"empty list. Write error.{fix}."
+            )
+            line = first + text.count("\n", 0, match.start())
+            findings.append(Finding(CHECK, severity, message, file, line, rule="error-field"))
+    return findings
+
+
+# The format property of a coercion to or from a date or a String, such as as String {format: "yyyy-MM-dd"}. A key
+# named format in any other object, such as {format: "HTML"}, is not one. The pattern may hold quoted letters.
+DATE_FORMAT = re.compile(
+    r"\b(?:String|Date|DateTime|LocalDateTime|Time|LocalTime)\s*\{[^{}]*?\bformat\s*:\s*"
+    r"(?:\"(?P<double>[^\"\n]*)\"|'(?P<single>(?:[^'\\\n]|\\.)*)')"
+)
+
+
+def _date_pattern_problems(pattern: str) -> list[str]:
+    """The problems of the letters of a java.time pattern that do not do what they seem to."""
+    letters = re.sub(r"'[^']*'", "", pattern)  # text in single quotes is literal
+    if not re.search(r"[yYMdDHhmsSa]", letters) or "#" in letters or "0" in letters:
+        return []  # not a date pattern, such as a number format with a unit
+    problems = []
+    if "T" in letters:
+        problems.append(
+            'an unquoted T fails with "Unknown pattern letter: T" wherever the pattern is used: in a coercion '
+            "to String, in reading a String, and in writing a value that carries the pattern (comparing such a "
+            "value worked); write 'T'",
+        )
+    if "Y" in letters and "w" not in letters:
+        problems.append("Y is the week-based year: 2024-12-30 and 2024-12-31 became 2025 (measured); write y")
+    if "h" in letters and "a" not in letters:
+        problems.append("h is the hour from 1 to 12 without AM or PM: 15:04 became 03:04; write H")
+    if "D" in letters and "M" in letters:
+        problems.append("D is the day of the year: 2024-12-30 gave 365 (measured); write d")
+    return problems
+
+
+def check_date_patterns(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """A date format in DataWeave whose letters do not mean what they seem to: Y, h, D, or an unquoted T."""
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        masked = _mask(text)
+        for match in DATE_FORMAT.finditer(text):
+            if masked[match.start()] == " ":
+                continue  # the word format is inside a string or a comment
+            pattern = match.group("double") if match.group("double") is not None else match.group("single")
+            problems = _date_pattern_problems(pattern)
+            if not problems:
+                continue
+            message = (
+                f'The date format "{pattern}": '
+                + "; ".join(problems)
+                + " (DataWeave uses the letters of java.time; measured on Mule 4.9.22)."
+            )
+            line = first + text.count("\n", 0, match.start())
+            findings.append(Finding(CHECK, "warning", message, file, line, rule="date-pattern"))
+    return findings
+
+
 # Infix calls that take everything up to the end of the expression as their right operand, "and" and "or" too.
 _INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=\s)")
 # What can end the left operand of an infix call: a name, a number, a closing bracket or a string or regex.
@@ -1731,7 +1864,24 @@ RULE_REFERENCES = {
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
+    "error-field": ("mule-flows", "error-handling.md"),
+    "date-pattern": ("mule-dataweave", "dates-and-numbers.md"),
 }
+
+
+def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]], list[str]]:
+    """Every element of the configuration files in src/main/mule and src/test/munit and of the files they import,
+    also from dependency jars, as (local name, attributes); and the imports that could be read from neither."""
+    configs: list[ConfigFile] = []
+    for folder in (project / "src" / "main" / "mule", project / "src" / "test" / "munit"):
+        for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
+            parsed = _parse_or_finding(path, project)
+            if isinstance(parsed, ConfigFile):
+                configs.append(parsed)
+    with tempfile.TemporaryDirectory(prefix="mule-lint-") as copies:
+        found, library_configs, unreadable = _read_imports(project, configs, _Library(project, Path(copies).resolve()))
+    every = configs + [config for config in found if isinstance(config, ConfigFile)] + library_configs
+    return [element for config in every for element in config.elements], unreadable
 
 
 def _point_to_references(findings: list[Finding]) -> None:
@@ -1778,6 +1928,8 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_concurrency(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
+    findings += check_error_fields(configs, project)
+    findings += check_date_patterns(configs, project)
     findings += check_infix_precedence(configs, project)
     findings += check_transform_variables(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
