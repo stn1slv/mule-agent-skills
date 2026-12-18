@@ -128,10 +128,20 @@ The skills ship with an opinionated default set of naming and implementation con
 
 To use the skills:
 
-- Python 3.9 or later (standard library only)
+- Python 3.9 or later (standard library only), see [Installing Python](#installing-python)
 - JDK 17
 - Maven 3.9.x (Maven 3.10 does not work with the Mule Maven plugin). Without `--maven` or a Maven wrapper in the project, when `mvn` on the `PATH` is 3.10 or later, the scripts use a Maven 3.9 that a Maven wrapper downloaded or SDKMAN installed, if there is one
 - Access to the MuleSoft Enterprise Maven repository, for MUnit runs, `dw_run.py` and `project_check.py --start`
+
+### Installing Python
+
+The skill scripts and the session-start hook need Python 3.9 or later on the `PATH` as `python3`, `python` or `py`.
+
+- **macOS**: the `python3` of the Xcode Command Line Tools (3.9) is enough. For a newer version: `brew install python@3.14`.
+- **Windows**: Windows has no Python by default, and the `python3` it offers is only a link to the Microsoft Store. Install Python with `winget install Python.Python.3.14`, then open a new terminal. The installer usually also adds the `py` launcher, which the hook tries too.
+- **Linux**: use the `python3` package of the distribution.
+
+Check it with `python3 --version`, or `py -3 --version` on Windows.
 
 To develop the skills: [uv](https://docs.astral.sh/uv/) and `make`. Run `make setup`, then `make lint` and `make test`. `make build` writes self-contained skill folders to `dist/skills/` and the plugin to `dist/claude-plugin/`, and copies the plugin to `plugins/mule-agent-skills/`. That folder is committed because the marketplace installs from it; edit `skills/` and `shared/`, never the copy, and commit the rebuilt copy with the change. CI fails when the copy does not match the sources. Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin. After the version bump, `make release-check VERSION=x.y.z` checks that `pyproject.toml`, `uv.lock` and the plugin manifest name the new version, that the committed plugin matches a fresh build, and that the tag does not exist yet. It changes nothing.
 
