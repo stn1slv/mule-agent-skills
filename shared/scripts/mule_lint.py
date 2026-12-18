@@ -185,6 +185,7 @@ HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
+DOC = "http://www.mulesoft.org/schema/mule/documentation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -311,9 +312,10 @@ class ConfigFile:
     unbounded_parallel: list[int] = field(default_factory=list)  # lines of parallel-foreach to report
     overlapping_schedulers: list[int] = field(default_factory=list)  # lines of scheduler to report
     flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
-    autodiscoveries: list[tuple[str, int]] = field(
-        default_factory=list
-    )  # (flowRef, line) per api-gateway:autodiscovery
+    # (flowRef, line) per api-gateway:autodiscovery
+    autodiscoveries: list[tuple[str, int]] = field(default_factory=list)
+    # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
+    elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
 
 class _UnsupportedError(Exception):
@@ -382,6 +384,16 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             flow.clear()
         elif depth == 3 and flow and uri == HTTP and local == "listener":
             config.flows[flow[0]] = (config.flows[flow[0]][0], True)
+        config.elements.append(
+            (
+                local,
+                {
+                    (f"doc:{name.rpartition(SEPARATOR)[2]}" if name.startswith(DOC + SEPARATOR) else name): value
+                    for name, value in attributes.items()
+                    if SEPARATOR not in name or name.startswith(DOC + SEPARATOR)
+                },
+            )
+        )
         if uri == GATEWAY and local == "autodiscovery":
             config.autodiscoveries.append((attributes.get("flowRef", ""), line))
         if uri == CORE and local == "scheduler":
@@ -1732,6 +1744,21 @@ RULE_REFERENCES = {
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
 }
+
+
+def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]], list[str]]:
+    """Every element of the configuration files in src/main/mule and src/test/munit and of the files they import,
+    also from dependency jars, as (local name, attributes); and the imports that could be read from neither."""
+    configs: list[ConfigFile] = []
+    for folder in (project / "src" / "main" / "mule", project / "src" / "test" / "munit"):
+        for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
+            parsed = _parse_or_finding(path, project)
+            if isinstance(parsed, ConfigFile):
+                configs.append(parsed)
+    with tempfile.TemporaryDirectory(prefix="mule-lint-") as copies:
+        found, library_configs, unreadable = _read_imports(project, configs, _Library(project, Path(copies).resolve()))
+    every = configs + [config for config in found if isinstance(config, ConfigFile)] + library_configs
+    return [element for config in every for element in config.elements], unreadable
 
 
 def _point_to_references(findings: list[Finding]) -> None:

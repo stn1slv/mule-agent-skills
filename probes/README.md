@@ -22,6 +22,7 @@ Each folder here is a small Mule 4 application whose MUnit tests measure a behav
 | `autodiscovery-kernel` | an application with `api-gateway:autodiscovery` and no `ee:` element does not start on the Mule Kernel, and the finding names the schema | `munit_run.py` |
 | `http-default-timeout` | an `http:request` without `responseTimeout` fails with `HTTP:TIMEOUT` after 10 seconds | `munit_run.py` |
 | `backslash-property-path` | a `configuration-properties` file path with a Windows backslash (`config\dev.yaml`) is found on macOS, so the checks read it as a folder separator | `munit_run.py` |
+| `stale-matchers` | a `mock-when`, `spy` or `verify-call` that matches no processor is ignored and the tests pass; matching is exact; a shared `doc:id` counts both processors; the script warns about each such matcher | `munit_run.py` |
 | `transactions` | on Derby, VM and HTTP: which error handler commits or rolls back (also after a SQL error, in a called flow, in an inner try), `NOT_SUPPORTED` operations and HTTP calls stay, a `vm:publish` is rolled back, a second resource in a local transaction and a nested `ALWAYS_BEGIN` fail, `BEGIN_OR_JOIN` joins, scopes inside roll back with it and `until-successful` keeps failed attempts, a transactional `vm:listener` with a redelivery policy, with the default count, without a policy and with a catch-all `on-error-continue`; `parallel-foreach` and `scatter-gather` run one after the other inside a transaction, `async` runs outside it and has no default concurrency limit | `munit_run.py` |
 
 Run them all, or some by name:

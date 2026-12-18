@@ -48,7 +48,12 @@ or null when MUnit did not run.
 Findings point at the test suite or the configuration file when Mule reports a
 location; otherwise file and line are null. A "warning" finding does not change
 the status: it names a test whose ``munit:validation`` never runs because the
-test also sets ``expectedErrorType``.
+test also sets ``expectedErrorType``, or a ``mock-when``, ``spy`` or
+``verify-call`` (only one that passes with zero calls, such as ``times="0"``)
+whose attributes match no processor of its type in the application, the test
+suites and the files they import: MUnit ignores such a matcher without an
+error (measured with MUnit 3.7.5; matching is exact). When an import cannot be
+read, matchers of a flow are not judged and the message names the import.
 
 When all tests pass but the project's coverage limit fails the build, the
 finding says so. "coverage" is null unless the project's pom.xml switches MUnit
@@ -85,6 +90,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import mule_lint
 from mule_validate import (
     FORCED_PROPERTIES,
     TIMEOUT_SECONDS,
@@ -143,6 +149,8 @@ SEVERAL_SUITES_EAGER = re.compile(
     r"No qualifying bean of type '[\w.]*MunitModule' available: expected single matching bean"
 )
 MUNIT_NS = "{http://www.mulesoft.org/schema/mule/munit}"
+TOOLS_NS = "{http://www.mulesoft.org/schema/mule/munit-tools}"
+MATCHERS = ("mock-when", "spy", "verify-call")
 # A configuration or test suite that fails its schema; Mule prints each error as a SAX line after this one.
 PARSE_FAILED = re.compile(r"There (?:was|were) '\d+' errors? while parsing the given file '(?P<file>[^']+)'")
 SCHEMA_ERROR = re.compile(
@@ -792,9 +800,101 @@ def run_tests(
     return _with_warnings(result, project)
 
 
+def _matchers_in_suite(path: Path) -> list[tuple[str, str, dict[str, str], int]]:
+    """(element, processor, attributes to match, line) for each mock-when, spy and verify-call that can pass without a
+    matching call: a verify-call only with times="0", atLeast="0" or atMost. Tests and suites that are switched off
+    and matchers with an expression value are left out."""
+    tools = TOOLS_NS.strip("{}")
+    munit = MUNIT_NS.strip("{}")
+    found: list[tuple[str, str, dict[str, str], int]] = []
+    open_matchers: list[list[Any]] = []  # [element, processor, attributes, line, usable]
+    ignored = 0  # depth of an ignored test or suite, 0 when none is open
+    depth = 0
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
+
+    def start(name: str, attrs: dict[str, str]) -> None:
+        nonlocal depth, ignored
+        depth += 1
+        if name in (f"{munit} test", f"{munit} config") and attrs.get("ignore") == "true" and not ignored:
+            ignored = depth
+        local = name.rpartition(" ")[2]
+        if name.startswith(tools + " ") and local in MATCHERS and "processor" in attrs:
+            silent = local != "verify-call" or "atMost" in attrs or "0" in (attrs.get("times"), attrs.get("atLeast"))
+            open_matchers.append([local, attrs["processor"], {}, parser.CurrentLineNumber, silent and not ignored])
+        elif name == f"{tools} with-attribute" and open_matchers:
+            key, value = attrs.get("attributeName", ""), attrs.get("whereValue", "")
+            if "#[" in value or ":" in key.replace("doc:", "", 1):
+                open_matchers[-1][4] = False  # an expression or another namespace: not compared here
+            else:
+                open_matchers[-1][2][key] = value
+
+    def end(name: str) -> None:
+        nonlocal depth, ignored
+        if name.startswith(tools + " ") and name.rpartition(" ")[2] in MATCHERS and open_matchers:
+            element, processor, attributes, line, usable = open_matchers.pop()
+            if usable and attributes:
+                found.append((element, processor, attributes, line))
+        if depth == ignored:
+            ignored = 0
+        depth -= 1
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    try:
+        with path.open("rb") as handle:
+            parser.ParseFile(handle)
+    except (OSError, xml.parsers.expat.ExpatError):
+        return []
+    return found
+
+
+def stale_matchers(project: Path) -> list[Finding]:
+    """A mock-when, spy or verify-call whose attributes match no processor of its type: MUnit ignores it without an
+    error (measured with MUnit 3.7.5 on Mule 4.9.22), so the test does not check what it seems to."""
+    tests_dir = project / "src" / "test" / "munit"
+    suites = sorted(tests_dir.rglob("*.xml")) if tests_dir.is_dir() else []
+    matchers = [(path, matcher) for path in suites for matcher in _matchers_in_suite(path)]
+    if not matchers:
+        return []
+    elements, unreadable = mule_lint.application_elements(project)
+    by_name: dict[str, list[dict[str, str]]] = {}
+    for local, attributes in elements:
+        by_name.setdefault(local, []).append(attributes)
+    other = (
+        f" It can still match a processor of an imported file that could not be read ({', '.join(unreadable[:3])})."
+        if unreadable
+        else ""
+    )
+    findings = []
+    for path, (element, processor, attributes, line) in matchers:
+        local = processor.rpartition(":")[2]
+        if unreadable and local in ("flow-ref", "flow", "sub-flow"):
+            continue  # an imported file that could not be read can define the flow
+        if any(all(candidate.get(k) == v for k, v in attributes.items()) for candidate in by_name.get(local, [])):
+            continue
+        shown = ", ".join(f'{k}="{v}"' for k, v in attributes.items())
+        effect = {
+            "mock-when": "the real processor runs instead of the mock",
+            "spy": "its assertions never run",
+            "verify-call": "it counts no call and passes without checking anything",
+        }[element]
+        findings.append(
+            Finding(
+                CHECK,
+                "warning",
+                f"munit-tools:{element} for {processor} with {shown} matches no {local} of the application, so "
+                f"{effect} (measured with MUnit 3.7.5: such a matcher is ignored without an error). Every attribute "
+                f"must match; check a renamed processor or a changed doc:id.{other}",
+                path.relative_to(project).as_posix(),
+                line,
+            )
+        )
+    return findings
+
+
 def _with_warnings(result: dict[str, Any], project: Path) -> dict[str, Any]:
     """Add the static warnings about the suites; they do not change the status."""
-    result["findings"] += [asdict(finding) for finding in dead_validations(project)]
+    result["findings"] += [asdict(finding) for finding in dead_validations(project) + stale_matchers(project)]
     return result
 
 
