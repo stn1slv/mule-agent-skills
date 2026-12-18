@@ -55,6 +55,9 @@ global-property sets the environment property to it. It reports:
   src/main/mule loads a property file, so none was checked; they can come
   from an imported file, such as one from a library, or from the deployment.
   Without this warning the result would be clean although nothing was read.
+- deployment-target (warning): the team's mule-conventions.yaml sets
+  deployment.target, and a deployment section of the mule-maven-plugin in a POM
+  of the project deploys to another target.
 - deploy-plain-secret (warning): a key named like a secret in the plain
   <properties> of a cloudhub2Deployment or runtimeFabricDeployment section of
   pom.xml or of another POM file of the project, such as a deployment POM of a
@@ -213,8 +216,6 @@ KEY_NAME = re.compile(
 )
 # Deployment sections of the mule-maven-plugin whose <secureProperties> the platform encrypts before it stores them.
 ENCRYPTING_DEPLOYMENTS = ("cloudhub2Deployment", "runtimeFabricDeployment")
-# Folders that hold build output or copies, not the project's own POM files.
-NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-project", "bin"}
 # Values that name a file, a URL, a path with a query string or a sentence, not a secret. A Base64 secret has no
 # "?" before its end, so "/?name=" marks a path such as "sap/opu/odata/srv/?sap-client=100".
 NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s|/\?[A-Za-z_][\w.-]*=", re.IGNORECASE)
@@ -1445,20 +1446,37 @@ def check_global_property_secrets(project: Path, configs: list[tuple[Path, ET.El
     return findings
 
 
-def _deployment_poms(project: Path) -> list[Path]:
-    """pom.xml and other POM files of the project, such as a deployment POM that a CI pipeline uses."""
-    others = sorted(
-        path
-        for path in project.rglob("*pom*.xml")
-        if path != project / "pom.xml" and not NOT_PROJECT_FOLDERS.intersection(path.relative_to(project).parts[:-1])
-    )
-    return [project / "pom.xml", *others]
+def check_deployment_target(project: Path) -> list[Finding]:
+    """A deployment section of the mule-maven-plugin for another target than the team's deployment.target."""
+    try:
+        result = conventions.effective(project)
+    except conventions.ConventionsError:
+        return []  # conventions.py reports an invalid team file
+    if "deployment.target" not in result["team_keys"]:
+        return []
+    chosen = result["conventions"]["deployment"]["target"]
+    findings = []
+    for target, pom in conventions.deployment_targets(project):
+        if target != chosen:
+            section = next(name for name, value in conventions.DEPLOYMENT_SECTIONS.items() if value == target)
+            findings.append(
+                Finding(
+                    "warning",
+                    "deployment-target",
+                    f"{pom} deploys to {target} ({section}), but the team's mule-conventions.yaml sets "
+                    f"deployment.target to {chosen}. Check which one is right: the platform decides, for example, "
+                    "whether schedules run on every replica and where secrets go.",
+                    pom,
+                    _first_line(project / pom, rf"<{section}\b"),
+                )
+            )
+    return findings
 
 
 def check_deployment_secrets(project: Path) -> list[Finding]:
     """A secret passed in the plain properties of a CloudHub 2.0 or Runtime Fabric deployment section."""
     findings = []
-    for pom in _deployment_poms(project):
+    for pom in conventions.project_poms(project):
         try:
             root = ET.parse(pom).getroot()  # noqa: S314  # a POM of the project, read only
         except (OSError, ET.ParseError):
@@ -1788,6 +1806,7 @@ def check(
     findings += check_secrets_provider(project, configs)
     findings += check_global_property_secrets(project, configs)
     findings += check_deployment_secrets(project)
+    findings += check_deployment_target(project)
     findings += check_artifact(project)
     _point_to_references(findings)
     if maven_error:

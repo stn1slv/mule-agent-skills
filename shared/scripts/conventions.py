@@ -9,7 +9,10 @@ project root has none, the file in its parent folder counts, so one file can ser
 all applications of a folder that holds several; the search goes no higher. The
 output names the file used and the settings and rules that came from it, because
 the team file wins over patterns found in the project, and those win over the
-default profile.
+default profile. One such pattern is read here: when the team file does not set
+deployment.target, the deployment section of the mule-maven-plugin in pom.xml
+(or in another POM file of the project, such as a deployment POM of a CI
+pipeline) gives it, and "detected" names it with the file.
 
 Exit codes: 0 success, 2 usage error (including a missing project directory),
 3 invalid conventions file.
@@ -27,12 +30,24 @@ import _python_check  # noqa: F401  # isort: skip  # before the other imports: a
 import argparse
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Callable
 
 import mini_yaml
 
 TEAM_FILE = "mule-conventions.yaml"
+# The deployment sections of the mule-maven-plugin and the deployment.target each one means.
+DEPLOYMENT_SECTIONS = {
+    "cloudHubDeployment": "cloudhub",
+    "cloudhub2Deployment": "cloudhub2",
+    "runtimeFabricDeployment": "runtime-fabric",
+    "armDeployment": "hybrid",
+    "standaloneDeployment": "standalone",
+}
+TARGETS = tuple(DEPLOYMENT_SECTIONS.values())
+# Folders that hold build output or copies, not the project's own POM files.
+NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-project", "bin"}
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "assets" / "conventions-default.yaml"
 SEVERITIES = ("must", "should", "may", "off")
 RULE_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
@@ -105,6 +120,7 @@ SCHEMA: dict[str, dict[str, Converter]] = {
     "logging": {"component": _text, "correlation-id-outbound": _choice("always", "auto", "never")},
     "resilience": {"http-timeout": _choice("from-properties", "literal", "default")},
     "messaging": {"vm-queues": _boolean, "kafka-producer-ack": _choice("ALL", "LEADER", "NONE")},
+    "deployment": {"target": _choice(*TARGETS)},
     "testing": {
         "suite-dir": _text,
         "suite-suffix": _text,
@@ -257,6 +273,31 @@ def find_team_file(project: Path) -> Path | None:
     return None
 
 
+def project_poms(project: Path) -> list[Path]:
+    """pom.xml and the other POM files of the project, such as a deployment POM that a CI pipeline uses."""
+    others = sorted(
+        path
+        for path in project.rglob("*pom*.xml")
+        if path != project / "pom.xml" and not NOT_PROJECT_FOLDERS.intersection(path.relative_to(project).parts[:-1])
+    )
+    return [project / "pom.xml", *others]
+
+
+def deployment_targets(project: Path) -> list[tuple[str, str]]:
+    """(deployment.target, POM file relative to the project) for each deployment section of the mule-maven-plugin."""
+    found = []
+    for pom in project_poms(project):
+        try:
+            root = ET.parse(pom).getroot()  # noqa: S314  # a POM of the project, read only
+        except (OSError, ET.ParseError):
+            continue
+        for element in root.iter():
+            name = element.tag.rpartition("}")[2] if isinstance(element.tag, str) else ""
+            if name in DEPLOYMENT_SECTIONS:
+                found.append((DEPLOYMENT_SECTIONS[name], pom.relative_to(project).as_posix()))
+    return found
+
+
 def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]:
     """Return the effective conventions for a project directory, with their origin."""
     team_path = find_team_file(project)
@@ -264,9 +305,16 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
     # A team file with "extends: none" must work even when the default profile is unavailable.
     default = {"version": 1} if team["extends"] == "none" else load_file(default_file or DEFAULT_FILE, team=False)
     conventions, team_keys, disabled = merge(default, team)
+    detected: dict[str, str] = {}
+    if "deployment.target" not in team_keys and "target" not in conventions.get("deployment", {}):
+        targets = deployment_targets(project)
+        if targets:
+            conventions.setdefault("deployment", {})["target"] = targets[0][0]
+            detected["deployment.target"] = targets[0][1]
     return {
         "team_file": str(team_path) if team_path else None,
         "team_keys": team_keys,
+        "detected": detected,
         "disabled_rules": disabled,
         "conventions": conventions,
     }
