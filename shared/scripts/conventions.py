@@ -17,12 +17,16 @@ Exit codes: 0 success, 2 usage error (including a missing project directory),
 
 from __future__ import annotations
 
-import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+import os  # isort: skip
+import sys  # isort: skip
+
+# python3 -I or -P leaves the script's own folder off sys.path, and the scripts import each other from it.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _python_check  # noqa: F401  # isort: skip  # before the other imports: a clear message on Python < 3.9
 
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any, Callable
 

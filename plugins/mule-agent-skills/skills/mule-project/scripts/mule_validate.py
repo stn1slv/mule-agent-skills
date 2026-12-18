@@ -58,19 +58,22 @@ Exit codes: 0 clean, 1 application errors, 2 usage error, 3 partial or environme
 
 from __future__ import annotations
 
-import _python_check  # noqa: F401  # isort: skip  # before any other import: a clear message on Python < 3.9
+import os  # isort: skip
+import sys  # isort: skip
+
+# python3 -I or -P leaves the script's own folder off sys.path, and the scripts import each other from it.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _python_check  # noqa: F401  # isort: skip  # before the other imports: a clear message on Python < 3.9
 
 import argparse
 import contextlib
 import difflib
 import json
-import os
 import re
 import shlex
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile

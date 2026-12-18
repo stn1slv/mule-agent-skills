@@ -108,11 +108,10 @@ def check_links(built: Path) -> None:
 def check_conventions(built: Path) -> None:
     """The copied conventions script finds its default profile next to it."""
     script = built / "scripts" / "conventions.py"
-    # -B writes no bytecode into the built skill. -E -s ignore the environment and user site packages.
-    # -I would also drop the script's own folder from sys.path, which the scripts need to import
-    # each other, as they do when an agent runs them.
+    # -B writes no bytecode into the built skill. -I ignores the environment and user site packages;
+    # the script puts its own folder back on sys.path to import the others.
     result = subprocess.run(  # noqa: S603  # the interpreter running this build and a script it just copied
-        [sys.executable, "-B", "-E", "-s", str(script), "--project", str(built)],
+        [sys.executable, "-B", "-I", str(script), "--project", str(built)],
         capture_output=True,
         text=True,
         timeout=60,
