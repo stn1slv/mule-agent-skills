@@ -87,9 +87,10 @@ cheap to find before Maven runs:
   configuration that the project's property files set that key to.
 
 - ``parallel-unbounded``: a ``parallel-foreach`` without ``maxConcurrency``
-  whose body calls a connector operation (an element with ``config-ref``) or
-  a flow. Warning: it starts every item at once (measured on Mule 4.9.9), so
-  a large collection opens as many calls at the same time.
+  whose body calls a connector operation (an element with ``config-ref``, not
+  one of the validation, Object Store or JSON logger modules) or a flow.
+  Warning: it starts every item at once (measured on Mule 4.9.9), so a large
+  collection opens as many calls at the same time.
 
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
@@ -335,7 +336,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             ]
         if uri == CORE and local == "parallel-foreach":
             parallel.append([line, "maxConcurrency" in attributes, False])
-        elif parallel and ("config-ref" in attributes or (uri == CORE and local == "flow-ref")):
+        elif parallel and (
+            ("config-ref" in attributes and not uri.endswith(LOCAL_MODULES)) or (uri == CORE and local == "flow-ref")
+        ):
             for scope in parallel:
                 scope[2] = True
         if uri == CORE and local == "scheduler":
@@ -1397,6 +1400,10 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
             )
             findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-mapping-any"))
     return findings
+
+
+# Modules whose operations take a config-ref but call no other system.
+LOCAL_MODULES = ("/validation", "/os", "/json-logger")
 
 
 def check_concurrency(configs: list[ConfigFile]) -> list[Finding]:

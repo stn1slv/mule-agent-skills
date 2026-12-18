@@ -1338,3 +1338,20 @@ def test_a_scheduler_without_disallow_concurrent_execution_is_a_warning(project)
     write(project, "src/main/resources/config.yaml", 'overlap: "true"\n')
     found = findings(project, "scheduler-overlap")
     assert [f["line"] for f in found] == [2, 4]
+
+
+def test_parallel_and_scheduler_edges(project):
+    body = (
+        '<flow name="f" xmlns:validation="http://www.mulesoft.org/schema/mule/validation">\n'
+        '<parallel-foreach collection="#[payload]">\n'
+        '<parallel-foreach collection="#[payload]" maxConcurrency="2">\n<flow-ref name="g"/>\n</parallel-foreach>\n'
+        "</parallel-foreach>\n"
+        '<parallel-foreach collection="#[payload]">\n<validation:is-true config-ref="v" expression="#[true]"/>\n'
+        "</parallel-foreach>\n"
+        '<parallel-foreach collection="#[payload]">\n<logger/>\n</parallel-foreach>\n<flow-ref name="g"/>\n'
+        '</flow>\n<flow name="g"><logger/></flow>\n'
+        '<flow name="h" xmlns:other="urn:other"><other:scheduler/><logger/></flow>'
+    )
+    config(project, body)
+    assert [f["line"] for f in findings(project, "parallel-unbounded")] == [3]  # the outer loop only
+    assert findings(project, "scheduler-overlap") == []

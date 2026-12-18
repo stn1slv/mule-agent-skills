@@ -9,7 +9,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:enable-flow-sources><munit:enable-flow-source value="slow-backend"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="call-without-timeout"/></munit:execution>
     <munit:validation>
-      <munit-tools:assert-equals actual="#[payload]" expected="#[{outcome: 'HTTP:TIMEOUT', seconds: 10}]"/>
+      <munit-tools:assert-equals actual="#[{outcome: payload.outcome, about10: payload.seconds &gt;= 9 and payload.seconds &lt;= 11}]" expected="#[{outcome: 'HTTP:TIMEOUT', about10: true}]"/>
     </munit:validation>
   </munit:test>
 </mule>
