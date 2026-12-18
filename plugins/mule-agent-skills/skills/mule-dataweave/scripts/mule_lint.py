@@ -24,11 +24,24 @@ cheap to find before Maven runs:
   Property files and global-property elements from imported files of
   dependency jars, and property files that a jar holds, count too.
   Warning: deployment properties can supply a key. One warning per key; when
-  an imported file cannot be read, one warning lists every missing key.
+  an imported file cannot be read, one warning lists every missing key. Keys
+  that a deployment section of pom.xml sets (the properties or
+  secureProperties of runtimeFabricDeployment, cloudhub2Deployment and the
+  like) are one warning that names them: a test or local run needs a value
+  from another source.
   A property file that matches nothing is a warning and stops the key check:
   unless the runtime supplies it, the application does not start (measured
   on Mule 4.9.22). The message names a parent POM missing from the local
   repository, whose dependencies were then not read.
+- ``autodiscovery-flow``: the ``flowRef`` of an ``api-gateway:autodiscovery``
+  names no flow, a sub-flow, or a flow without an ``http:listener`` source.
+  Error: API Manager enforces policies only on a flow with an HTTP Listener
+  (MuleSoft documentation). A flow without a listener starts without an error,
+  and a missing flow or a sub-flow stops the start only when every flow is
+  initialised (measured on Mule 4.9.22), so MUnit does not show either by
+  default. A
+  placeholder or an expression is not judged, nor a missing flow when an
+  imported file cannot be read.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
   DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
   in the jar of a dependency (also one from a parent POM) in the local Maven
@@ -160,6 +173,7 @@ SECURE = "http://www.mulesoft.org/schema/mule/secure-properties"
 HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
+GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -283,6 +297,10 @@ class ConfigFile:
     transforms: list[list[list[Any]]] = field(default_factory=list)
     unbounded_parallel: list[int] = field(default_factory=list)  # lines of parallel-foreach to report
     overlapping_schedulers: list[int] = field(default_factory=list)  # lines of scheduler to report
+    flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
+    autodiscoveries: list[tuple[str, int]] = field(
+        default_factory=list
+    )  # (flowRef, line) per api-gateway:autodiscovery
 
 
 class _UnsupportedError(Exception):
@@ -319,6 +337,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     variables: list[str] = []  # the open ee:set-variable elements, by variable name
     transforms: list[list[list[Any]]] = []  # the open ee:transform elements and their scripts
     parallel: list[list[Any]] = []  # the open parallel-foreach elements: [line, has maxConcurrency, calls out]
+    flow: list[str] = []  # the open top-level flow or sub-flow, by name
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -341,6 +360,15 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         ):
             for scope in parallel:
                 scope[2] = True
+        if depth == 2 and uri == CORE and local in ("flow", "sub-flow") and "name" in attributes:
+            flow[:] = [attributes["name"]]
+            config.flows.setdefault(attributes["name"], (local, False))
+        elif depth == 2:
+            flow.clear()
+        elif depth == 3 and flow and uri == HTTP and local == "listener":
+            config.flows[flow[0]] = (config.flows[flow[0]][0], True)
+        if uri == GATEWAY and local == "autodiscovery":
+            config.autodiscoveries.append((attributes.get("flowRef", ""), line))
         if uri == CORE and local == "scheduler":
             value = attributes.get("disallowConcurrentExecution")
             if value is None or value.strip().lower() == "false":
@@ -461,6 +489,26 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parser.CharacterDataHandler = text
     parser.Parse(path.read_bytes(), True)
     return config
+
+
+def deployment_properties(project: Path) -> dict[str, str]:
+    """Keys that a deployment section of pom.xml sets as application properties, such as the properties and
+    secureProperties of runtimeFabricDeployment in the mule-maven-plugin, with the section's name."""
+    try:
+        root = ET.parse(project / "pom.xml").getroot()  # noqa: S314  # the project's own POM, read only
+    except (OSError, ET.ParseError):
+        return {}
+    keys: dict[str, str] = {}
+    for section in root.iter():
+        name = section.tag.rpartition("}")[2]
+        if not name.endswith("Deployment"):
+            continue
+        for holder in section:
+            if holder.tag.rpartition("}")[2] in ("properties", "secureProperties"):
+                for item in holder:
+                    if isinstance(item.tag, str):
+                        keys.setdefault(item.tag.rpartition("}")[2], name)
+    return keys
 
 
 def _matching_files(resources: Path, name: str) -> list[Path] | None:
@@ -839,6 +887,24 @@ def check_properties(
             first.setdefault(key, (config.path, line))
             count[key] = count.get(key, 0) + 1
     unreadable = list(dict.fromkeys(unreadable))
+    deployed = deployment_properties(project)
+    by_deployment = sorted(key for key in first if key in deployed)  # a secure:: key is never a deployment key
+    found: list[Finding] = []
+    if by_deployment:
+        file, line = min(first[key] for key in by_deployment)
+        sections = sorted({deployed[key] for key in by_deployment})
+        other = ", or from an imported file that could not be read" if unreadable else ""
+        message = (
+            f"{_count(by_deployment, 'property is', 'properties are')} not defined in a property file, a "
+            f"global-property or a built-in property, but set by the deployment in pom.xml ({', '.join(sections)}): "
+            f"{_listed(by_deployment)}. A deployed application gets "
+            f"{'it' if len(by_deployment) == 1 else 'them'}. An MUnit or a local run that loads an element "
+            "using such a property does not start without a value (measured on Mule 4.9.22); the value can come "
+            f"from a test property file or systemPropertyVariables of the MUnit plugin{other}."
+        )
+        found.append(Finding(CHECK, "warning", message, file, line, rule="property"))
+        for key in by_deployment:
+            del first[key]
     if first and unreadable:
         # The keys may come from the imported files that could not be read: one finding, not one per key.
         undefined = sorted(first)
@@ -850,8 +916,8 @@ def check_properties(
             f"nor from a dependency jar in the local Maven repository ({_listed(unreadable)}), or from the "
             "deployment."
         )
-        return [Finding(CHECK, "warning", message, file, line, rule="property")], True
-    findings = []
+        return [*found, Finding(CHECK, "warning", message, file, line, rule="property")], True
+    findings = found
     for key, (file, line) in sorted(first.items(), key=lambda item: item[1]):
         source = "a secure properties file" if key.startswith("secure::") else "a property file, a global-property"
         uses = f" (used {count[key]} times)" if count[key] > 1 else ""
@@ -1427,6 +1493,45 @@ def check_concurrency(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def check_autodiscovery(configs: list[ConfigFile], unreadable: list[str]) -> list[Finding]:
+    """An api-gateway:autodiscovery whose flowRef names no flow, or a flow without an http:listener source.
+
+    configs include the files imported from dependency jars, which can hold the flow; a flowRef that names no
+    flow is not reported when an imported file could not be read.
+    """
+    flows: dict[str, tuple[str, bool]] = {}
+    for config in configs:
+        for name, flow in config.flows.items():
+            flows.setdefault(name, flow)
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies flows
+        for target, line in config.autodiscoveries:
+            if not target or "${" in target or "#[" in target:
+                continue
+            if target not in flows and unreadable:
+                continue
+            if target not in flows or flows[target][0] == "sub-flow":
+                named = "no flow in the project files" if target not in flows else "a sub-flow"
+                message = (
+                    f"flowRef '{target}' names {named}. With every flow initialised, as in a deployment, the "
+                    "application does not start (measured on Mule 4.9.22); an MUnit run without --check-all-flows "
+                    "passes. Name the flow whose source is the API's http:listener."
+                )
+            elif not flows[target][1]:
+                message = (
+                    f"flowRef '{target}' names a flow without an http:listener source. API Manager enforces policies "
+                    "only on a flow with an HTTP Listener (MuleSoft documentation), and the application starts "
+                    "without an error (measured on Mule 4.9.22). Name the flow whose source is the API's "
+                    "http:listener."
+                )
+            else:
+                continue
+            findings.append(Finding(CHECK, "error", message, config.path, line, rule="autodiscovery-flow"))
+    return findings
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -1572,6 +1677,7 @@ def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[
 # The reference that explains a rule, named once per rule: (skill, file in its references folder).
 RULE_REFERENCES = {
     "credentials-redirect": ("mule-flows", "http-and-apikit.md"),
+    "autodiscovery-flow": ("mule-flows", "http-and-apikit.md"),
     "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
@@ -1619,6 +1725,7 @@ def lint(project: Path) -> dict[str, Any]:
         if complete:
             # A configuration file that could not be read can define globals and properties: skip these checks then.
             findings += check_config_refs(configs + library_configs, external)
+            findings += check_autodiscovery(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
             findings += property_findings
     findings += check_error_handlers(configs)

@@ -1,0 +1,7 @@
+{
+  "description": "An application with api-gateway:autodiscovery and no ee: element runs on the Mule Kernel in MUnit and does not start, because the Kernel cannot load the api-gateway schema; munit_run.py must name the schema.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md", "shared/scripts/munit_run.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["mule-api-gateway.xsd", "requiredProduct"]
+}

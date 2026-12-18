@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="autodiscovery-suite"/>
+  <!-- Without Anypoint Platform credentials the policies never arrive, so gatekeeper keeps the paired listener
+       blocked with 503 (MuleSoft documentation: "each tracked resource is blocked, resulting in a 503"). -->
+  <munit:test name="paired-listener-answers-503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="path" value="/api/x"/><flow-ref name="call" target="answer"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.answer]" expected="503 "/></munit:validation>
+  </munit:test>
+  <munit:test name="unpaired-listener-answers">
+    <munit:enable-flow-sources><munit:enable-flow-source value="open"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="path" value="/open"/><flow-ref name="call" target="answer"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.answer]" expected="200 open"/></munit:validation>
+  </munit:test>
+  <!-- A flowRef to a flow without a listener does not stop the start. -->
+  <munit:test name="flow-without-listener-runs">
+    <munit:execution><flow-ref name="no-listener"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="ran"/></munit:validation>
+  </munit:test>
+</mule>

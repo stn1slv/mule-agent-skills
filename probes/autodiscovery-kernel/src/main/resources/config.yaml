@@ -1,0 +1,3 @@
+# A made-up API ID: the probe runs without Anypoint Platform credentials.
+api:
+  id: "18123456"

@@ -171,10 +171,14 @@ MUNIT37_STARTUP_ERROR = re.compile(
 # Batch is only in the Enterprise Edition (MuleSoft documentation). MUnit takes the runtime product from the
 # requiredProduct that the build writes into the packaged mule-artifact.json; mule-maven-plugin 4.10.3 wrote MULE_EE
 # for an application with an ee: element and MULE otherwise, and on the Mule Kernel an application with batch:job
-# could not load its schema (measured with MUnit 3.4.0 and 3.7.5 on Mule 4.9.9 and 4.9.22).
-BATCH_SCHEMA = re.compile(r"Can't resolve (?P<url>http://www\.mulesoft\.org/schema/mule/batch/\S+?\.xsd)")
+# could not load its schema (measured with MUnit 3.4.0 and 3.7.5 on Mule 4.9.9 and 4.9.22). The Kernel could not load
+# the schema of api-gateway:autodiscovery either, and "requiredProduct": "MULE_EE" made it start (measured with
+# MUnit 3.7.5 on Mule 4.9.22).
+EE_SCHEMA = re.compile(
+    r"Can't resolve (?P<url>http://www\.mulesoft\.org/schema/mule/(?P<module>batch|api-gateway)/\S+?\.xsd)"
+)
 KERNEL_PRODUCT = re.compile(r"Running MULE_CE |Product: MULE_CE,")
-PARAM_VALUE_ERROR = "Exception thrown for param value @ "
+PARAM_ERROR = re.compile(r"Exception thrown for param \S+ @ ")
 EXCEPTION_LINE = re.compile(r"^(?:[\w$]+\.)+[\w$]*(?:Exception|Error): (?P<text>\S.*)$")
 DEPLOYER_LOGGER = re.compile(r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication$")
 # Mule lists every configuration problem of a failed start in one exception, one "[file.xml:N]: text" per line.
@@ -415,7 +419,7 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
         # threads; read it only for a run that did not start.
         match = MUNIT37_STARTUP_ERROR.search(output)
         lines = [match.group("message").strip(), *output[match.end() :].lstrip("\r\n").splitlines()] if match else None
-        if lines and len(lines) > 1 and lines[0].startswith(PARAM_VALUE_ERROR):
+        if lines and len(lines) > 1 and PARAM_ERROR.match(lines[0]):
             # This record names the place; the exception line below it names the cause (measured with MUnit
             # 3.7.5 on Mule 4.9.22 for a missing property).
             cause = EXCEPTION_LINE.match(lines[1])
@@ -475,13 +479,18 @@ def _container_problem(output: str, offline: bool) -> tuple[Finding, bool] | Non
     return Finding(CHECK, "error", message), False
 
 
-def _batch_finding(output: str, url: str) -> Finding:
+def _ee_schema_finding(output: str, url: str, module: str) -> Finding:
     kernel = " MUnit ran the Mule Kernel (MULE_CE)." if KERNEL_PRODUCT.search(output) else ""
+    only = (
+        "Batch is only in the Enterprise Edition (MuleSoft documentation)."
+        if module == "batch"
+        else "The Mule Kernel could not load it (measured on Mule 4.9.22), and the Enterprise Edition could."
+    )
     message = (
-        f"The application did not start: Mule could not load the batch schema {url}. Batch is only in the "
-        f"Enterprise Edition (MuleSoft documentation).{kernel} MUnit takes the runtime product from the "
-        "requiredProduct that the build writes into the packaged mule-artifact.json: with mule-maven-plugin 4.10.3 "
-        "it was MULE_EE for an application with an ee: element such as ee:transform, and MULE otherwise. Set "
+        f"The application did not start: Mule could not load the {module} schema {url}. {only}{kernel} MUnit "
+        "takes the runtime product from the requiredProduct that the build writes into the packaged "
+        "mule-artifact.json: with mule-maven-plugin 4.10.3 it was MULE_EE for an application with an ee: element "
+        "such as ee:transform, and MULE otherwise. Set "
         '"requiredProduct": "MULE_EE" in mule-artifact.json, or <runtimeProduct>MULE_EE</runtimeProduct> in the '
         "munit-maven-plugin configuration; when pom.xml already sets runtimeProduct, change it there."
     )
@@ -548,9 +557,9 @@ def _startup_findings(
     too_old = _runtime_too_old(output, project) if stopped else None
     if too_old:
         return [too_old], False
-    batch = BATCH_SCHEMA.search(output) if stopped else None
-    if batch:
-        return [_batch_finding(output, batch["url"])], False
+    enterprise = EE_SCHEMA.search(output) if stopped else None
+    if enterprise:
+        return [_ee_schema_finding(output, enterprise["url"], enterprise["module"])], False
     found = _startup_problems(output, fallback=fallback)
     if found is None:
         return [], False

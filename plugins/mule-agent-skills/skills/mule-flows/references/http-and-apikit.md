@@ -194,3 +194,42 @@ MUnit starts only the flows a test needs. When a test calls the API over HTTP, e
   <munit:enable-flow-source value="get:\customers\(customerId):customers-api-config"/>
 </munit:enable-flow-sources>
 ```
+
+## API Manager autodiscovery
+
+`api-gateway:autodiscovery` pairs a flow with an API instance in API Manager. The runtime then applies the instance's policies to that flow. It is a global element and needs no Maven dependency, only its namespace:
+
+```xml
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd">
+  <api-gateway:autodiscovery apiId="${api.id}" flowRef="api-main"/>
+  <flow name="api-main">
+    <http:listener config-ref="api-httpListenerConfig" path="/api/*"/>
+    <apikit:router config-ref="api-config"/>
+  </flow>
+</mule>
+```
+
+- `apiId` is required. It is the API ID that API Manager assigned to the API instance. Read it from a property that each environment sets, and quote the value in YAML (`id: "18123456"`, see `properties-and-environments.md` of the `mule-project` skill). Do not invent the ID of a deployed environment: report a missing one as a value the team must supply. A test run still needs a value, because a missing `apiId` property stops the start; a made-up ID in the test property file or in `systemPropertyVariables` is enough.
+- `flowRef` is required. It names the flow whose source is the API's `http:listener`. MuleSoft documentation: "The referenced flow must use an HTTP Listener component. Other connectors that use HTTP as an underlying transport aren't supported for policy enforcement." The `autodiscovery-flow` rule of `mule_lint.py` checks it.
+- `ignoreBasePath` is optional and `false` by default. The schema says: for a resource-level policy, `true` matches the request path without the listener's base path (the part that replaces the wildcard of the listener path). It has an effect only when the listener path ends with a wildcard.
+- One API instance can be paired with only one autodiscovery element at a time (MuleSoft documentation).
+
+The runtime pairs with API Manager only when it starts with the platform credentials `anypoint.platform.client_id` and `anypoint.platform.client_secret`; the documentation recommends the environment's client ID and secret. On the EU control plane and on Private Cloud Edition it also needs `anypoint.platform.base_uri` and `anypoint.platform.analytics_base_uri`. These values come from the platform or the deployment, not from the application's files. In the `mule-maven-plugin`, put the client secret in `<secureProperties>` of `cloudhub2Deployment` or `runtimeFabricDeployment`: CloudHub 2.0 and Runtime Fabric encrypt those values before they store them (MuleSoft documentation). Values in `<properties>` are not encrypted.
+
+Gatekeeper blocks a paired flow until API Manager's policies are applied. MuleSoft documentation: "each tracked resource is blocked, resulting in a `503 - Service Unavailable` HTTP status code, until all API instance policies are applied". The property `anypoint.platform.gatekeeper` sets the level (`strict`, `flexible`, `disabled`); the default is `flexible` since Mule 4.1.0.
+
+What MUnit shows, measured on Mule 4.9.22 (Enterprise Edition) with MUnit 3.7.5, offline and without platform credentials (including the probes `autodiscovery` and `autodiscovery-kernel`):
+
+- A missing `apiId` property stops the start, also in a normal run.
+- In a normal run, which initialises only the flows a test uses, the autodiscovery element was not initialised. A `flowRef` to a missing flow passed, and a call to the paired listener answered 200.
+- With `--check-all-flows`, a `flowRef` to a missing flow or to a sub-flow stopped the start. A `flowRef` to a flow without a listener did not. The paired listener answered 503 with an empty body, and a listener that no autodiscovery pairs answered 200. With `--property anypoint.platform.gatekeeper=disabled`, the paired listener answered 200.
+- A test that calls the paired listener over HTTP with every flow initialised therefore needs `anypoint.platform.gatekeeper=disabled` for the test run only. Keep it out of the application's property files: the documentation says that with `disabled` "the API might receive unwanted traffic" while the policies are applied.
+- The Mule Kernel could not load the `api-gateway` schema, so an application without an `ee:` element did not start in MUnit. `"requiredProduct": "MULE_EE"` in `mule-artifact.json` made it start (see `pom-and-artifact.md` of the `mule-project` skill).

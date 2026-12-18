@@ -10,7 +10,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 NAMESPACES = (
     'xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" '
     'xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" '
-    'xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"'
+    'xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" '
+    'xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"'
 )
 
 
@@ -1355,3 +1356,71 @@ def test_parallel_and_scheduler_edges(project):
     config(project, body)
     assert [f["line"] for f in findings(project, "parallel-unbounded")] == [3]  # the outer loop only
     assert findings(project, "scheduler-overlap") == []
+
+
+API_FLOW = '<flow name="api-main">\n<http:listener config-ref="listener" path="/api/*"/>\n<logger/>\n</flow>'
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(API_FLOW, None, id="flow with a listener"),
+        pytest.param(
+            '<flow name="api-main">\n<logger/>\n</flow>', "a flow without an http:listener source", id="no listener"
+        ),
+        pytest.param('<sub-flow name="api-main">\n<logger/>\n</sub-flow>', "a sub-flow", id="sub-flow"),
+        pytest.param('<flow name="other">\n<logger/>\n</flow>', "no flow", id="missing flow"),
+    ],
+)
+def test_autodiscovery_must_name_the_flow_with_the_listener(project, body, expected):
+    config(project, f'<api-gateway:autodiscovery apiId="1" flowRef="api-main"/>\n{body}')
+    result = findings(project, "autodiscovery-flow")
+    if expected is None:
+        assert result == []
+    else:
+        [finding] = result
+        assert (finding["severity"], finding["line"]) == ("error", 2)
+        assert f"flowRef 'api-main' names {expected}" in finding["message"]
+
+
+def test_autodiscovery_with_an_unreadable_import_skips_only_a_missing_flow(project):
+    config(
+        project,
+        '<import file="gone.xml"/>\n<api-gateway:autodiscovery apiId="1" flowRef="from-gone"/>\n'
+        '<api-gateway:autodiscovery apiId="2" flowRef="helper"/>\n<sub-flow name="helper">\n<logger/>\n</sub-flow>',
+    )
+    [finding] = findings(project, "autodiscovery-flow")
+    assert finding["line"] == 4
+    assert "flowRef 'helper' names a sub-flow" in finding["message"]
+
+
+@pytest.mark.parametrize("target", ["${api.flow}", "#[vars.flow]"])
+def test_autodiscovery_with_an_expression_or_placeholder_is_not_checked(project, target):
+    config(
+        project,
+        f'<api-gateway:autodiscovery apiId="1" flowRef="{target}"/>\n<global-property name="api.flow" value="x"/>',
+    )
+    assert findings(project, "autodiscovery-flow") == []
+
+
+def test_a_property_set_by_the_deployment_in_the_pom_is_one_warning_that_names_it(project):
+    pom = project / "pom.xml"
+    text = pom.read_text(encoding="utf-8").replace(
+        "<extensions>true</extensions>",
+        "<extensions>true</extensions><configuration><runtimeFabricDeployment><properties><apiID>${MULE_API_ID}"
+        "</apiID></properties><secureProperties><anypoint.platform.client_secret>${S}</anypoint.platform.client_secret>"
+        "</secureProperties></runtimeFabricDeployment></configuration>",
+        1,
+    )
+    pom.write_text(text, encoding="utf-8")
+    config(
+        project,
+        '<flow name="a">\n<logger message="${apiID} ${anypoint.platform.client_secret} ${other.key}"/>\n</flow>',
+    )
+    result = findings(project, "property")
+    assert len(result) == 2
+    assert result[0]["message"].startswith(
+        "2 properties are not defined in a property file, a global-property or a built-in property, but set by "
+        "the deployment in pom.xml (runtimeFabricDeployment): anypoint.platform.client_secret, apiID."
+    )
+    assert result[1]["message"].startswith("Property 'other.key' is not defined")
