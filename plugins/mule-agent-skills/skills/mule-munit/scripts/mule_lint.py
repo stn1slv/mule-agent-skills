@@ -25,11 +25,16 @@ cheap to find before Maven runs:
   dependency jars, and property files that a jar holds, count too.
   Warning: deployment properties can supply a key. One warning per key; when
   an imported file cannot be read, one warning lists every missing key.
+  A property file that matches nothing is a warning and stops the key check:
+  unless the runtime supplies it, the application does not start (measured
+  on Mule 4.9.22). The message names a parent POM missing from the local
+  repository, whose dependencies were then not read.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
   DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
   in the jar of a dependency (also one from a parent POM) in the local Maven
   repository. Warning: a dependency that is not there can supply the module. One warning per module, at its
-  first import. An imported module name with a hyphen is an error: DataWeave
+  first import; when a parent POM is missing from the local repository, one
+  warning lists the modules and names that parent. An imported module name with a hyphen is an error: DataWeave
   cannot parse it. Inline DataWeave is the text of
   the ee: elements and ``#[...]`` expressions. The module list is the one of
   DataWeave 2.9, the version in Mule 4.9: on an older Mule 4 runtime a module
@@ -756,10 +761,19 @@ def check_properties(
                     unreadable.append(f"{name} (named in {config.path})")  # like an import that cannot be read
                     continue
                 if not files:
-                    reason = "uses a placeholder that cannot be matched" if files is None else "matches no file"
+                    if files is None:
+                        where = "uses a placeholder that cannot be matched in src/main/resources or src/test/resources"
+                    else:
+                        where = (
+                            "matches no file in src/main/resources, src/test/resources or a dependency jar in the "
+                            "local Maven repository"
+                        )
+                        parent = missing_parent(project)
+                        if parent:
+                            where += f" (the parent POM {parent} is not there, so its dependencies were not read)"
                     message = (
-                        f"Property file '{name}' {reason} in src/main/resources or src/test/resources, "
-                        "so property keys were not checked."
+                        f"Property file '{name}' {where}, so property keys were not checked. Unless the runtime "
+                        "supplies the file, the application does not start."
                     )
                     problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
                     continue
@@ -986,6 +1000,19 @@ def _pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
     return chain
 
 
+def missing_parent(project: Path) -> str | None:
+    """groupId:artifactId:version of the first parent POM that is neither next to the project nor in the local
+    Maven repository; None when every parent was found."""
+    chain = _pom_chain(project / "pom.xml", _local_repository())
+    if not chain:
+        return None
+    ns = chain[-1].tag[: chain[-1].tag.index("}") + 1] if chain[-1].tag.startswith("{") else ""
+    parent = chain[-1].find(f"{ns}parent")
+    if parent is None or len(chain) >= 10:
+        return None
+    return ":".join((parent.findtext(f"{ns}{name}") or "").strip() for name in ("groupId", "artifactId", "version"))
+
+
 def _artifact_id(pom: Path) -> str:
     with contextlib.suppress(OSError, ET.ParseError):
         root = ET.parse(pom).getroot()  # noqa: S314  # a POM, read only
@@ -1113,9 +1140,22 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             unknown.setdefault(module, (file, first + offset))
             uses[module] = uses.get(module, 0) + 1
     supplied = dependency_modules(project) if unknown else set()
-    for module, (file, line) in sorted(unknown.items(), key=lambda item: item[1]):
-        if module in supplied:
-            continue  # a dependency jar in the local Maven repository holds it
+    missing = [(m, where) for m, where in sorted(unknown.items(), key=lambda item: item[1]) if m not in supplied]
+    parent = missing_parent(project) if missing else None
+    if parent:  # the dependencies that the parent declares are not known: one finding names the reason
+        names = ", ".join(f"'{module}'" for module, _ in missing[:10])
+        more = f" and {len(missing) - 10} more" if len(missing) > 10 else ""
+        file, line = missing[0][1]
+        message = (
+            f"DataWeave modules {names}{more} are not in the DataWeave 2.9 standard library, in src/main/resources "
+            f"or in a dependency jar in the local Maven repository. The parent POM {parent} is not in the local "
+            "repository either, so the dependencies it declares were not read. Build or download the parent "
+            "(for example mvn validate with access to its repository) and run the check again; unless a "
+            "dependency supplies these modules, the scripts that import them fail when they run."
+        )
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+        missing = []
+    for module, (file, line) in missing:
         count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
         message = (
             f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "

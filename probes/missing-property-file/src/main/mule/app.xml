@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <!-- A configuration-properties file that the application does not hold: the application does not start. -->
+  <configuration-properties file="config/absent.yaml"/>
+  <flow name="hello"><set-payload value="#['ok']"/></flow>
+</mule>

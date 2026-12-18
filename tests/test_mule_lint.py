@@ -1242,3 +1242,31 @@ def test_a_variable_set_only_by_a_resource_script_counts(project):
     write(project, "src/main/resources/dw/a.dwl", '%dw 2.0\n---\n"A"\n')
     config(project, transform('<ee:set-variable variableName="a" resource="dw/a.dwl"/>' + set_variable("b", "vars.a")))
     assert [f["line"] for f in findings(project, "transform-variable")] == [3]
+
+
+MISSING_PARENT_POM = (
+    '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+    "<artifactId>gone</artifactId><version>9</version><relativePath/></parent><artifactId>app</artifactId></project>"
+)
+
+
+def test_modules_unknown_because_the_parent_pom_is_missing_give_one_finding(project, tmp_path, monkeypatch):
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={tmp_path / 'repo'}")
+    write(project, "pom.xml", MISSING_PARENT_POM)
+    first = "#[import lib::One output json --- {}]"
+    second = "#[import lib::Two output json --- {}]"
+    config(project, f'<flow name="a">\n<logger message="{first}"/>\n<logger message="{second}"/>\n</flow>')
+    [finding] = findings(project, "dw-module")
+    assert "'lib::One', 'lib::Two'" in finding["message"]
+    assert "parent POM com.example:gone:9 is not in the local repository" in finding["message"]
+    assert finding["line"] == 3
+
+
+def test_a_property_file_that_matches_nothing_names_where_it_was_looked_for(project, tmp_path, monkeypatch):
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={tmp_path / 'repo'}")
+    write(project, "pom.xml", MISSING_PARENT_POM)
+    config(project, '<configuration-properties file="absent.yaml"/>\n<flow name="a"><logger message="${x}"/></flow>')
+    [finding] = [f for f in mule_lint.lint(project)["findings"] if f["rule"] == "property"]
+    assert "a dependency jar in the local Maven repository" in finding["message"]
+    assert "the parent POM com.example:gone:9 is not there" in finding["message"]
+    assert "the application does not start" in finding["message"]
