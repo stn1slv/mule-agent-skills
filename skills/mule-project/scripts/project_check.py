@@ -43,7 +43,8 @@ global-property sets the environment property to it. It reports:
 - plain-secret (warning): a key named like a secret (password, secret, token,
   apikey, client secret, secret key, private or access key) with a literal value
   that looks generated (16 or more characters with lower case letters, upper
-  case letters and digits; not a URL, a key file name or a sentence) in a
+  case letters and digits; not a URL, a path with a query string, a key file
+  name or a sentence) in a
   plain property file under src/main/resources: the secret is stored in the
   application. Files in src/test/resources are not
   checked. A global-property with such a name and value is reported too, also
@@ -205,8 +206,9 @@ KEY_NAME = re.compile(
 ENCRYPTING_DEPLOYMENTS = ("cloudhub2Deployment", "runtimeFabricDeployment")
 # Folders that hold build output or copies, not the project's own POM files.
 NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-project", "bin"}
-# Values that name a file, a URL or a sentence, not a secret.
-NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s", re.IGNORECASE)
+# Values that name a file, a URL, a path with a query string or a sentence, not a secret. A Base64 secret has no
+# "?" before its end, so "/?name=" marks a path such as "sap/opu/odata/srv/?sap-client=100".
+NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s|/\?[A-Za-z_][\w.-]*=", re.IGNORECASE)
 SUMMARY_MIN = 5  # an environment file that lacks this many keys, and at least half, gets one finding
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
 BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")

@@ -1308,6 +1308,13 @@ def test_a_generated_looking_secret_in_a_plain_file_is_a_warning(tmp_path):
         pytest.param('oauth.token: "https://login.example.com/AbCd1234efGh/oauth2/token"', False, id="url"),
         pytest.param('sftp.privateKey: "certs/MyApp-Prod-Key2.pem"', False, id="key file"),
         pytest.param('db.password: "Set in Runtime Manager 1 Please"', False, id="sentence"),
+        pytest.param(
+            'sap.endpoints.get-x-csrf-token: "sap/opu/odata/SAP/API_V2_SRV/?sap-client=100"',
+            False,
+            id="path with query",
+        ),
+        pytest.param('auth.token: "/sap/bc/Rest/Get_Token1/?client=100"', False, id="absolute path with query"),
+        pytest.param('aws.secretKey: "wJalr/XUtnFEMI/2K7MDENG/bPxRfiCY"', True, id="secret with slashes"),
         pytest.param('auth.token: "Bearer eyJhbGciOiJIUzI1NiJ9abc"', True, id="bearer value"),
         pytest.param('aws.secretKey: "wJalrXUtnFEMI2K7MDENGbPxRfiCY"', True, id="secret key"),
     ],
