@@ -167,6 +167,77 @@ def test_an_unreadable_import_gives_one_finding_per_rule(project):
     assert ": first.key, second.key." in props["message"]
 
 
+@pytest.mark.parametrize(
+    ("entry", "inside"),
+    [
+        ("common/lib.yaml", True),
+        ("/etc/lib.yaml", False),
+        ("../lib.yaml", False),
+        ("common/../../lib.yaml", False),
+        ("common\\..\\lib.yaml", False),
+        ("META-INF/lib.yaml", False),
+        ("common/", False),
+    ],
+)
+def test_a_jar_entry_never_leaves_the_library_folder(tmp_path, entry, inside):
+    target = mule_lint._library_target(tmp_path, entry)
+    assert (target is not None) is inside
+    if target is not None:
+        assert target.is_relative_to(tmp_path.resolve())
+
+
+def test_a_missing_property_file_of_a_library_file_keeps_the_check_complete(project, tmp_path, monkeypatch):
+    library_xml = f'<mule {NAMESPACES}><configuration-properties file="absent/lib.yaml"/></mule>'
+    _library_jar(project, tmp_path, monkeypatch, {"common-config.xml": library_xml})
+    config(project, '<import file="common-config.xml"/>\n<flow name="a"><logger message="${lib.host}"/></flow>')
+    result = mule_lint.lint(project)
+    assert result["complete"] is True
+    [props] = [f for f in result["findings"] if f["rule"] == "property"]
+    assert props["message"].startswith("1 property is not defined")
+    assert "absent/lib.yaml (named in common-lib-1.0.0-mule-plugin.jar!/common-config.xml)" in props["message"]
+    assert "mule-lint-" not in props["message"]
+
+
+def test_the_projects_own_dependencies_come_before_the_parents(project, tmp_path, monkeypatch):
+    import zipfile
+
+    repository = tmp_path / "repo"
+    for artifact in ("from-parent", "from-project"):
+        folder = repository / "com" / "example" / artifact / "1.0.0"
+        folder.mkdir(parents=True)
+        with zipfile.ZipFile(folder / f"{artifact}-1.0.0.jar", "w") as jar:
+            jar.writestr("x.txt", "x")
+    parent = repository / "com" / "example" / "parent" / "1.0.0"
+    parent.mkdir(parents=True)
+    (parent / "parent-1.0.0.pom").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>com.example</groupId><artifactId>parent</artifactId>'
+        "<version>1.0.0</version><dependencies><dependency><groupId>com.example</groupId>"
+        "<artifactId>from-parent</artifactId><version>1.0.0</version></dependency></dependencies></project>",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><groupId>com.example</groupId>'
+        "<artifactId>parent</artifactId><version>1.0.0</version><relativePath/></parent><artifactId>app</artifactId>"
+        "<dependencies><dependency><groupId>com.example</groupId><artifactId>from-project</artifactId>"
+        "<version>1.0.0</version></dependency></dependencies></project>",
+    )
+    assert [jar.name for jar in mule_lint.dependency_jars(project)] == [
+        "from-project-1.0.0.jar",
+        "from-parent-1.0.0.jar",
+    ]
+
+
+def test_an_import_missing_twice_is_listed_once(project):
+    config(project, '<import file="gone.xml"/>\n<flow name="a"><http:request config-ref="one" path="/"/></flow>')
+    config(project, '<import file="gone.xml"/>', "b.xml")
+    [refs] = findings(project, "config-ref")
+    assert "from 1 imported file that could be read neither" in refs["message"]
+    assert "(gone.xml)" in refs["message"]
+
+
 def test_config_refs_follow_nested_imports_and_ignore_files_outside_the_project(project):
     config(project, '<import file="first.xml"/>\n<import file="../../../outside.xml"/>')
     write(project, "src/main/resources/first.xml", f'<mule {NAMESPACES}><import file="second.xml"/></mule>')

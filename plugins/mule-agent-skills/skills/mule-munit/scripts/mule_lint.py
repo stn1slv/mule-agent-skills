@@ -578,10 +578,14 @@ def _read_imports(
                 unreadable.append(name)
             continue
         seen.add(f"jar:{entry}")
-        copy = library.path / entry
-        with contextlib.suppress(OSError, zipfile.BadZipFile, KeyError), zipfile.ZipFile(jars[entry]) as archive:
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            copy.write_bytes(archive.read(entry))
+        copy = _library_target(library.path, entry)
+        copied = False
+        if copy is not None:
+            with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jars[entry]) as archive:
+                copied = _copy_entry(archive, entry, copy)
+        if copy is None or not copied:
+            unreadable.append(name)
+            continue
         try:
             parsed_library = parse_config(copy, library.path)
         except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError):
@@ -590,7 +594,31 @@ def _read_imports(
         parsed_library.path = f"{jars[entry].name}!/{entry}"
         library_configs.append(parsed_library)
         pending += parsed_library.imports
-    return found, library_configs, unreadable
+    return found, library_configs, list(dict.fromkeys(unreadable))
+
+
+# A jar entry larger than this is not copied: configuration and property files are small.
+LIBRARY_ENTRY_LIMIT = 5 * 1024 * 1024
+
+
+def _library_target(library: Path, entry: str) -> Path | None:
+    """Where a jar entry goes in the library folder; None for an entry that could leave it or is not a file."""
+    if entry.startswith(("/", "META-INF/")) or entry.endswith("/") or "\\" in entry or ".." in entry.split("/"):
+        return None
+    target = (library / entry).resolve()
+    return target if target.is_relative_to(library.resolve()) else None
+
+
+def _copy_entry(archive: zipfile.ZipFile, entry: str, target: Path) -> bool:
+    """Copy one jar entry; False when it is too large or cannot be written, such as a file where a folder is."""
+    try:
+        if archive.getinfo(entry).file_size > LIBRARY_ENTRY_LIMIT:
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(archive.read(entry))
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return False
+    return True
 
 
 def _jar_entries(project: Path, library: Path) -> dict[str, Path]:
@@ -600,13 +628,13 @@ def _jar_entries(project: Path, library: Path) -> dict[str, Path]:
     for jar in dependency_jars(project):
         with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
             for entry in archive.namelist():
-                if entry.startswith("META-INF/") or entry.endswith("/") or ".." in entry.split("/"):
+                target = _library_target(library, entry)
+                if target is None:
                     continue
                 if entry.endswith(".xml"):
                     entries.setdefault(entry, jar)
-                elif entry.lower().endswith(PROPERTY_SUFFIXES) and not (library / entry).exists():
-                    (library / entry).parent.mkdir(parents=True, exist_ok=True)
-                    (library / entry).write_bytes(archive.read(entry))
+                elif entry.lower().endswith(PROPERTY_SUFFIXES) and not target.exists():
+                    _copy_entry(archive, entry, target)
     return entries
 
 
@@ -679,8 +707,10 @@ def check_properties(
     plain: set[str] = set(BUILT_IN_PROPERTIES)
     secure: set[str] = set()
     problems: list[Finding] = []
+    unreadable = list(unreadable or [])
     for config in configs + (library_configs or []):
         plain |= config.global_properties
+        from_jar = "!/" in config.path
         for names, target in ((config.property_files, plain), (config.secure_files, secure)):
             for name in names:
                 files = _matching_files(resources, name)
@@ -689,6 +719,9 @@ def check_properties(
                 if files == [] and library is not None:
                     library.entries()  # copies the property files of the dependency jars
                     files = _matching_files(library.path, name)
+                if not files and from_jar:
+                    unreadable.append(f"{name} (named in {config.path})")  # like an import that cannot be read
+                    continue
                 if not files:
                     reason = "uses a placeholder that cannot be matched" if files is None else "matches no file"
                     message = (
@@ -699,7 +732,13 @@ def check_properties(
                     continue
                 for path in files:
                     keys = _keys_or_error(path)
-                    if isinstance(keys, str):
+                    shown = None
+                    if library is not None and path.resolve().is_relative_to(library.path):
+                        shown = f"{path.resolve().relative_to(library.path).as_posix()} in a dependency jar"
+                    in_jar = shown is not None
+                    if isinstance(keys, str) and (from_jar or in_jar):
+                        unreadable.append(shown or name)  # a library file: like an import that cannot be read
+                    elif isinstance(keys, str):
                         message = (
                             f"Property file '{_relative(project, path)}' could not be read ({keys}), so property keys "
                             "were not checked."
@@ -720,6 +759,7 @@ def check_properties(
                 continue
             first.setdefault(key, (config.path, line))
             count[key] = count.get(key, 0) + 1
+    unreadable = list(dict.fromkeys(unreadable))
     if first and unreadable:
         # The keys may come from the imported files that could not be read: one finding, not one per key.
         undefined = sorted(first)
@@ -957,7 +997,8 @@ def dependency_jars(project: Path) -> list[Path]:
             )
             for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency")
         )
-        dependencies += [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
+        # The nearest POM's dependencies come first, as on the classpath: the first jar with an entry wins.
+        dependencies[:0] = [(d, ns) for d in root.findall(f"{ns}dependencies/{ns}dependency")]
     if chain:  # project.* names the project itself, with values it inherits from its parent
         ns = chain[0].tag[: chain[0].tag.index("}") + 1] if chain[0].tag.startswith("{") else ""
         for name in ("groupId", "version"):
@@ -987,12 +1028,21 @@ def dependency_jars(project: Path) -> list[Path]:
         folder = repository.joinpath(*group.split("."), artifact)
         # A version that cannot be resolved here, such as one from a parent POM that is not in the local
         # repository: every local version of the artifact is read.
-        versions = [version] if version and "${" not in version else sorted(p.name for p in _folders(folder))
+        versions = (
+            [version]
+            if version and "${" not in version
+            else sorted((p.name for p in _folders(folder)), key=_version_key, reverse=True)  # newest first
+        )
         for found in versions:
             jar = folder / found / (f"{artifact}-{found}" + (f"-{classifier}" if classifier else "") + ".jar")
             if jar.is_file():
                 jars.append(jar)
     return jars
+
+
+def _version_key(version: str) -> tuple[tuple[int, ...], str]:
+    numbers = tuple(int(part) for part in re.findall(r"\d+", version.split("-")[0]))
+    return numbers, version
 
 
 def _folders(folder: Path) -> list[Path]:
@@ -1409,7 +1459,7 @@ def lint(project: Path) -> dict[str, Any]:
         else:
             configs.append(parsed)
     with tempfile.TemporaryDirectory(prefix="mule-lint-") as folder:
-        library = _Library(project, Path(folder))
+        library = _Library(project, Path(folder).resolve())  # resolved, as the copies are
         found, library_configs, external = _read_imports(project, configs, library)
         for parsed in found:
             if isinstance(parsed, Finding):
