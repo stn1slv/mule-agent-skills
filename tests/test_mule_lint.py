@@ -1649,3 +1649,39 @@ def test_an_http_request_without_the_teams_timeout_is_a_warning(project, setting
         [finding] = result
         assert finding["severity"] == "warning"
         assert expected in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("scope", "expected"),
+    [
+        pytest.param('<http:request config-ref="c" method="GET" path="/"/>', "every error", id="get"),
+        pytest.param('<logger/><http:request config-ref="c" method="POST" path="/"/>', "duplicate", id="post"),
+        pytest.param(
+            '<try><http:request config-ref="c" method="POST" path="/"/><error-handler>'
+            '<on-error-continue type="HTTP:BAD_REQUEST"><logger/></on-error-continue></error-handler></try>',
+            None,
+            id="filtered",
+        ),
+        pytest.param(
+            '<http:request config-ref="c" method="GET" path="/"><http:response-validator>'
+            '<http:success-status-code-validator values="200..499"/></http:response-validator></http:request>',
+            None,
+            id="own validator",
+        ),
+        pytest.param('<flow-ref name="call"/>', None, id="flow-ref"),
+    ],
+)
+def test_a_retry_of_every_error_of_a_request_is_a_warning(project, scope, expected):
+    config(
+        project,
+        '<http:request-config name="c"/>\n<flow name="a">\n'
+        f'<until-successful maxRetries="2">{scope}</until-successful>\n</flow>\n'
+        '<sub-flow name="call"><logger/></sub-flow>',
+    )
+    result = findings(project, "retry-unfiltered")
+    if expected is None:
+        assert result == []
+    else:
+        [finding] = result
+        assert (finding["line"], finding["severity"]) == (4, "warning")
+        assert expected in finding["message"]

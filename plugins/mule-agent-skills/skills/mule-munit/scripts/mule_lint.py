@@ -105,6 +105,12 @@ cheap to find before Maven runs:
   Warning: it starts every item at once (measured on Mule 4.9.9), so a large
   collection opens as many calls at the same time.
 
+- ``retry-unfiltered``: an ``until-successful`` that holds an
+  ``http:request`` and no ``try``. Warning: it retries every error, also a 4xx
+  that a retry cannot fix, and ends with ``MULE:RETRY_EXHAUSTED`` (measured on
+  Mule 4.9.9). A request with its own ``http:response-validator`` is not
+  judged. The message adds the duplicate risk of a POST or PATCH.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -356,6 +362,8 @@ class ConfigFile:
     # Per flow or sub-flow: its http:request calls as (config-ref, responseTimeout, line), and the flows it calls
     flow_requests: dict[str, list[tuple[str | None, str | None, int]]] = field(default_factory=dict)
     flow_calls: dict[str, list[str]] = field(default_factory=dict)
+    # Per until-successful that retries an http:request on every error: (line, the requests' methods)
+    unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
@@ -396,6 +404,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parallel: list[list[Any]] = []  # the open parallel-foreach elements: [line, has maxConcurrency, calls out]
     flow: list[str] = []  # the open top-level flow or sub-flow, by name
     consumer: list[str] = []  # the open kafka:consumer-config, by name
+    # The open until-successful scopes: [line, has a try, methods of requests without a response validator]
+    retries: list[list[Any]] = []
+    request_methods: list[str] = []  # the method of each open http:request inside a retry scope
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -444,6 +455,15 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                     line,
                 )
             )
+        if uri == CORE and local == "until-successful":
+            retries.append([line, False, []])
+        elif retries and uri == CORE and local == "try":
+            retries[-1][1] = True
+        elif retries and uri == HTTP and local == "request":
+            request_methods.append(attributes.get("method", "GET"))
+            retries[-1][2].append(request_methods[-1])
+        elif retries and uri == HTTP and local == "response-validator" and parent == HTTP + SEPARATOR + "request":
+            retries[-1][2].pop()  # the request decides which statuses fail: not judged
         if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
             config.default_response_timeout = attributes["defaultResponseTimeout"]
         if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
@@ -549,6 +569,14 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             request_config.pop()
         elif tag == EE + SEPARATOR + "transform":
             config.transforms.append(transforms.pop())
+        elif tag == CORE + SEPARATOR + "until-successful" and retries:
+            scope_line, has_try, methods = retries.pop()
+            if methods and not has_try:
+                config.unfiltered_retries.append((scope_line, methods))
+            if retries and has_try:
+                retries[-1][1] = True
+        elif tag == HTTP + SEPARATOR + "request" and request_methods:
+            request_methods.pop()
         elif tag == CORE + SEPARATOR + "parallel-foreach":
             line, bounded, calls = parallel.pop()
             if calls and not bounded:
@@ -1802,6 +1830,28 @@ def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[s
     return findings
 
 
+def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
+    """An until-successful around an http:request without a try inside: every error is retried, a 4xx too."""
+    findings = []
+    for config in configs:
+        for line, methods in config.unfiltered_retries:
+            unsafe = sorted({m.upper() for m in methods if m.upper() in ("POST", "PATCH")})
+            duplicate = (
+                f" A {' or '.join(unsafe)} that timed out may already have been applied, so a retry can create a "
+                "duplicate unless the target ignores repeats."
+                if unsafe
+                else ""
+            )
+            message = (
+                "This until-successful retries its http:request on every error, also on a 4xx that a retry cannot "
+                "fix, and after the last try the flow gets MULE:RETRY_EXHAUSTED instead of the HTTP error "
+                "(measured on Mule 4.9.9). Catch the errors that a retry cannot fix inside the scope with a try and "
+                f"on-error-continue, and raise them after it.{duplicate}"
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered"))
+    return findings
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -2024,6 +2074,7 @@ RULE_REFERENCES = {
     "autodiscovery-flow": ("mule-flows", "http-and-apikit.md"),
     "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
+    "retry-unfiltered": ("mule-flows", "error-handling.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
@@ -2099,6 +2150,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_kafka_poll_timeouts(configs, values)
     findings += check_http_timeouts(configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
+    findings += check_unfiltered_retries(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_error_fields(configs, project)
