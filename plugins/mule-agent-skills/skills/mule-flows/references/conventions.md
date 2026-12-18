@@ -28,7 +28,8 @@ The user's request wins over all three when it asks for something specific. A te
 | `logging.correlation-id-outbound` | `always` | Outbound calls pass the correlation ID on. |
 | `resilience.http-timeout` | `from-properties` | Every HTTP request has an explicit response timeout, read from a property (rule RES-01). |
 | `messaging.vm-queues` | `false` | Do not add VM queues. |
+| `messaging.kafka-producer-ack` | `ALL` | The weakest `producerAck` a Kafka producer connection may use (`ALL`, `LEADER` or `NONE`); `mule_lint.py` reports a weaker one. `NONE` turns the check off. |
 
 Messaging rules: every scheduler disallows concurrent execution (MSG-01); Kafka producers enable idempotence and wait for all replicas (MSG-02); Kafka consumers read only committed messages (MSG-03).
 
-The lint does not enforce these settings. Check them yourself before you finish.
+The lint reports a scheduler without `disallowConcurrentExecution` (`scheduler-overlap`) and a Kafka producer connection whose `producerAck` is weaker than `messaging.kafka-producer-ack` (`kafka-producer-ack`). It does not check idempotence or the consumers' isolation level. Check those yourself before you finish.
