@@ -135,7 +135,10 @@ configurations are created, and some connectors may open connections then
 --property are written into the copy's MUnit configuration, so they win over
 the pom and global-property elements, and over a -D option in the plugin's
 <argLines> (measured with MUnit 3.7.5 for the environment property).
-The copy has no coverage limit and no pinned suite. A start resolves the
+The copy has no coverage limit and no pinned suite. When only a parent POM
+declares the munit-maven-plugin, the copy declares it too, and its parent
+reference points at the project's parent file (measured with Maven offline:
+the plugin then came from the parent's pluginManagement). A start resolves the
 ${...} placeholders, not p() calls in expressions, which run only in a flow. Values of --property are
 masked in the output. Use --start only for environments whose settings may be
 used from this machine.
@@ -167,7 +170,7 @@ from pathlib import Path
 from typing import Any
 
 import conventions
-from mule_lint import _local_file, read_property_keys
+from mule_lint import _local_file, _local_repository, _pom_walk, read_property_keys
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
 
@@ -1611,14 +1614,61 @@ def check_artifact(project: Path) -> list[Finding]:
 # ---------------------------------------------------------------- start
 
 
-def _start_pom(pom: Path, properties: dict[str, str]) -> None:
-    """Write the properties into the MUnit plugin's systemPropertyVariables of a copied pom."""
+def _munit_in_parents(project: Path) -> bool | None:
+    """Whether a parent POM declares the munit-maven-plugin (in plugins or pluginManagement); None when a parent
+    is neither next to the project nor in the local Maven repository."""
+    chain, missing = _pom_walk(project / "pom.xml", _local_repository())
+    for parent in chain[1:]:
+        if any(plugin.findtext(POM + "artifactId") == "munit-maven-plugin" for plugin in parent.iter(POM + "plugin")):
+            return True
+    return None if missing else False
+
+
+def _keep_parent(root: ET.Element, project: Path, pom: Path) -> None:
+    """Point the copied pom's parent at the project's parent file: the copy lives in another folder."""
+    parent = root.find(POM + "parent")
+    if parent is None:
+        return
+    element = parent.find(POM + "relativePath")
+    relative = "../pom.xml" if element is None else (element.text or "").strip()
+    if not relative:
+        return  # an empty relativePath: only the local repository
+    original = project / relative
+    original = original / "pom.xml" if original.is_dir() else original
+    if not original.is_file():
+        return
+    if element is None:
+        element = ET.SubElement(parent, POM + "relativePath")
+    element.text = os.path.relpath(original.resolve(), pom.parent.resolve())
+
+
+def _start_pom(pom: Path, properties: dict[str, str], project: Path | None = None) -> None:
+    """Write the properties into the MUnit plugin's systemPropertyVariables of a copied pom. When only a parent
+    POM declares the plugin, declare it in the copy too, so the properties reach it."""
     ET.register_namespace("", POM[1:-1])
     tree = ET.parse(pom)  # noqa: S314  # the project's own pom, in a throwaway copy
-    active = tree.getroot().findall(f"{POM}build/{POM}plugins/{POM}plugin")  # not pluginManagement or profiles
+    root = tree.getroot()
+    if project is not None:
+        _keep_parent(root, project, pom)
+    active = root.findall(f"{POM}build/{POM}plugins/{POM}plugin")  # not pluginManagement or profiles
     plugin = next((p for p in active if p.findtext(POM + "artifactId") == "munit-maven-plugin"), None)
     if plugin is None:
-        raise UsageError("pom.xml has no munit-maven-plugin, so the application cannot be started with MUnit.")
+        inherited = _munit_in_parents(project) if project is not None else False
+        if inherited is None:
+            raise UsageError(
+                "pom.xml has no munit-maven-plugin, and its parent POM is neither next to the project nor in the "
+                "local Maven repository, so the application cannot be started with MUnit. Build or install the "
+                "parent first."
+            )
+        if not inherited:
+            raise UsageError("pom.xml has no munit-maven-plugin, so the application cannot be started with MUnit.")
+        build = root.find(POM + "build")
+        build = ET.SubElement(root, POM + "build") if build is None else build
+        plugins = build.find(POM + "plugins")
+        plugins = ET.SubElement(build, POM + "plugins") if plugins is None else plugins
+        plugin = ET.SubElement(plugins, POM + "plugin")  # the version and executions come from the parent
+        ET.SubElement(plugin, POM + "groupId").text = "com.mulesoft.munit.tools"
+        ET.SubElement(plugin, POM + "artifactId").text = "munit-maven-plugin"
     configuration = plugin.find(POM + "configuration")
     if configuration is None:
         configuration = ET.SubElement(plugin, POM + "configuration")
@@ -1663,7 +1713,7 @@ def start(
             shutil.copytree(project / "src" / "test" / "resources", work / "src" / "test" / "resources")
         (work / "src" / "test" / "munit").mkdir(parents=True)
         (work / "src" / "test" / "munit" / "project-check-start.xml").write_text(START_SUITE, encoding="utf-8")
-        _start_pom(work / "pom.xml", {env_property: env, **properties})
+        _start_pom(work / "pom.xml", {env_property: env, **properties}, project)
         # The secrets also go to the runner, so it masks them before it shortens a message.
         result = run_tests(work, maven, offline=offline, check_all_flows=True, test=None, properties=secret)
     except MavenEnvironmentError as err:

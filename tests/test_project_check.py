@@ -1405,3 +1405,45 @@ def test_properties_without_any_property_file_say_nothing_was_checked(tmp_path, 
     assert finding["severity"] == "warning"
     assert "no property file was checked" in finding["message"]
     assert expected in finding["message"]
+
+
+PARENT_POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version><packaging>pom</packaging>
+  <build><pluginManagement><plugins><plugin>
+    <groupId>com.mulesoft.munit.tools</groupId><artifactId>munit-maven-plugin</artifactId><version>3.7.5</version>
+  </plugin></plugins></pluginManagement></build>
+</project>
+"""
+CHILD_POM = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <parent><groupId>com.example</groupId><artifactId>parent</artifactId><version>1.0.0</version></parent>
+  <artifactId>app</artifactId>
+</project>
+"""
+
+
+def test_start_declares_the_munit_plugin_of_a_parent_pom_and_keeps_the_parent(tmp_path, monkeypatch):
+    (tmp_path / "pom.xml").write_text(PARENT_POM, encoding="utf-8")
+    root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
+    seen: dict[str, str] = {}
+
+    def fake_run(work: Path, maven: list[str], **options: Any) -> dict[str, Any]:  # noqa: ANN401
+        seen["pom"] = (work / "pom.xml").read_text(encoding="utf-8")
+        seen["parent"] = str((work / "../../../pom.xml").resolve())
+        return {"status": "passed", "findings": []}
+
+    monkeypatch.setattr(project_check, "run_tests", fake_run)
+    result = project_check.check(root, starts=["prod"], maven=["mvn"])
+    assert result["starts"] == [{"environment": "prod", "status": "started"}]
+    assert "<artifactId>munit-maven-plugin</artifactId>" in seen["pom"]
+    assert "<mule.env>prod</mule.env>" in seen["pom"]
+    assert "<relativePath>../../../pom.xml</relativePath>" in seen["pom"]
+    assert seen["parent"] == str((tmp_path / "pom.xml").resolve())
+
+
+def test_start_with_a_parent_pom_that_is_not_there_is_a_usage_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(project_check, "_local_repository", lambda: tmp_path / "empty-repository")
+    root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
+    with pytest.raises(project_check.UsageError, match="parent POM is neither next to the project"):
+        project_check.check(root, starts=["prod"], maven=["mvn"])
