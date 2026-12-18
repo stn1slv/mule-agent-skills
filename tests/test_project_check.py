@@ -389,7 +389,9 @@ def test_the_start_copy_drops_coverage_limits_and_pinned_suites(tmp_path, monkey
     monkeypatch.setattr(project_check, "run_tests", fake_run)
     result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}), starts=["dev"], maven=["mvn"])
     assert result["starts"] == [{"environment": "dev", "status": "started"}]
-    assert "coverage" not in seen["pom"]
+    assert "requiredApplicationCoverage" not in seen["pom"]
+    # Switched off, so a coverage limit that a parent POM sets cannot fail the empty test either.
+    assert "<coverage><runCoverage>false</runCoverage><failBuild>false</failBuild></coverage>" in seen["pom"]
     assert "munitTest" not in seen["pom"]
     assert "dynamicPort" in seen["pom"]
 
@@ -1447,3 +1449,19 @@ def test_start_with_a_parent_pom_that_is_not_there_is_a_usage_error(tmp_path, mo
     root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
     with pytest.raises(project_check.UsageError, match="parent POM is neither next to the project"):
         project_check.check(root, starts=["prod"], maven=["mvn"])
+
+
+def test_a_property_file_with_a_name_this_check_cannot_resolve_is_not_reported_as_missing(tmp_path):
+    flow = (
+        f'<mule {NS}>\n  <configuration-properties file="${{region}}-${{mule.env}}.yaml"/>\n'
+        '  <flow name="f"><set-payload value="${carrier.host}"/></flow>\n</mule>\n'
+    )
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    assert "property-files" not in rules(result)
+
+
+def test_one_property_without_a_property_file_is_singular(tmp_path):
+    flow = f'<mule {NS}>\n  <flow name="f"><set-payload value="${{carrier.host}}"/></flow>\n</mule>\n'
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    [finding] = [f for f in result["findings"] if f["rule"] == "property-files"]
+    assert "reads 1 property," in finding["message"]

@@ -1003,13 +1003,18 @@ def _external_imports(project: Path, configs: list[tuple[Path, ET.Element]]) -> 
     )
 
 
+def _count_properties(count: int) -> str:
+    return "1 property" if count == 1 else f"{count} properties"
+
+
 def check_no_property_files(
     project: Path, configs: list[tuple[Path, ET.Element]], sources: list[Source], refs: list[tuple[str, str, int]]
 ) -> list[Finding]:
     """The configuration reads properties but loads no property file itself, so nothing was checked: say so,
     instead of a clean result that looks like a passed check."""
-    if sources:
-        return []
+    loads = (CORE + "configuration-properties", SECURE + "config")
+    if sources or any(next(root.iter(tag), None) is not None for _, root in configs for tag in loads):
+        return []  # a property file is loaded, even one whose name this check cannot resolve
     # Keys that need no property file: global-property, MUnit's dynamic ports, Mule's built-in properties, and
     # the environment property. A key of another properties provider, such as vault::name, needs none either.
     defined = (
@@ -1032,8 +1037,8 @@ def check_no_property_files(
         Finding(
             "warning",
             "property-files",
-            f"The configuration reads {len({k for k, _, _ in read})} properties, such as '{key}', but no file in "
-            "src/main/mule loads a property file (configuration-properties or secure-properties:config), so no "
+            f"The configuration reads {_count_properties(len({k for k, _, _ in read}))}, such as '{key}', but no "
+            "file in src/main/mule loads a property file (configuration-properties or secure-properties:config), so no "
             f"property file was checked. The properties can come from {where}.",
             file,
             line,
@@ -1639,7 +1644,7 @@ def _keep_parent(root: ET.Element, project: Path, pom: Path) -> None:
         return
     if element is None:
         element = ET.SubElement(parent, POM + "relativePath")
-    element.text = os.path.relpath(original.resolve(), pom.parent.resolve())
+    element.text = Path(os.path.relpath(original.resolve(), pom.parent.resolve())).as_posix()
 
 
 def _start_pom(pom: Path, properties: dict[str, str], project: Path | None = None) -> None:
@@ -1677,6 +1682,11 @@ def _start_pom(pom: Path, properties: dict[str, str], project: Path | None = Non
         for name in ("coverage", "munitTest", "munitTags"):
             for element in config.findall(POM + name):
                 config.remove(element)  # a coverage limit or a pinned suite would fail the empty test
+        if config is configuration:
+            # A parent POM can set a coverage limit too, and Maven merges it into this plugin: switch it off.
+            coverage = ET.SubElement(config, POM + "coverage")
+            ET.SubElement(coverage, POM + "runCoverage").text = "false"
+            ET.SubElement(coverage, POM + "failBuild").text = "false"
         variables = config.find(POM + "systemPropertyVariables")
         if variables is None:
             if config is not configuration:

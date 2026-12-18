@@ -129,11 +129,13 @@ cheap to find before Maven runs:
   later (minMuleVersion 4.9 or later, or only such javaSpecificationVersions),
   otherwise a warning: on an older Java the fields still work.
 
-- ``date-pattern``: a ``format`` of a DataWeave coercion whose letters do not
+- ``date-pattern``: the ``format`` of a DataWeave coercion to or from a String
+  or a date type (``as String {format: ...}``), whose letters do not
   mean what they seem to: ``Y`` (week-based year) without ``w``, ``h`` (1 to
   12) without ``a``, ``D`` (day of the year) next to ``M``, or an unquoted
-  ``T``. Warning: measured on Mule 4.9.22, ``YYYY`` gave 2025 for 2024-12-29
-  to 31, and an unquoted ``T`` failed with "Unknown pattern letter: T" where
+  ``T``. A pattern with ``#`` or ``0`` is a number format and is skipped.
+  Warning: measured on Mule 4.9.22, ``YYYY`` gave 2025 for 2024-12-30 and 31
+  (the week-based year also depends on the locale), and an unquoted ``T`` failed with "Unknown pattern letter: T" where
   the pattern was used.
 
 - ``kafka-producer-ack``: a Kafka producer connection whose ``producerAck``
@@ -1361,9 +1363,10 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
 
 
 # Fields of the error object that are internal on Java 17: null there (measured on Mule 4.9.22).
-# Also on an error in childErrors or suppressedErrors, such as error.suppressedErrors[0].muleMessage.
+# Also on an error in childErrors or suppressedErrors, such as error.suppressedErrors[0].muleMessage, and through a
+# multi-value selector such as error.childErrors.muleMessage.
 ERROR_FIELD = re.compile(
-    r"(?<![\w.$?])error\??\.(?:(?:childErrors|suppressedErrors)\s*\[[^\]\n]*\]\s*\??\.)?"
+    r"(?<![\w.$?])error\??\.(?:(?:childErrors|suppressedErrors)(?:\s*\[[^\]\n]*\])?\s*\??\.)?"
     r"(?P<field>muleMessage|errors)\b"
 )
 ERROR_FIELD_FIX = {"muleMessage": "errorMessage", "errors": "childErrors"}
@@ -1381,7 +1384,7 @@ def runs_only_on_java17(project: Path) -> bool:
     version = re.match(r"(\d+)\.(\d+)", str(artifact.get("minMuleVersion", "")))
     if version and (int(version.group(1)), int(version.group(2))) >= (4, 9):
         return True
-    javas = artifact.get("javaSpecificationVersions")
+    javas = artifact.get("javaSpecificationVersions") or artifact.get("supportedJavaVersions")
     return (
         isinstance(javas, list)
         and bool(javas)
@@ -1412,15 +1415,19 @@ def check_error_fields(configs: list[ConfigFile], project: Path) -> list[Finding
     return findings
 
 
-# A format property of a DataWeave coercion or write: {format: "yyyy-MM-dd"}.
-DATE_FORMAT = re.compile(r"\bformat\s*:\s*(?P<q>[\"'])(?P<pattern>[^\"'\n]*)(?P=q)")
+# The format property of a coercion to or from a date or a String, such as as String {format: "yyyy-MM-dd"}. A key
+# named format in any other object, such as {format: "HTML"}, is not one. The pattern may hold quoted letters.
+DATE_FORMAT = re.compile(
+    r"\b(?:String|Date|DateTime|LocalDateTime|Time|LocalTime)\s*\{[^{}]*?\bformat\s*:\s*"
+    r"(?:\"(?P<double>[^\"\n]*)\"|'(?P<single>(?:[^'\\\n]|\\.)*)')"
+)
 
 
 def _date_pattern_problems(pattern: str) -> list[str]:
     """The problems of the letters of a java.time pattern that do not do what they seem to."""
     letters = re.sub(r"'[^']*'", "", pattern)  # text in single quotes is literal
-    if not re.search(r"[yYMdDHhmsSa]", letters):
-        return []  # not a date pattern, such as a number format
+    if not re.search(r"[yYMdDHhmsSa]", letters) or "#" in letters or "0" in letters:
+        return []  # not a date pattern, such as a number format with a unit
     problems = []
     if "T" in letters:
         problems.append(
@@ -1429,7 +1436,7 @@ def _date_pattern_problems(pattern: str) -> list[str]:
             "value worked); write 'T'",
         )
     if "Y" in letters and "w" not in letters:
-        problems.append("Y is the week-based year: 2024-12-29, -30 and -31 became 2025 (measured); write y")
+        problems.append("Y is the week-based year: 2024-12-30 and 2024-12-31 became 2025 (measured); write y")
     if "h" in letters and "a" not in letters:
         problems.append("h is the hour from 1 to 12 without AM or PM: 15:04 became 03:04; write H")
     if "D" in letters and "M" in letters:
@@ -1445,11 +1452,12 @@ def check_date_patterns(configs: list[ConfigFile], project: Path) -> list[Findin
         for match in DATE_FORMAT.finditer(text):
             if masked[match.start()] == " ":
                 continue  # the word format is inside a string or a comment
-            problems = _date_pattern_problems(match.group("pattern"))
+            pattern = match.group("double") if match.group("double") is not None else match.group("single")
+            problems = _date_pattern_problems(pattern)
             if not problems:
                 continue
             message = (
-                f'The date format "{match.group("pattern")}": '
+                f'The date format "{pattern}": '
                 + "; ".join(problems)
                 + " (DataWeave uses the letters of java.time; measured on Mule 4.9.22)."
             )

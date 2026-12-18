@@ -23,13 +23,14 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><flow-ref name="dates"/></munit:execution>
     <munit:validation>
       <munit-tools:assert-equals actual="#[payload.weekYear28]" expected="2024-12-28"/>
-      <munit-tools:assert-equals actual="#[payload.weekYear29]" expected="2025-12-29"/>
+      <munit-tools:assert-equals actual="#[payload.weekYear30]" expected="2025-12-30"/>
       <munit-tools:assert-equals actual="#[payload.weekYear31]" expected="2025-12-31"/>
       <munit-tools:assert-equals actual="#[payload.year31]" expected="2024-12-31"/>
       <munit-tools:assert-equals actual="#[payload.hourOf12]" expected="03:04"/>
       <munit-tools:assert-equals actual="#[payload.dayOfYear]" expected="365"/>
       <munit-tools:assert-that expression="#[payload.unquotedT]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
       <munit-tools:assert-that expression="#[payload.readUnquotedT]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
+      <munit-tools:assert-that expression="#[payload.writeCarried]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
       <munit-tools:assert-equals actual="#[payload.compareCarried]" expected="#[true]"/>
     </munit:validation>
   </munit:test>

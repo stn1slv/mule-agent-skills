@@ -53,13 +53,14 @@ fun show(f) = do { var r = try(f) --- if (r.success) r.result else "error: " ++ 
 ---
 {
   weekYear28: |2024-12-28| as String {format: "YYYY-MM-dd"},
-  weekYear29: |2024-12-29| as String {format: "YYYY-MM-dd"},
+  weekYear30: |2024-12-30| as String {format: "YYYY-MM-dd"},
   weekYear31: |2024-12-31| as String {format: "YYYY-MM-dd"},
   year31: |2024-12-31| as String {format: "yyyy-MM-dd"},
   hourOf12: |2024-12-30T15:04:00| as String {format: "hh:mm"},
   dayOfYear: |2024-12-30| as String {format: "DD"},
   unquotedT: show(() -> |2024-12-30T15:04:00| as String {format: "yyyy-MM-ddTHH:mm:ss"}),
   readUnquotedT: show(() -> "2024-12-30T15:04:00" as LocalDateTime {format: "yyyy-MM-ddTHH:mm:ss"}),
+  writeCarried: show(() -> write(|2024-12-30T15:04:00Z| as DateTime {format: "yyyy-MM-ddTHH:mm:ssZ"}, "application/json")),
   compareCarried: (|2024-12-30T15:04:00Z| as DateTime {format: "yyyy-MM-ddTHH:mm:ssZ"}) > |2020-01-01T00:00:00Z|
 }]]></ee:set-payload></ee:message>
     </ee:transform>

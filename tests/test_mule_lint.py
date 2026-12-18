@@ -1501,6 +1501,9 @@ def test_internal_error_fields_are_errors(project):
         pytest.param("yyyy-MM-DD", ["day of the year"], id="day of year"),
         pytest.param("yyyy-MM-ddTHH:mm:ss", ["Unknown pattern letter: T"], id="unquoted T"),
         pytest.param("yyyy-MM-dd'T'HH:mm:ss", [], id="quoted T"),
+        pytest.param("YYYY-MM-dd'T'HH:mm:ss", ["week-based year"], id="week year with quoted T"),
+        pytest.param("yyyy-MM-dd'T'hh:mm:ss", ["1 to 12"], id="hour of 12 with quoted T"),
+        pytest.param("0.00 h", [], id="number with a unit"),
         pytest.param("#,##0.00", [], id="number format"),
     ],
 )
@@ -1537,3 +1540,34 @@ def test_an_internal_error_field_is_an_error_only_when_the_application_needs_jav
     write(project, "mule-artifact.json", artifact)
     config(project, '<flow name="a">\n<set-payload value="#[error.muleMessage.payload]"/>\n</flow>')
     assert [f["severity"] for f in findings(project, "error-field")] == [severity]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param('{format: "HTML", report: "hourly"}', id="object key"),
+        pytest.param('payload as Number {format: "#,##0.00 h"}', id="number"),
+    ],
+)
+def test_a_format_that_is_no_date_coercion_is_not_reported(project, script):
+    config(project, f'<flow name="a">\n<set-payload value="#[{script.replace(chr(34), "&quot;")}]"/>\n</flow>')
+    assert findings(project, "date-pattern") == []
+
+
+def test_a_date_pattern_in_single_quotes_and_after_other_properties_is_read(project):
+    config(
+        project,
+        "<flow name=\"a\">\n<set-payload value=\"#[now() as String {locale: 'en', format: 'YYYY'}]\"/>\n</flow>",
+    )
+    assert len(findings(project, "date-pattern")) == 1
+
+
+def test_an_internal_field_through_a_multi_value_selector_is_reported(project):
+    config(project, '<flow name="a">\n<set-payload value="#[error.childErrors.muleMessage]"/>\n</flow>')
+    assert len(findings(project, "error-field")) == 1
+
+
+def test_supported_java_versions_count_as_java_versions(project):
+    write(project, "mule-artifact.json", '{"minMuleVersion": "4.6.0", "supportedJavaVersions": ["17"]}')
+    config(project, '<flow name="a">\n<set-payload value="#[error.muleMessage]"/>\n</flow>')
+    assert [f["severity"] for f in findings(project, "error-field")] == ["error"]

@@ -808,23 +808,33 @@ def _matchers_in_suite(path: Path) -> list[tuple[str, str, dict[str, str], int]]
     munit = MUNIT_NS.strip("{}")
     found: list[tuple[str, str, dict[str, str], int]] = []
     open_matchers: list[list[Any]] = []  # [element, processor, attributes, line, usable]
-    ignored = 0  # depth of an ignored test or suite, 0 when none is open
+    ignored = 0  # depth of an ignored test, 0 when none is open
+    off = False  # the suite's munit:config is switched off
     depth = 0
     parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
 
     def start(name: str, attrs: dict[str, str]) -> None:
-        nonlocal depth, ignored
+        nonlocal depth, ignored, off
         depth += 1
-        if name in (f"{munit} test", f"{munit} config") and attrs.get("ignore") == "true" and not ignored:
+        if name == f"{munit} config" and attrs.get("ignore") == "true":
+            off = True  # the whole suite is switched off
+        if name == f"{munit} test" and attrs.get("ignore") == "true" and not ignored:
             ignored = depth
         local = name.rpartition(" ")[2]
         if name.startswith(tools + " ") and local in MATCHERS and "processor" in attrs:
-            silent = local != "verify-call" or "atMost" in attrs or "0" in (attrs.get("times"), attrs.get("atLeast"))
-            open_matchers.append([local, attrs["processor"], {}, parser.CurrentLineNumber, silent and not ignored])
+            open_matchers.append(
+                [
+                    local,
+                    attrs["processor"],
+                    {},
+                    parser.CurrentLineNumber,
+                    _passes_unmatched(local, attrs) and not ignored,
+                ]
+            )
         elif name == f"{tools} with-attribute" and open_matchers:
-            key, value = attrs.get("attributeName", ""), attrs.get("whereValue", "")
-            if "#[" in value or ":" in key.replace("doc:", "", 1):
-                open_matchers[-1][4] = False  # an expression or another namespace: not compared here
+            key, value = attrs.get("attributeName", ""), attrs.get("whereValue")
+            if not key or value is None or "#[" in value or "${" in value or ":" in key.replace("doc:", "", 1):
+                open_matchers[-1][4] = False  # an expression, a placeholder or another namespace: not compared here
             else:
                 open_matchers[-1][2][key] = value
 
@@ -845,7 +855,27 @@ def _matchers_in_suite(path: Path) -> list[tuple[str, str, dict[str, str], int]]
             parser.ParseFile(handle)
     except (OSError, xml.parsers.expat.ExpatError):
         return []
-    return found
+    return [] if off else found
+
+
+def _passes_unmatched(element: str, attrs: dict[str, str]) -> bool:
+    """A mock-when or spy that matches nothing does nothing; a verify-call then counts no call and passes only when
+    its count allows zero: times="0", atLeast="0", or only atMost."""
+    if element != "verify-call":
+        return True
+    if "times" in attrs:
+        return attrs["times"].strip() == "0"
+    if "atLeast" in attrs:
+        return attrs["atLeast"].strip() == "0"
+    return "atMost" in attrs
+
+
+def _may_match(candidate: dict[str, str], attributes: dict[str, str]) -> bool:
+    """Every attribute equals the processor's, or the processor's value is set at runtime (${...} or #[...])."""
+    return all(
+        candidate.get(key) == value or "${" in candidate.get(key, "") or "#[" in candidate.get(key, "")
+        for key, value in attributes.items()
+    )
 
 
 def stale_matchers(project: Path) -> list[Finding]:
@@ -870,7 +900,7 @@ def stale_matchers(project: Path) -> list[Finding]:
         local = processor.rpartition(":")[2]
         if unreadable and local in ("flow-ref", "flow", "sub-flow"):
             continue  # an imported file that could not be read can define the flow
-        if any(all(candidate.get(k) == v for k, v in attributes.items()) for candidate in by_name.get(local, [])):
+        if any(_may_match(candidate, attributes) for candidate in by_name.get(local, [])):
             continue
         shown = ", ".join(f'{k}="{v}"' for k, v in attributes.items())
         effect = {

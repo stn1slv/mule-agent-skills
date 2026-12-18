@@ -1410,3 +1410,39 @@ def test_a_flow_matcher_is_not_judged_when_an_import_cannot_be_read(project):
     found = munit_run.stale_matchers(project)
     assert [f.line for f in found] == [12, 21]
     assert all("from-a-library.xml" in f.message for f in found)
+
+
+def test_a_switched_off_suite_gives_no_matcher_warning(project):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(MATCHED_APP, encoding="utf-8")
+    suite = MATCHER_SUITE.replace('<munit:config name="m-suite"/>', '<munit:config name="m-suite" ignore="true"/>')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    assert munit_run.stale_matchers(project) == []
+
+
+@pytest.mark.parametrize(
+    ("counts", "reported"),
+    [
+        pytest.param('atLeast="1" atMost="3"', False, id="at least one"),
+        pytest.param('atMost="3"', True, id="only at most"),
+        pytest.param('atLeast="0"', True, id="at least zero"),
+        pytest.param("", False, id="default count"),
+    ],
+)
+def test_only_a_verify_call_that_allows_zero_calls_is_judged(project, counts, reported):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(MATCHED_APP, encoding="utf-8")
+    suite = MATCHER_SUITE.replace(
+        '<munit-tools:verify-call processor="logger" times="0">',
+        f'<munit-tools:verify-call processor="logger" {counts}>',
+    )
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    lines = [f.line for f in munit_run.stale_matchers(project)]
+    assert (21 in lines) is reported
+
+
+def test_a_placeholder_on_either_side_is_not_judged(project):
+    app = MATCHED_APP.replace('doc:name="Set real"', 'doc:name="${set.name}"')
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(app, encoding="utf-8")
+    suite = MATCHER_SUITE.replace('whereValue="99999999-9999-4999-8999-999999999999"', 'whereValue="${spy.id}"')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    # The set-payload mock may match "${set.name}", and the spy's value is set at runtime: only the verify-call stays.
+    assert [f.line for f in munit_run.stale_matchers(project)] == [21]
