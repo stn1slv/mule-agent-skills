@@ -1,0 +1,7 @@
+{
+  "description": "With every flow initialised and no Anypoint Platform credentials, the listener of the flow paired by api-gateway:autodiscovery answers 503, a listener that no autodiscovery pairs answers 200, and a flowRef to a flow without an http:listener does not stop the start. requiredProduct MULE_EE in mule-artifact.json lets the Mule Kernel case of autodiscovery-kernel start.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "options": ["--check-all-flows"],
+  "status": "passed"
+}

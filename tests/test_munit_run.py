@@ -1143,6 +1143,19 @@ def test_munit_375_startup_error_joins_the_place_and_the_cause(project, monkeypa
     )
 
 
+def test_munit_375_startup_error_names_the_cause_for_any_parameter(project, monkeypatch):
+    # The lines that MUnit 3.7.5 on Mule 4.9.22 logged for api-gateway:autodiscovery with apiId="${api.missing}".
+    output = fixture("munit375-property-default.log").replace(
+        "param value @ uses-prop/processors/0", "param apiId @ null"
+    )
+    fake_maven(monkeypatch, output.replace("missing.property.key", "api.missing"), 1)
+    [finding] = run(project)["findings"]
+    assert (
+        "Exception thrown for param apiId @ null: Couldn't find configuration property value for key ${api.missing}"
+        in finding["message"]
+    )
+
+
 def test_munit_375_port_in_use_is_an_environment_problem(project, monkeypatch):
     fake_maven(monkeypatch, fixture("munit375-port-eager.log"), 1)
     result = run(project, check_all_flows=True)
@@ -1181,6 +1194,17 @@ def test_batch_advice_does_not_name_the_kernel_when_the_log_does_not(project, mo
     [finding] = run(project)["findings"]
     assert "Mule Kernel" not in finding["message"]
     assert "Batch is only in the Enterprise Edition" in finding["message"]
+
+
+def test_api_gateway_without_the_enterprise_runtime_names_the_product(project, monkeypatch):
+    # The schema that the Mule Kernel could not load for api-gateway:autodiscovery (MUnit 3.7.5, Mule 4.9.22).
+    output = fixture("munit375-batch-kernel.log").replace("batch.xml", "app.xml").replace("/batch/", "/api-gateway/")
+    fake_maven(monkeypatch, output.replace("mule-batch.xsd", "mule-api-gateway.xsd"), 1)
+    [finding] = run(project)["findings"]
+    assert finding["file"] == "mule-artifact.json"
+    assert "could not load the api-gateway schema" in finding["message"]
+    assert "Batch" not in finding["message"]
+    assert '"requiredProduct": "MULE_EE"' in finding["message"]
 
 
 def test_batch_advice_does_not_depend_on_the_log_layout(project, monkeypatch):
