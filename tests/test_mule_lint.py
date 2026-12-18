@@ -1035,6 +1035,61 @@ def test_a_core_set_variable_counts_only_outside_comments(project):
     assert finding["line"] == 6
 
 
+def test_a_config_ref_placeholder_counts_as_every_configuration_it_can_name(project):
+    auth = '<http:authentication><http:basic-authentication username="u" password="${p}"/></http:authentication>'
+    body = (
+        '<configuration-properties file="${env}.yaml"/>\n'
+        '<configuration-properties file="api.properties"/>\n'
+        '<global-property name="env" value="dev"/><global-property name="p" value="x"/>\n'
+        f'<http:request-config name="basic"><http:request-connection host="h">{auth}'
+        "</http:request-connection></http:request-config>\n"
+        f'<http:request-config name="safe" followRedirects="false"><http:request-connection host="h">{auth}'
+        "</http:request-connection></http:request-config>\n"
+        '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
+        '<flow name="f">\n'
+        '<http:request config-ref="${target}" method="GET" path="/a"/>\n'
+        '<http:request config-ref="${other.target}" method="GET" path="/b"/>\n'
+        '<http:request config-ref="${quiet}" method="GET" path="/c"/>\n'
+        "</flow>"
+    )
+    config(project, body)
+    write(project, "src/main/resources/dev.yaml", 'target: "basic"\nquiet: "plain"\n')
+    write(project, "src/main/resources/prod.yaml", 'target: "safe"\nquiet: "safe"\n')
+    write(project, "src/main/resources/api.properties", "other.target = basic\n")
+    found = findings(project, "credentials-redirect")
+    assert [f["line"] for f in found] == [9, 10]
+    assert "its configuration ${target}, which the property files set to basic" in found[0]["message"]
+    assert "(the default)" in found[0]["message"]
+    assert "which the property files set to basic" in found[1]["message"]
+
+
+def test_property_values_follow_java_rules():
+    assert mule_lint._property_entry("a.b\\ c = x\\ty ") == ("a.b c", "x\ty ")
+    assert mule_lint._property_entry("key:value") == ("key", "value")
+    assert mule_lint._property_entry("key value") == ("key", "value")
+    assert mule_lint._property_entry("k\\u0041 = \\u0042\\\\") == ("kA", "B\\")
+    assert mule_lint._property_entry("empty") == ("empty", "")
+
+
+def test_an_unknown_name_in_a_config_ref_placeholder_is_not_hidden_by_a_safe_one(project):
+    body = (
+        '<configuration-properties file="${env}.yaml"/>\n'
+        '<global-property name="env" value="dev"/>\n'
+        '<http:request-config name="safe" followRedirects="false"><http:request-connection host="h"/>'
+        "</http:request-config>\n"
+        '<flow name="f">\n'
+        '<http:request config-ref="${target}" method="GET" path="/a">\n'
+        "<http:headers>#[{ 'Authorization': p('token') }]</http:headers>\n"
+        "</http:request>\n"
+        "</flow>"
+    )
+    config(project, body)
+    write(project, "src/main/resources/dev.yaml", 'target: "safe"\ntoken: "t"\n')
+    write(project, "src/main/resources/prod.yaml", 'target: "fromLibrary"\ntoken: "t"\n')
+    [finding] = findings(project, "credentials-redirect")
+    assert "from its headers" in finding["message"]
+
+
 KAFKA_NAMESPACE = 'xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"'
 
 

@@ -77,7 +77,9 @@ cheap to find before Maven runs:
   reported; neither is a value with a placeholder or an expression. Headers
   taken from a variable (``#[vars.name]``) count when the project sets that
   variable, with ``set-variable`` or ``ee:set-variable``, to a map that names
-  credentials; headers built in other ways are not seen.
+  credentials; headers built in other ways are not seen. A ``config-ref`` that
+  is one placeholder, such as ``${target.config}``, counts as every
+  configuration that the project's property files set that key to.
 
 - ``transform-variable``: a script of an ``ee:transform`` reads a variable
   (``vars.name``, ``vars."name"`` or ``vars["name"]``) that another
@@ -439,12 +441,12 @@ def _matching_files(resources: Path, name: str) -> list[Path] | None:
     )
 
 
-def _flatten(node: mini_yaml.Node, prefix: str, keys: set[str]) -> None:
+def _flatten(node: mini_yaml.Node, prefix: str, entries: dict[str, str]) -> None:
     if isinstance(node, dict):
         for key, value in node.items():
-            _flatten(value, f"{prefix}.{key}" if prefix else key, keys)
+            _flatten(value, f"{prefix}.{key}" if prefix else key, entries)
     elif prefix:
-        keys.add(prefix)
+        entries[prefix] = node if isinstance(node, str) else ""  # a list is not one value
 
 
 def _check_escapes(line: str) -> None:
@@ -459,32 +461,42 @@ def _check_escapes(line: str) -> None:
             i += 1
 
 
-def _property_key(line: str) -> str:
-    """Return the key of a logical .properties line, decoded as java.util.Properties does."""
-    key: list[str] = []
-    i = 0
-    while i < len(line) and line[i] not in "=: \t\f":
-        if line[i] != "\\" or i + 1 == len(line):
-            key.append(line[i])
+def _property_entry(line: str) -> tuple[str, str]:
+    """Return the key and the value of a logical .properties line, decoded as java.util.Properties does."""
+
+    def decode(i: int, stop: str) -> tuple[str, int]:
+        out: list[str] = []
+        while i < len(line) and line[i] not in stop:
+            if line[i] != "\\" or i + 1 == len(line):
+                out.append(line[i])
+                i += 1
+                continue
+            escaped = line[i + 1]
+            if escaped == "u":
+                out.append(chr(int(line[i + 2 : i + 6], 16)))
+                i += 6
+            else:
+                out.append(PROPERTY_ESCAPES.get(escaped, escaped))
+                i += 2
+        return "".join(out), i
+
+    key, i = decode(0, "=: \t\f")
+    while i < len(line) and line[i] in " \t\f":
+        i += 1
+    if i < len(line) and line[i] in "=:":
+        i += 1
+        while i < len(line) and line[i] in " \t\f":
             i += 1
-            continue
-        escaped = line[i + 1]
-        if escaped == "u":
-            key.append(chr(int(line[i + 2 : i + 6], 16)))
-            i += 6
-        else:
-            key.append(PROPERTY_ESCAPES.get(escaped, escaped))
-            i += 2
-    return "".join(key)
+    return key, decode(i, "")[0]
 
 
-def read_property_keys(path: Path) -> set[str]:
-    """Return the keys of a YAML or .properties file; raise ValueError when it cannot be read."""
+def read_properties(path: Path) -> dict[str, str]:
+    """Return the keys and values of a YAML or .properties file; raise ValueError when it cannot be read."""
     text = path.read_text(encoding="utf-8")
-    keys: set[str] = set()
+    entries: dict[str, str] = {}
     if path.suffix.lower() in (".yaml", ".yml"):
-        _flatten(mini_yaml.loads(text), "", keys)
-        return keys
+        _flatten(mini_yaml.loads(text), "", entries)
+        return entries
     logical: list[str] = []
     for raw in re.split(r"\r\n|\r|\n", text):
         line = raw.lstrip(" \t\f")
@@ -495,13 +507,34 @@ def read_property_keys(path: Path) -> set[str]:
         logical.append(line[:-1] if trailing % 2 else line)
         if not trailing % 2:
             _check_escapes("".join(logical))
-            keys.add(_property_key("".join(logical)))
+            entries.update([_property_entry("".join(logical))])
             logical = []
     if logical:  # a continuation at the end of the file still ends a line
         _check_escapes("".join(logical))
-        keys.add(_property_key("".join(logical)))
-    keys.discard("")
-    return keys
+        entries.update([_property_entry("".join(logical))])
+    entries.pop("", None)
+    return entries
+
+
+def read_property_keys(path: Path) -> set[str]:
+    """Return the keys of a YAML or .properties file; raise ValueError when it cannot be read."""
+    return set(read_properties(path))
+
+
+def _property_values(configs: list[ConfigFile], project: Path) -> dict[str, set[str]]:
+    """Every value that the project's property files give each key, in any environment; unreadable files are skipped."""
+    values: dict[str, set[str]] = {}
+    for config in configs:
+        for name in config.property_files:
+            for folder in (project / "src" / "main" / "resources", project / "src" / "test" / "resources"):
+                for path in _matching_files(folder, name) or []:
+                    try:
+                        entries = read_properties(path)
+                    except (OSError, ValueError):
+                        continue
+                    for key, value in entries.items():
+                        values.setdefault(key, set()).add(value)
+    return values
 
 
 def _keys_or_error(path: Path) -> set[str] | str:
@@ -1294,29 +1327,43 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
-def check_redirects(configs: list[ConfigFile]) -> list[Finding]:
-    """An http:request that carries credentials and follows redirects, so a redirect sends them to another host."""
+def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
+    """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
+
+    values holds what the property files set each key to: a config-ref="${key}" can name each of them.
+    """
     request_configs = {name: value for config in configs for name, value in config.request_configs.items()}
     credential_variables = {name for config in configs for name in config.credential_variables}
     findings = []
     for config in configs:
         for reference, follow, inline, line, variable in config.requests:
-            from_config, config_follow, _ = request_configs.get(reference or "", (False, None, 0))
+            whole = PLACEHOLDER.fullmatch((reference or "").strip())
+            names = sorted((values or {}).get(whole.group(1).strip(), set())) if whole else []
             from_variable = variable in credential_variables
-            if not (inline or from_variable or from_config):
+            leaking: list[str] = []  # configurations through which the request sends credentials
+            defaults = []  # whether each of them follows redirects only by default
+            for name in names or [reference or ""]:  # an unknown name counts like a literal unknown config-ref
+                from_config, config_follow, _ = request_configs.get(name, (False, None, 0))
+                if not (inline or from_variable or from_config):
+                    continue
+                effective = follow if follow is not None else config_follow
+                dynamic = effective is not None and ("${" in effective or "#[" in effective)
+                if dynamic or (effective is not None and effective.strip().lower() == "false"):
+                    continue
+                if from_config:
+                    leaking.append(name)
+                defaults.append(effective is None)
+            if not defaults:
                 continue
-            effective = follow if follow is not None else config_follow
-            dynamic = effective is not None and ("${" in effective or "#[" in effective)
-            if dynamic or (effective is not None and effective.strip().lower() == "false"):
-                continue
-            source = (
-                "its headers"
-                if inline
-                else f"the variable {variable} in its headers"
-                if from_variable
-                else f"its configuration {reference}"
-            )
-            how = "" if effective is not None else " (the default)"
+            if inline:
+                source = "its headers"
+            elif from_variable:
+                source = f"the variable {variable} in its headers"
+            elif whole and reference not in leaking:
+                source = f"its configuration {reference}, which the property files set to {', '.join(leaking)}"
+            else:
+                source = f"its configuration {reference}"
+            how = " (the default)" if all(defaults) else ""
             message = (
                 f"This http:request sends credentials from {source} and follows redirects{how}, so a "
                 "redirect to another host receives them too (measured on Mule 4.9.9 with HTTP connector 1.11.1: a 302 "
@@ -1474,7 +1521,7 @@ def lint(project: Path) -> dict[str, Any]:
             findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
-    findings += check_redirects(configs)
+    findings += check_redirects(configs, _property_values(configs, project))
     findings += check_kafka_attributes(configs)
     findings += check_status_code_text(configs, project)
     findings += check_infix_precedence(configs, project)

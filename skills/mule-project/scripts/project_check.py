@@ -10,7 +10,10 @@ ${mule.env} placeholder (or the one property that the file names use, such as
 ${env}: "environment_property"), so every environment's file is read, not only
 the one the tests use. A file chosen by any other property is not checked
 (env-unknown, a warning). A file loaded without a placeholder, such as common.yaml, holds
-keys for every environment and is never an environment itself. It reports:
+keys for every environment and is never an environment itself. Nor is a file that the
+pattern matches but whose environment name is common, shared, global, default,
+defaults, base or application: such a name marks a shared file, unless a
+global-property sets the environment property to it. It reports:
 
 - yaml-type (error): a value that YAML 1.1 reads as a number, a boolean, a null
   or a date, such as 443, 1e5, 12:30, true, yes, ~ or an empty value. Mule then does not start
@@ -28,7 +31,9 @@ keys for every environment and is never an environment itself. It reports:
   environment and missing for another, or an environment without a file. The
   platform may set such a key; ports in the MUnit plugin's dynamicPorts and
   keys of a file loaded for every environment are not reported, nor keys
-  read only as p('key') default ..., where the default applies.
+  read only as p('key') default ..., where the default applies. An
+  environment file that lacks at least 5 of the keys read from its source,
+  and at least half of them, gets one finding that lists them.
 - secure-prefix (error): ${key} or p('key') for a key that only a secure
   properties file holds. ${key} stops the start; p('key') returns null without
   an error. Write ${secure::key} or p('secure::key').
@@ -169,6 +174,9 @@ SECRET_SOURCES = {
 }
 POM = "{http://maven.apache.org/POM/4.0.0}"
 ENV_PLACEHOLDER = "${mule.env}"
+# Names that the ${mule.env} pattern may match but that mark a file shared by every environment.
+SHARED_FILE_NAMES = {"common", "shared", "global", "default", "defaults", "base", "application"}
+SUMMARY_MIN = 5  # an environment file that lacks this many keys, and at least half, gets one finding
 PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
 BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
 # Mule decodes ![...] with org.mule.runtime.core.api.util.Base64, which rejects other characters
@@ -581,10 +589,13 @@ def find_sources(
     findings: list[Finding] = []
     keys: list[tuple[str, str]] = []  # (property that holds the encryption key, configuration file)
     globals_: dict[str, str] = {}  # global-property name -> configuration file
+    env_default = None  # the global-property value of the environment property: a real environment
     for path, root in configs:
         relative = path.relative_to(project).as_posix()
         for element in root.iter(CORE + "global-property"):
             globals_.setdefault(element.get("name", ""), relative)
+            if element.get("name") == placeholder[2:-1].strip():
+                env_default = element.get("value")
         for element in root.iter():
             secure = element.tag == SECURE + "config"
             if element.tag != CORE + "configuration-properties" and not secure:
@@ -647,7 +658,8 @@ def find_sources(
                     matches.append((len(source.pattern.replace(source.placeholder, "")), source, match.group("env")))
             if matches:
                 _, source, env = max(matches, key=lambda m: m[0])
-                source.files.setdefault(env, PropertyFile(path))
+                if env.lower() not in SHARED_FILE_NAMES or env == env_default:
+                    source.files.setdefault(env, PropertyFile(path))
     return sources, findings, keys
 
 
@@ -843,6 +855,8 @@ def check_sources(
                         source.config,
                     )
                 )
+        rows = []  # (key, how it is read, environments that lack it)
+        checked = 0  # keys of this source that the configuration reads and the check compares
         for key in sorted({k for f in source.files.values() for k in f.keys}):
             if (source.secure, key) not in used or (source.secure, key) in everywhere:
                 continue
@@ -851,24 +865,53 @@ def check_sources(
             kinds = (read_kinds or {}).get(f"secure::{key}" if source.secure else key, {"placeholder"})
             if kinds == {"p-default"}:
                 continue  # every read is p('key') default ...: the default applies where the key is missing
+            checked += 1
             missing = [env for env in environments if env in source.files and key not in source.files[env].keys]
             if missing:
-                have = next(f for f in source.files.values() if key in f.keys)
-                effect = (
-                    "the application does not start in that environment"
-                    if "placeholder" in kinds
-                    else f"p('{'secure::' if source.secure else ''}{key}') returns null there without an error"
+                rows.append((key, kinds, missing))
+        summarized = set()  # environments whose file lacks most keys: one finding lists them
+        for env in environments:
+            lacking = [(key, kinds) for key, kinds, missing in rows if env in missing]
+            if len(lacking) < SUMMARY_MIN or 2 * len(lacking) < checked:
+                continue
+            summarized.add(env)
+            names = ", ".join(f"'{key}'" for key, _ in lacking[:10])
+            more = f" and {len(lacking) - 10} more" if len(lacking) > 10 else ""
+            effect = (
+                "the application does not start in that environment"
+                if any("placeholder" in kinds for _, kinds in lacking)
+                else "p() returns null for them there without an error"
+            )
+            findings.append(
+                Finding(
+                    "warning",
+                    "env-parity",
+                    f"The {env} file lacks {len(lacking)} of the {checked} keys that the configuration reads from "
+                    f"'{source.pattern}': {names}{more}. Unless the platform sets them there (for example as "
+                    f"Runtime Manager properties), {effect}.",
+                    source.files[env].path.relative_to(project).as_posix(),
                 )
-                findings.append(
-                    Finding(
-                        "warning",
-                        "env-parity",
-                        f"'{key}' is read by the configuration but missing for {', '.join(missing)}. Unless the "
-                        f"platform sets it there (for example as a Runtime Manager property), {effect}.",
-                        have.path.relative_to(project).as_posix(),
-                        have.keys[key],
-                    )
+            )
+        for key, kinds, missing in rows:
+            missing = [env for env in missing if env not in summarized]
+            if not missing:
+                continue
+            have = next(f for f in source.files.values() if key in f.keys)
+            effect = (
+                "the application does not start in that environment"
+                if "placeholder" in kinds
+                else f"p('{'secure::' if source.secure else ''}{key}') returns null there without an error"
+            )
+            findings.append(
+                Finding(
+                    "warning",
+                    "env-parity",
+                    f"'{key}' is read by the configuration but missing for {', '.join(missing)}. Unless the "
+                    f"platform sets it there (for example as a Runtime Manager property), {effect}.",
+                    have.path.relative_to(project).as_posix(),
+                    have.keys[key],
                 )
+            )
     return findings
 
 
