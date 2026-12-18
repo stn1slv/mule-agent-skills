@@ -1,0 +1,7 @@
+{
+  "description": "A configuration-properties file that the application does not hold: the application does not start, and munit_run.py names the file.",
+  "claims": ["shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["Couldn't find resource: config/absent.yaml neither on classpath or in file system"]
+}
