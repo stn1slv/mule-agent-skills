@@ -27,7 +27,9 @@ FAKE_EVAL_RUN = textwrap.dedent(
     run = runs / f"{alias}-{args.condition}-{len(list(runs.glob('*'))) if runs.is_dir() else 0}"
     (run / "workspace" / "target").mkdir(parents=True)
     stop = os.environ.get("FAKE_STOP") or None
-    (run / "meta.json").write_text(json.dumps({"plugin_sha256": "abc", "skill_calls": ["s"], "calls": {}}))
+    (run / "meta.json").write_text(json.dumps(
+            {"plugin_sha256": "abc", "skill_calls": ["s"], "calls": {}, "repo_sha": "f00d", "repo_dirty": True}
+        ))
     print("some log line")
     print(json.dumps({
         "run": run.name, "valid": True, "stopped_early": stop,
@@ -90,6 +92,7 @@ def test_runs_in_the_plan_order_and_writes_result_lines(batch, capsys):
         "abc",
         ["s"],
     )
+    assert (first["repo_sha"], first["repo_dirty"]) == ("f00d", True)  # from meta.json, not the batch's checkout
     assert "score" not in capsys.readouterr().out  # blind unless --show-scores
     runs = batch.parent / "home" / "runs"
     assert not any((run / "workspace" / "target").exists() for run in runs.iterdir())  # build output dropped

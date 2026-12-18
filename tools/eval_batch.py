@@ -37,7 +37,7 @@ already has a line without "stopped_early" is skipped, so a stopped batch contin
 several GB there; workspace.json keeps the build output counts).
 
 Each result line has the fields eval_results.py reads (alias, round, condition, model, valid, graded, success,
-score, tokens as the CLI total, seconds, cli_version, stopped_early) and arm, agent, run, repo_sha,
+score, tokens as the CLI total, seconds, cli_version, stopped_early) and arm, agent, run, repo_sha, repo_dirty,
 plugin_sha256, ai_credits, streamed_tokens, skill_calls, calls, outside_paths and temp_written.
 eval_results.py pairs one baseline arm with one skill arm and stops on two skill arms in one file (ambiguous
 records), so split the file by arm first.
@@ -65,6 +65,7 @@ ROOT = Path(__file__).resolve().parent.parent
 METERS = ("cli_tokens", "streamed_tokens", "ai_credits")
 FROM_META = (
     "plugin_sha256",
+    "repo_dirty",
     "num_turns",
     "timed_out",
     "skill_calls",
@@ -185,7 +186,7 @@ def row_for(report: dict[str, Any], plan: dict[str, Any], alias: str, arm: str, 
         "model": plan["model"],
         "agent": plan["agent"],
         "run": report.get("run"),
-        "repo_sha": sha or None,
+        "repo_sha": meta.get("repo_sha") or sha or None,
         "valid": report.get("valid"),
         "stopped_early": report.get("stopped_early"),
         "cli_version": report.get("cli_version"),

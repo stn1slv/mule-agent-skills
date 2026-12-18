@@ -1161,3 +1161,25 @@ def test_temp_check_counts_only_entries_the_run_names(tmp_path):
     assert (tmp_path / "run" / "tmp-moved" / "stub.log").is_file()
     assert (base / "old-ours.log").is_file()
     assert not (base / "stub.log").exists()
+
+
+def test_repo_state_names_the_commit_and_uncommitted_plugin_changes(tmp_path):
+    import subprocess
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)  # noqa: S603, S607
+
+    git("init", "-q")
+    (tmp_path / "skills").mkdir()
+    (tmp_path / "skills" / "a.md").write_text("one\n", encoding="utf-8")
+    (tmp_path / "notes.md").write_text("x\n", encoding="utf-8")
+    git("add", ".")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init")
+    clean = eval_run.repo_state(tmp_path)
+    assert clean["repo_sha"]
+    assert clean["repo_dirty"] is False
+    (tmp_path / "notes.md").write_text("changed outside the plugin folders\n", encoding="utf-8")
+    assert eval_run.repo_state(tmp_path)["repo_dirty"] is False
+    (tmp_path / "skills" / "a.md").write_text("two\n", encoding="utf-8")
+    assert eval_run.repo_state(tmp_path)["repo_dirty"] is True
+    assert eval_run.repo_state(tmp_path / "missing") == {"repo_sha": None, "repo_dirty": None}

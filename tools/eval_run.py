@@ -29,7 +29,9 @@ The skill condition builds the plugin from the repository into the run folder
 and loads it with --plugin-dir, so the agent never sees a path into the
 repository. The agent may then also call the plugin's skills, read the plugin
 folder and run the skill scripts there. Both conditions get the same prompt.
-meta.json records the plugin's hash and the Skill calls that ran.
+meta.json records the plugin's hash and the Skill calls that ran, the commit of the checkout the
+plugin and the harness come from (repo_sha), and whether skills, shared, plugins or tools hold
+uncommitted changes there (repo_dirty).
 
 With --agent copilot the run uses GitHub Copilot CLI instead; eval_copilot.py describes how that run is isolated
 and how its events are read.
@@ -355,6 +357,17 @@ def _stop_group(process: subprocess.Popen[bytes]) -> None:
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
+
+
+def repo_state(root: Path = build.ROOT) -> dict[str, Any]:
+    """The commit of the checkout and whether its plugin or harness folders hold uncommitted changes."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)  # noqa: S603, S607
+
+    sha = git("rev-parse", "--short", "HEAD").stdout.strip() or None
+    status = git("status", "--porcelain", "--", "skills", "shared", "plugins", "tools")
+    return {"repo_sha": sha, "repo_dirty": bool(status.stdout.strip()) if status.returncode == 0 else None}
 
 
 def run_agent(
@@ -1138,6 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
         "timeout": args.timeout,
         "max_tokens": None if copilot else args.max_tokens,
         "plugin_sha256": digest,
+        **repo_state(),
         **outcome,
         **summarize(events),
         "outside_paths": outside,
