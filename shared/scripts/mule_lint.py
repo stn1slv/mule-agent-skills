@@ -121,6 +121,14 @@ cheap to find before Maven runs:
   clear), or it is ``vars.name default <literal>`` and the read uses the same
   default. Scripts loaded with ``resource=`` are read from src/main/resources.
 
+- ``error-field``: ``error.muleMessage`` or ``error.errors`` in DataWeave, also
+  on an error of ``childErrors`` or ``suppressedErrors``. They are internal
+  fields, null on Java 17, the Java of Mule 4.9 (MuleSoft documentation;
+  measured on Mule 4.9.22). Use ``error.errorMessage`` and
+  ``error.childErrors``. Error when mule-artifact.json allows only Java 17 or
+  later (minMuleVersion 4.9 or later, or only such javaSpecificationVersions),
+  otherwise a warning: on an older Java the fields still work.
+
 - ``kafka-producer-ack``: a Kafka producer connection whose ``producerAck``
   (``NONE`` when it is missing) is weaker than ``messaging.kafka-producer-ack``
   of the team's conventions (``ALL`` by default; ``NONE`` turns the check
@@ -1345,6 +1353,58 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
     return findings
 
 
+# Fields of the error object that are internal on Java 17: null there (measured on Mule 4.9.22).
+# Also on an error in childErrors or suppressedErrors, such as error.suppressedErrors[0].muleMessage.
+ERROR_FIELD = re.compile(
+    r"(?<![\w.$?])error\??\.(?:(?:childErrors|suppressedErrors)\s*\[[^\]\n]*\]\s*\??\.)?"
+    r"(?P<field>muleMessage|errors)\b"
+)
+ERROR_FIELD_FIX = {"muleMessage": "errorMessage", "errors": "childErrors"}
+
+
+def runs_only_on_java17(project: Path) -> bool:
+    """True when mule-artifact.json allows only Java 17 or later: minMuleVersion 4.9 or later (Mule 4.9 runs on
+    Java 17 and later), or javaSpecificationVersions without an older version."""
+    try:
+        artifact = json.loads((project / "mule-artifact.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(artifact, dict):
+        return False
+    version = re.match(r"(\d+)\.(\d+)", str(artifact.get("minMuleVersion", "")))
+    if version and (int(version.group(1)), int(version.group(2))) >= (4, 9):
+        return True
+    javas = artifact.get("javaSpecificationVersions")
+    return (
+        isinstance(javas, list)
+        and bool(javas)
+        and all(re.fullmatch(r"\d+", str(java)) and int(java) >= 17 for java in javas)
+    )
+
+
+def check_error_fields(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """error.muleMessage or error.errors, internal fields of the error object that are null on Java 17: an error
+    when the application runs only on Java 17 or later, a warning when it may still run on an older Java."""
+    severity = "error" if runs_only_on_java17(project) else "warning"
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        masked = _mask(text)
+        for match in ERROR_FIELD.finditer(text):
+            if masked[match.start()] == " ":
+                continue  # inside a string or a comment
+            field, fix = match.group("field"), ERROR_FIELD_FIX[match.group("field")]
+            message = (
+                f"error.{field} is an internal field of the error object, so it is null on Java 17, the Java of "
+                f"Mule 4.9 (MuleSoft documentation on Java support: use error.{fix}). Measured on Mule 4.9.22 with "
+                "an HTTP 404: error.muleMessage.attributes.statusCode was null and "
+                "error.errorMessage.attributes.statusCode was 404; error.errors was null and error.childErrors an "
+                f"empty list. Write error.{fix}."
+            )
+            line = first + text.count("\n", 0, match.start())
+            findings.append(Finding(CHECK, severity, message, file, line, rule="error-field"))
+    return findings
+
+
 # Infix calls that take everything up to the end of the expression as their right operand, "and" and "or" too.
 _INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=\s)")
 # What can end the left operand of an infix call: a name, a number, a closing bracket or a string or regex.
@@ -1743,6 +1803,7 @@ RULE_REFERENCES = {
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
+    "error-field": ("mule-flows", "error-handling.md"),
 }
 
 
@@ -1805,6 +1866,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_concurrency(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
+    findings += check_error_fields(configs, project)
     findings += check_infix_precedence(configs, project)
     findings += check_transform_variables(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)

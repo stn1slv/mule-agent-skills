@@ -1470,3 +1470,37 @@ def kafka_producer(project: Path, attributes: str) -> None:
         '<kafka:bootstrap-servers><kafka:bootstrap-server value="localhost:9092"/></kafka:bootstrap-servers>\n'
         "</kafka:consumer-plaintext-connection>\n</kafka:consumer-config>",
     )
+
+
+def test_internal_error_fields_are_errors(project):
+    config(
+        project,
+        '<flow name="a">\n<set-payload value="#[error.muleMessage.attributes.statusCode]"/>\n'
+        '<set-payload value="#[sizeOf(error.errors)]"/>\n'
+        '<set-payload value="#[error.suppressedErrors[0].muleMessage.payload]"/>\n'
+        '<set-payload value="#[error.errorMessage.attributes.statusCode ++ &quot;error.muleMessage&quot;]"/>\n'
+        '<set-payload value="#[vars.error.errors default []]"/>\n</flow>',
+    )
+    result = findings(project, "error-field")
+    assert [(f["line"], f["severity"], f["message"].split(" is an")[0]) for f in result] == [
+        (3, "error", "error.muleMessage"),
+        (4, "error", "error.errors"),
+        (5, "error", "error.muleMessage"),
+    ]
+    assert "Write error.errorMessage." in result[0]["message"]
+    assert "Write error.childErrors." in result[1]["message"]
+
+
+@pytest.mark.parametrize(
+    ("artifact", "severity"),
+    [
+        pytest.param('{"minMuleVersion": "4.9.0"}', "error", id="mule 4.9"),
+        pytest.param('{"minMuleVersion": "4.5.0", "javaSpecificationVersions": ["17"]}', "error", id="java 17 only"),
+        pytest.param('{"minMuleVersion": "4.6.0", "javaSpecificationVersions": ["1.8", "17"]}', "warning", id="java 8"),
+        pytest.param('{"minMuleVersion": "4.5.0"}', "warning", id="no java version"),
+    ],
+)
+def test_an_internal_error_field_is_an_error_only_when_the_application_needs_java_17(project, artifact, severity):
+    write(project, "mule-artifact.json", artifact)
+    config(project, '<flow name="a">\n<set-payload value="#[error.muleMessage.payload]"/>\n</flow>')
+    assert [f["severity"] for f in findings(project, "error-field")] == [severity]

@@ -146,6 +146,10 @@ output application/java
 
 Check a value's form too when the flow depends on it, such as a number, a date or one of a few allowed values: `as Number` and `as Date` fail on text that does not match, with a `MULE:EXPRESSION` error and a message such as `Cannot coerce String (abc) to Number`.
 
+## Reading the error
+
+Read the message of the error from `error.errorMessage`, for example `error.errorMessage.attributes.statusCode` for the status of a failed HTTP request, and the errors inside it from `error.childErrors`. `error.muleMessage` and `error.errors` are internal fields. The MuleSoft documentation on Java support says to replace them on Java 17, the Java of Mule 4.9. Measured on Mule 4.9.22 with an HTTP 404: `error.muleMessage.attributes.statusCode` was `null`, `error.errorMessage.attributes.statusCode` was `404` (also written `StatusCode`), `error.errors` was `null` and `error.childErrors` an empty list. `mule_lint.py` reports the internal fields as `error-field`.
+
 ## Error responses
 
 With the `problem-details` convention, the error response body has `type`, `title`, `status`, `detail` and `correlationId`. `type` is a reserved word in DataWeave, so quote it as a key:

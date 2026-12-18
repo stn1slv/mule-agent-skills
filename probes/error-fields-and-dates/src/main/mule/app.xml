@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <!-- A back end that answers 404. -->
+  <flow name="backend">
+    <http:listener config-ref="listener" path="/fail">
+      <http:response statusCode="404"/>
+    </http:listener>
+    <set-payload value="missing"/>
+  </flow>
+  <!-- Reads the fields of the error of a failed request; each read in dw::Runtime::try, so a failure shows as text. -->
+  <flow name="error-fields">
+    <try>
+      <http:request config-ref="self" method="GET" path="/fail"/>
+      <error-handler>
+        <on-error-continue>
+          <ee:transform>
+            <ee:message><ee:set-payload><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/json
+fun show(f) = do {
+  var r = try(f)
+  ---
+  if (r.success) (if (r.result == null) "null" else write(r.result, "application/json"))
+  else "error"
+}
+---
+{
+  muleMessage: show(() -> error.muleMessage.attributes.statusCode),
+  errorMessage: show(() -> error.errorMessage.attributes.statusCode),
+  errorMessageUpper: show(() -> error.errorMessage.attributes.StatusCode),
+  errors: show(() -> error.errors),
+  childErrors: show(() -> sizeOf(error.childErrors))
+}]]></ee:set-payload></ee:message>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <!-- Date patterns with letters that mislead. -->
+  <flow name="dates">
+    <ee:transform>
+      <ee:message><ee:set-payload><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/json
+fun show(f) = do { var r = try(f) --- if (r.success) r.result else "error: " ++ ((r.error.message default "") splitBy "\n")[0] }
+---
+{
+  weekYear28: |2024-12-28| as String {format: "YYYY-MM-dd"},
+  weekYear29: |2024-12-29| as String {format: "YYYY-MM-dd"},
+  weekYear31: |2024-12-31| as String {format: "YYYY-MM-dd"},
+  year31: |2024-12-31| as String {format: "yyyy-MM-dd"},
+  hourOf12: |2024-12-30T15:04:00| as String {format: "hh:mm"},
+  dayOfYear: |2024-12-30| as String {format: "DD"},
+  unquotedT: show(() -> |2024-12-30T15:04:00| as String {format: "yyyy-MM-ddTHH:mm:ss"}),
+  readUnquotedT: show(() -> "2024-12-30T15:04:00" as LocalDateTime {format: "yyyy-MM-ddTHH:mm:ss"}),
+  compareCarried: (|2024-12-30T15:04:00Z| as DateTime {format: "yyyy-MM-ddTHH:mm:ssZ"}) > |2020-01-01T00:00:00Z|
+}]]></ee:set-payload></ee:message>
+    </ee:transform>
+  </flow>
+</mule>

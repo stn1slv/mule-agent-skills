@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 (Java 17), error.muleMessage and error.errors are null after an HTTP 404 while error.errorMessage and error.childErrors work; YYYY is the week-based year, hh the hour of 12, DD the day of the year, and an unquoted T fails where the pattern is used but not in a comparison.",
+  "claims": ["skills/mule-flows/references/error-handling.md", "skills/mule-dataweave/references/dates-and-numbers.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}
