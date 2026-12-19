@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <http:request-config name="self-always" sendCorrelationId="ALWAYS"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <!-- Answers with every x-correlation-id header it received. -->
+  <flow name="echo">
+    <http:listener config-ref="listener" path="/echo"/>
+    <set-payload value="#[output application/json --- {headers: attributes.headers.*'x-correlation-id'}]"/>
+  </flow>
+  <flow name="always-with-header">
+    <http:request config-ref="self" method="GET" path="/echo" sendCorrelationId="ALWAYS">
+      <http:headers>#[{'X-Correlation-ID': 'mine'}]</http:headers>
+    </http:request>
+  </flow>
+  <flow name="auto-with-header">
+    <http:request config-ref="self" method="GET" path="/echo">
+      <http:headers>#[{'x-correlation-id': 'mine'}]</http:headers>
+    </http:request>
+  </flow>
+  <flow name="never-with-header">
+    <http:request config-ref="self" method="GET" path="/echo" sendCorrelationId="NEVER">
+      <http:headers>#[{'x-correlation-id': 'mine'}]</http:headers>
+    </http:request>
+  </flow>
+  <flow name="two-headers">
+    <http:request config-ref="self" method="GET" path="/echo" sendCorrelationId="NEVER">
+      <http:headers>#[{'X-Correlation-ID': 'one', 'x-correlation-id': 'two'}]</http:headers>
+    </http:request>
+  </flow>
+  <flow name="always-without-header">
+    <http:request config-ref="self" method="GET" path="/echo" sendCorrelationId="ALWAYS"/>
+  </flow>
+  <flow name="auto-without-header">
+    <http:request config-ref="self" method="GET" path="/echo"/>
+  </flow>
+  <flow name="config-always-with-header">
+    <http:request config-ref="self-always" method="GET" path="/echo">
+      <http:headers>#[{'x-correlation-id': 'mine'}]</http:headers>
+    </http:request>
+  </flow>
+</mule>

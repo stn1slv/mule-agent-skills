@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <!-- Each flow returns the value of one expression, or the error it raised. -->
+  <flow name="read-invalid">
+    <try>
+      <set-payload value="#[output application/java --- read('not json', 'application/json') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="read-empty">
+    <try>
+      <set-payload value="#[output application/java --- read('', 'application/json') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="read-null-input">
+    <try>
+      <set-payload value="#[output application/java --- read(vars.missing, 'application/json') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="read-json-null">
+    <try>
+      <set-payload value="#[output application/java --- read('null', 'application/json') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="coercion">
+    <try>
+      <set-payload value="#[output application/java --- ('abc' as Number) default 0]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="try-read">
+    <try>
+      <set-payload value="#[output application/java --- dw::Runtime::try(() -&gt; read('not json', 'application/json')).success]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="try-read-late-error">
+    <try>
+      <set-payload value="#[output application/java --- dw::Runtime::try(() -&gt; read('{&quot;a&quot;: 1, bad}', 'application/json')).success]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="try-read-valid">
+    <try>
+      <set-payload value="#[output application/java --- dw::Runtime::try(() -&gt; read('{&quot;a&quot;: 1}', 'application/json')).result.a]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+</mule>

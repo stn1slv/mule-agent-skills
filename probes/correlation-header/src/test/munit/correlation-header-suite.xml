@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="correlation-header-suite"/>
+  <!-- A header set in http:headers replaces the one the connector sends: the receiver gets one value. -->
+  <munit:test name="received-always-with-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="always-with-header"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['mine']]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="received-auto-with-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="auto-with-header"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['mine']]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="received-never-with-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="never-with-header"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['mine']]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="received-two-headers">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="two-headers"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['one', 'two']]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="received-always-without-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="always-without-header"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[[correlationId]]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="received-auto-without-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="auto-without-header"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[[correlationId]]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="received-config-always-with-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="config-always-with-header"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['mine']]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

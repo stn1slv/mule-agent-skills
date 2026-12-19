@@ -6,7 +6,7 @@
 http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
 http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
   <munit:config name="error-description-suite"/>
-  <!-- error.description is a String in every case: never null, so "text" ++ error.description does not fail. -->
+  <!-- error.description is a String in each case below. kafka.md shows a connector error where it was null. -->
   <munit:test name="description-of-raise-without-description">
     <munit:execution><flow-ref name="raise-without-description"/></munit:execution>
     <munit:validation>

@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 with HTTP connector 1.11.1, an x-correlation-id header set in http:headers replaces the one the connector sends: with sendCorrelationId ALWAYS (on the request or its configuration), AUTO or NEVER the receiver got one header with the value set by hand. Without that header, ALWAYS and AUTO sent the event's correlation ID. Two headers set by hand, in different case, both arrived, so the echo shows every value.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md"],
+  "check": "munit",
+  "status": "passed"
+}
