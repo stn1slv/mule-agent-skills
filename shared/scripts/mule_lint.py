@@ -2044,7 +2044,7 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
                 continue  # a property: its value is not judged
             expression = text[2:-1] if text.startswith("#[") and text.endswith("]") else text
             masked = _mask(expression)
-            if expression.strip() == "true":
+            if masked.strip() == "true":
                 problem = (
                     "is always true, so the module fetches a new token for every request and sends each request "
                     "twice, also one that got a 200"
@@ -2054,7 +2054,7 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
                     "reads the body: on a 401 with an empty body it failed with MULE:EXPRESSION, and on a 401 whose "
                     "body does not match it is false, and then the request got no response and no error"
                 )
-            elif not (_STATUS_401.search(masked) and _NUMBER_401.search(expression)):
+            elif not (_STATUS_401.search(masked) and _NUMBER_401.search(masked)):
                 problem = (
                     "is not true for a 401 (it needs attributes.statusCode compared with the number 401). Then the "
                     "module fetched a new token and left the http:request without a response and without an error, "
@@ -2071,18 +2071,39 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
-# DataWeave string literals, and an interpolation inside SQL quotes within one: '...\'$(x)\'...' in a string in single
-# quotes, "...'$(x)'..." in a string in double quotes.
-_DW_STRING = re.compile(r"'((?:\\.|[^'\\])*)'|\"((?:\\.|[^\"\\])*)\"")
-_IN_ESCAPED_QUOTES = re.compile(r"\\'(?:(?!\\').)*\$\((?:(?!\\').)*\\'")
-_IN_QUOTES = re.compile(r"'[^']*\$\([^)]*\)[^']*'")
+# DataWeave string literals: in single quotes (group 1) or double quotes (group 2).
+_DW_STRING = re.compile(r"'((?:\\.|[^'\\])*)'|\"((?:\\.|[^\"\\])*)\"", re.DOTALL)
+
+
+def _interpolation_in_sql_quotes(content: str, quote: str) -> bool:
+    """Whether a $(...) of a DataWeave string stands inside an SQL quote, read from left to right."""
+    in_quote, index = False, 0
+    while index < len(content):
+        if content.startswith("$(", index):
+            if in_quote:
+                return True
+            depth, index = 0, index + 1
+            while index < len(content):  # skip the interpolated expression, whose quotes are its own
+                depth += content[index] == "("
+                depth -= content[index] == ")"
+                index += 1
+                if depth == 0:
+                    break
+        elif content.startswith(quote, index):
+            in_quote, index = not in_quote, index + len(quote)
+        else:
+            index += 1
+    return False
 
 
 def _quoted_interpolation(expression: str) -> bool:
-    """An interpolation $(...) inside SQL quotes, within a DataWeave string of the expression."""
+    """An interpolation $(...) inside SQL quotes: \\'...\\' in a DataWeave string in single quotes, '...' in one in
+    double quotes."""
     for match in _DW_STRING.finditer(expression):
         single, double = match.group(1), match.group(2)
-        if (single is not None and _IN_ESCAPED_QUOTES.search(single)) or (double and _IN_QUOTES.search(double)):
+        if (single is not None and _interpolation_in_sql_quotes(single, "\\'")) or (
+            double is not None and _interpolation_in_sql_quotes(double, "'")
+        ):
             return True
     return False
 
@@ -2121,13 +2142,19 @@ def check_sql_texts(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
-# The short time zone IDs that Java knows (TimeZone.getAvailableIDs of JDK 17.0.21, IDs of 2 to 5 capital letters).
+# The short time zone IDs that Java knows (TimeZone.getAvailableIDs of JDK 17.0.21, IDs of 2 to 5 letters).
 JAVA_SHORT_ZONES = frozenset(
-    [
+    {
         "CET",
+        "Cuba",
         "EET",
+        "Egypt",
+        "Eire",
         "GB",
         "GMT",
+        "Iran",
+        "Japan",
+        "Libya",
         "MET",
         "NZ",
         "PRC",
@@ -2135,6 +2162,7 @@ JAVA_SHORT_ZONES = frozenset(
         "UCT",
         "UTC",
         "WET",
+        "Zulu",
         "EST",
         "HST",
         "MST",
@@ -2163,7 +2191,7 @@ JAVA_SHORT_ZONES = frozenset(
         "PST",
         "SST",
         "VST",
-    ]
+    }
 )
 # Short IDs that Java reads in another way than many people expect (measured with JDK 17.0.21).
 MISREAD_ZONES = {
@@ -2209,6 +2237,8 @@ def check_cache_invalidations(configs: list[ConfigFile], external: list[str]) ->
     if external:
         return []  # a file this check cannot read can hold the cache scope
     used = {name for config in configs for name in config.cache_strategies}
+    if any("${" in name for name in used):
+        return []  # a cache scope whose strategy comes from a property can use any of them
     findings = []
     for config in configs:
         if "!/" in config.path:

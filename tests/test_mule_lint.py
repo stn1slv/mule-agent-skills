@@ -1051,6 +1051,7 @@ def test_an_expression_without_brackets_is_a_warning(project, element, reported)
         pytest.param("#[payload.response.status == 'unauthorized']", "reads the body", id="body"),
         pytest.param("#[attributes.statusCode == 403]", "not true for a 401", id="another status"),
         pytest.param("#[attributes.statusCode == '401']", "not true for a 401", id="a string"),
+        pytest.param("#[attributes.statusCode == ' 401 ']", "not true for a 401", id="a string with spaces"),
         pytest.param("#[attributes.statusCode == 401]", None, id="401"),
         pytest.param("#[[401, 403] contains attributes.statusCode]", None, id="a list with 401"),
         pytest.param("${oauth.refresh}", None, id="a property"),
@@ -1082,6 +1083,9 @@ def test_a_refresh_rule_that_breaks_requests_is_a_warning(project, rule, reporte
         pytest.param("#[payload]", "only a value", id="the whole statement"),
         pytest.param("SELECT * FROM t WHERE name = #[payload]", "expression inside the SQL text", id="template"),
         pytest.param("""#["SELECT * FROM $(vars.table) WHERE name = :name"]""", None, id="a table name"),
+        pytest.param(
+            """#["SELECT 'a' FROM $(vars.table) WHERE status = 'ACTIVE'"]""", None, id="literals around a table"
+        ),
         pytest.param("SELECT * FROM t WHERE id = :id", None, id="input parameters"),
     ],
 )
@@ -1107,6 +1111,7 @@ def test_sql_text_with_values_is_a_warning(project, sql, reported):
         pytest.param("CET", None, id="CET"),
         pytest.param("Europe/Amsterdam", None, id="a region"),
         pytest.param("UTC", None, id="UTC"),
+        pytest.param("Japan", None, id="a mixed-case Java ID"),
         pytest.param("${tz}", "without daylight saving", id="from a property file"),
     ],
 )

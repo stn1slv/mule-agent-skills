@@ -16,7 +16,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
     <set-payload value='#[output application/json --- {access_token: "token-" ++ (vars.n + 1 as String), token_type: "Bearer", expires_in: 3600}]'/>
   </flow>
-  <!-- /api/401/name answers 401 with an empty body, /api/200/name answers 200. -->
+  <!-- /api/401/name answers 401 with an empty body. -->
   <flow name="api-401">
     <http:listener config-ref="stub" path="/api/401/*">
       <http:response statusCode="401"/>
@@ -25,13 +25,6 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
     <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
     <set-payload value=""/>
-  </flow>
-  <flow name="api-200">
-    <http:listener config-ref="stub" path="/api/200/*"/>
-    <set-variable variableName="key" value="#['api-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
-    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
-    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
-    <set-payload value='#[output application/json --- {ok: true}]'/>
   </flow>
   <!-- A refreshTokenWhen that is false for a 401: a status-code check that names another status. -->
   <http:request-config name="api-other-status">
