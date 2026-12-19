@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="tls-insecure-path-suite"/>
+  <!-- The listener's certificate is not in other-trust.p12. insecure="true" skips the check also when the trust store
+       has a path, with minMuleVersion 4.9.0. -->
+  <munit:test name="call-with-path-and-insecure">
+    <munit:enable-flow-sources><munit:enable-flow-source value="hello"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="request-path-and-insecure"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ok']"/></munit:validation>
+  </munit:test>
+  <munit:test name="call-with-path-only">
+    <munit:enable-flow-sources><munit:enable-flow-source value="hello"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="request-path-only"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ERROR HTTP:CONNECTIVITY']"/></munit:validation>
+  </munit:test>
+  <munit:test name="call-with-insecure-only">
+    <munit:enable-flow-sources><munit:enable-flow-source value="hello"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="request-insecure-only"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ok']"/></munit:validation>
+  </munit:test>
+  <!-- On the listener, a trust store with a path and insecure="true" requires a client certificate only below
+       minMuleVersion 4.5.0 (feature flag mule.honour.insecure.tls.configuration). Here minMuleVersion is 4.9.0. -->
+  <munit:test name="listener-with-path-and-insecure">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-path-and-insecure"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-path-and-insecure"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ok']"/></munit:validation>
+  </munit:test>
+  <munit:test name="listener-with-path-only">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-path-only"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-path-only"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ERROR HTTP:CONNECTIVITY']"/></munit:validation>
+  </munit:test>
+  <munit:test name="listener-with-no-trust-store">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-no-trust-store"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-no-trust-store"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ok']"/></munit:validation>
+  </munit:test>
+</mule>

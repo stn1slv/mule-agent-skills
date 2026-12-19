@@ -1,0 +1,6 @@
+{
+  "description": "With minMuleVersion 4.4.0 on Mule 4.9.22 and HTTP connector 1.11.1. Client side: insecure=\"true\" on a tls:trust-store that also has a path skips the server certificate check (the request succeeds; without insecure it fails with HTTP:CONNECTIVITY). Server side: an HTTPS listener whose trust store has a path and insecure=\"true\" required a client certificate. The flag mule.honour.insecure.tls.configuration, enabled from 4.5.0, changes only the listener side.",
+  "claims": ["skills/mule-project/references/pom-and-artifact.md"],
+  "check": "munit",
+  "status": "passed"
+}

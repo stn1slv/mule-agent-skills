@@ -6,7 +6,7 @@
 http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
 http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
   <munit:config name="read-default-suite"/>
-  <!-- default replaces a null result and a failed coercion, but not a read error. -->
+  <!-- default replaces a null result, a failed coercion and some other failures, but not a read error. -->
   <munit:test name="value-of-read-invalid">
     <munit:execution><flow-ref name="read-invalid"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
@@ -38,5 +38,33 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <munit:test name="value-of-try-read-valid">
     <munit:execution><flow-ref name="try-read-valid"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-division-by-zero">
+    <munit:execution><flow-ref name="division-by-zero"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-fail">
+    <munit:execution><flow-ref name="fail"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-coercion-to-date">
+    <munit:execution><flow-ref name="coercion-to-date"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fallback']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-concat-null">
+    <munit:execution><flow-ref name="concat-null"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fallback']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-invalid-date-format">
+    <munit:execution><flow-ref name="invalid-date-format"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fallback']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-upper-of-object">
+    <munit:execution><flow-ref name="upper-of-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-selector-on-string">
+    <munit:execution><flow-ref name="selector-on-string"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
   </munit:test>
 </mule>

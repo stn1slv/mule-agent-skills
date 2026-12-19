@@ -1,5 +1,5 @@
 {
-  "description": "On Mule 4.9.22, read(...) default does not catch a read error: invalid JSON and an empty string raise MULE:EXPRESSION; default gives its value only for a null input or a JSON null. A failed coercion such as ('abc' as Number) default 0 gives 0, and dw::Runtime::try catches the read error, also one in the middle of the text.",
+  "description": "On Mule 4.9.22, read(...) default does not catch a read error: invalid JSON and an empty string raise MULE:EXPRESSION; default gives its value only for a null input or a JSON null. default also gives its value for a failed coercion (to Number or Date), ++ with null and an invalid date format, but not for a division by zero, upper of an object, a selector on a String or dw::Runtime::fail. dw::Runtime::try catches the read error, also one in the middle of the text.",
   "claims": ["skills/mule-dataweave/references/language.md", "skills/mule-flows/references/kafka.md"],
   "check": "munit",
   "status": "passed"
