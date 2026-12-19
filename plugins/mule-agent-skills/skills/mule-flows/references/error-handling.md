@@ -109,6 +109,8 @@ An error raised inside the scope is retried in the same way. Measured with `maxR
 
 A DataWeave error inside the scope is retried in the same way, and its type is lost too. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: an `ee:transform` inside the scope whose script failed (`vars.missing as Date`) ran 3 times, and the flow raised `MULE:RETRY_EXHAUSTED`; the same transform after the scope ran once, and the flow raised `MULE:EXPRESSION`. So keep only the outbound call and its status check inside `until-successful`, and map the response after the scope.
 
+A handler inside the scope must not take every error. Measured on Mule 4.9.22: with a `try` inside `until-successful` whose `on-error-continue` had no `type` (or `type="ANY"`) and no `when`, the try ended without an error and the body ran once, without a retry. With a handler for another type, or one that raised an error again, the scope retried until `MULE:RETRY_EXHAUSTED`. `mule_lint.py` warns about such a handler (`retry-catch-all`).
+
 ## A reply that cannot be read
 
 A reply whose body does not match its `Content-Type`, for example an HTML error page sent as `application/json`, does not fail the `http:request`. It fails the first processor that parses the payload, with `MULE:EXPRESSION`. Measured on such a body: `payload.field` and `write(payload, "application/json")` failed; a core `<logger message="#[payload]"/>` did not. A shared logging step that serializes the payload parses it too. When a system may answer with an unreadable body, parse the reply once, right after the request and before anything else reads it, and turn a failure into your own error:

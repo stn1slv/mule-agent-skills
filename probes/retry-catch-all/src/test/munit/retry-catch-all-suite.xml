@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <munit:config name="retry-catch-all-suite"/>
+  <!-- An on-error-continue that takes every error ends the try without an error, so until-successful never retries. -->
+  <munit:test name="tries-with-catch-all">
+    <munit:execution><flow-ref name="catch-all"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ended after 1 tries']"/></munit:validation>
+  </munit:test>
+  <munit:test name="tries-with-catch-all-any">
+    <munit:execution><flow-ref name="catch-all-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ended after 1 tries']"/></munit:validation>
+  </munit:test>
+  <munit:test name="tries-with-catch-all-then-raise">
+    <munit:execution><flow-ref name="catch-all-then-raise"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:RETRY_EXHAUSTED after 3 tries']"/></munit:validation>
+  </munit:test>
+  <munit:test name="tries-with-other-type">
+    <munit:execution><flow-ref name="other-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:RETRY_EXHAUSTED after 3 tries']"/></munit:validation>
+  </munit:test>
+</mule>

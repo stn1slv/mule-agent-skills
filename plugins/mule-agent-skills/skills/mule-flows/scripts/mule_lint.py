@@ -140,6 +140,12 @@ cheap to find before Maven runs:
   4.9.22). Spaces at the start and the end are removed, so they are not
   reported.
 
+- ``retry-catch-all``: an ``on-error-continue`` without ``when`` whose type
+  is missing or ``ANY``, in a ``try`` inside an ``until-successful``, that
+  does not raise an error again. Warning: the ``try`` then ends without an
+  error, so the scope never retries (measured on Mule 4.9.22: the body ran
+  once).
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -398,6 +404,8 @@ class ConfigFile:
     flow_calls: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
     # Per until-successful that retries an http:request on every error: (line, the requests' methods)
     unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
+    # Per on-error-continue that takes every error of a try inside an until-successful: (scope line, handler line)
+    swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
@@ -440,6 +448,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     consumer: list[str] = []  # the open kafka:consumer-config, by name
     # The open until-successful scopes: [line, has a try, methods of requests without a response validator]
     retries: list[list[Any]] = []
+    # The open on-error-continue elements of a try inside an until-successful: [line, takes every error, raises]
+    continues: list[list[Any]] = []
     in_async = 0  # how many async scopes are open
 
     def doctype(*_: object) -> None:
@@ -499,6 +509,17 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             retries[-1][2].append(attributes.get("method", "GET"))
         elif retries and uri == HTTP and local == "response-validator" and parent == HTTP + SEPARATOR + "request":
             retries[-1][2].pop()  # the request decides which statuses fail: not judged
+        if (
+            retries
+            and uri == CORE
+            and local == "on-error-continue"
+            and len(tags) >= 3
+            and tags[-3] == CORE + SEPARATOR + "try"
+        ):
+            every = "when" not in attributes and (attributes.get("type") or "ANY").strip() in ANY_TYPES
+            continues.append([line, every, False])
+        elif continues and uri == CORE and local == "raise-error":
+            continues[-1][2] = True
         if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
             config.default_response_timeout = attributes["defaultResponseTimeout"]
         if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
@@ -613,6 +634,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             request_config.pop()
         elif tag == EE + SEPARATOR + "transform":
             config.transforms.append(transforms.pop())
+        elif tag == CORE + SEPARATOR + "on-error-continue" and continues:
+            handler_line, every, raises = continues.pop()
+            if every and not raises and retries:
+                config.swallowed_retries.append((retries[-1][0], handler_line))
         elif tag == CORE + SEPARATOR + "until-successful" and retries:
             scope_line, has_try, methods = retries.pop()
             if methods and not has_try:
@@ -2067,6 +2092,21 @@ def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
+    """An on-error-continue inside an until-successful that takes every error, so the scope never retries."""
+    findings = []
+    for config in configs:
+        for scope_line, line in config.swallowed_retries:
+            message = (
+                f"This on-error-continue takes every error of its try inside the until-successful on line "
+                f"{scope_line}, so the try ends without an error and the scope never retries (measured on Mule "
+                "4.9.22: the body ran once). Give it the types that a retry cannot fix, or raise the error again "
+                "inside it, so that the other errors reach the until-successful."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all"))
+    return findings
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -2290,6 +2330,7 @@ RULE_REFERENCES = {
     "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
     "retry-unfiltered": ("mule-flows", "error-handling.md"),
+    "retry-catch-all": ("mule-flows", "error-handling.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
@@ -2372,6 +2413,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
     findings += check_unfiltered_retries(configs)
+    findings += check_swallowed_retries(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_error_fields(configs, project)

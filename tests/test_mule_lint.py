@@ -946,6 +946,42 @@ def test_a_space_inside_a_variable_name_is_a_warning(project, element, name, rep
         assert f"vars.{name.split()[-1]} stays null" in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("handler", "reported"),
+    [
+        pytest.param("<on-error-continue/>", True, id="no type"),
+        pytest.param('<on-error-continue type="ANY"/>', True, id="ANY"),
+        pytest.param('<on-error-continue type="MULE:ANY"/>', True, id="MULE:ANY"),
+        pytest.param('<on-error-continue type="HTTP:BAD_REQUEST"/>', False, id="a type"),
+        pytest.param('<on-error-continue when="#[true]"/>', False, id="a when condition"),
+        pytest.param(
+            '<on-error-continue><raise-error type="APP:AGAIN"/></on-error-continue>', False, id="raises again"
+        ),
+        pytest.param("<on-error-propagate/>", False, id="propagate"),
+    ],
+)
+def test_a_catch_all_handler_inside_until_successful_is_a_warning(project, handler, reported):
+    body = (
+        '<flow name="f">\n<until-successful maxRetries="2" millisBetweenRetries="100">\n<try>\n'
+        '<raise-error type="APP:FAILED"/>\n'
+        f"<error-handler>\n{handler}\n</error-handler>\n</try>\n</until-successful>\n</flow>"
+    )
+    config(project, body)
+    found = findings(project, "retry-catch-all")
+    assert [(f["line"], f["severity"]) for f in found] == ([(7, "warning")] if reported else [])
+    if reported:
+        assert "until-successful on line 3" in found[0]["message"]
+
+
+def test_a_catch_all_handler_outside_until_successful_is_not_judged(project):
+    config(
+        project,
+        '<flow name="f"><try><raise-error type="APP:X"/>'
+        "<error-handler><on-error-continue/></error-handler></try></flow>",
+    )
+    assert findings(project, "retry-catch-all") == []
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

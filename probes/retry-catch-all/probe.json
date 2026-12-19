@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22, a try inside until-successful whose on-error-continue takes every error (no type, or ANY, and no when) ends without an error, so the scope runs its body once and never retries. Controls: a handler that raises an error again, and a handler for another type, let the scope retry until MULE:RETRY_EXHAUSTED.",
+  "claims": ["skills/mule-flows/references/error-handling.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}
