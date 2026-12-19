@@ -20,6 +20,7 @@ true]]></ee:set-variable>
       </ee:variables>
     </ee:transform>
     <set-variable variableName="JSONPayload" value="#['json']"/>
+    <set-variable variableName="copy" value="vars.JSONPayload"/>
     <set-payload value="#[output application/java --- {
       innerSpaceByLastWord: vars.forceLogin,
       innerSpaceQuoted: vars.'Set forceLogin',
@@ -27,7 +28,8 @@ true]]></ee:set-variable>
       eeInnerSpaceQuoted: vars.'Set other',
       trailingSpace: vars.isTextFile,
       eeTrailingSpace: vars.trailing,
-      otherCase: vars.JSONpayload
+      otherCase: vars.JSONpayload,
+      withoutBrackets: vars.copy
     }]"/>
   </flow>
 </mule>

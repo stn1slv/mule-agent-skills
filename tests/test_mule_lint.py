@@ -982,6 +982,35 @@ def test_a_catch_all_handler_outside_until_successful_is_not_judged(project):
     assert findings(project, "retry-catch-all") == []
 
 
+@pytest.mark.parametrize(
+    ("element", "reported"),
+    [
+        pytest.param(
+            '<http:request config-ref="c" method="GET" path="/a" correlationId="vars.trackingId"/>',
+            True,
+            id="correlationId",
+        ),
+        pytest.param('<set-variable variableName="copy" value="payload.id"/>', True, id="set-variable value"),
+        pytest.param(
+            '<http:request config-ref="c" method="GET" path="/a" correlationId="#[vars.trackingId]"/>',
+            False,
+            id="with brackets",
+        ),
+        pytest.param('<foreach collection="payload.items"><logger/></foreach>', False, id="foreach collection"),
+        pytest.param('<choice><when expression="vars.ok"><logger/></when></choice>', False, id="when expression"),
+        pytest.param('<set-variable variableName="payload.id" value="x" doc:name="vars.x"/>', False, id="names"),
+        pytest.param('<set-variable variableName="note" value="see vars.x"/>', False, id="text around it"),
+    ],
+)
+def test_an_expression_without_brackets_is_a_warning(project, element, reported):
+    request_config = '<http:request-config name="c"><http:request-connection host="h"/></http:request-config>\n'
+    config(project, f'{request_config}<flow name="f">\n{element}\n</flow>')
+    found = findings(project, "expression-brackets")
+    assert [(f["line"], f["severity"]) for f in found] == ([(4, "warning")] if reported else [])
+    if reported:
+        assert "has no #[ ]" in found[0]["message"]
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

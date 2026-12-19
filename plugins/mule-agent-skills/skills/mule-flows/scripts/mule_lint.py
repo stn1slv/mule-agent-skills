@@ -146,6 +146,13 @@ cheap to find before Maven runs:
   error, so the scope never retries (measured on Mule 4.9.22: the body ran
   once).
 
+- ``expression-brackets``: an attribute whose whole value looks like an
+  expression, such as ``correlationId="vars.trackingId"``, but has no
+  ``#[ ]``. Warning: Mule takes it as plain text (measured on Mule 4.9.22).
+  ``foreach collection``, ``parallel-foreach collection`` and ``when
+  expression``, which Mule reads as expressions anyway, are not reported,
+  nor attributes that hold names, such as ``doc:name`` or ``variableName``.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -274,6 +281,14 @@ CREDENTIAL_HEADER = re.compile(
 SEPARATOR = " "  # expat joins the namespace URI and the local name with it
 # Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
 BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
+# A value that looks like a DataWeave selector, such as vars.orderId, in an attribute without #[ ].
+BARE_EXPRESSION = re.compile(r"(?:vars|payload|attributes|message|error)\.[A-Za-z_][\w.]*")
+# Attributes that Mule reads as an expression also without #[ ] (measured on Mule 4.9.22 for foreach collection and
+# choice when expression), and attributes that hold names, not values.
+IMPLICIT_EXPRESSIONS = frozenset(
+    {("foreach", "collection"), ("parallel-foreach", "collection"), ("when", "expression")}
+)
+NAME_ATTRIBUTES = frozenset({"name", "variableName", "target", "config-ref", "ref"})
 # Modules of the DataWeave 2.9 standard library (Mule 4.9), from the DataWeave reference.
 DATAWEAVE_MODULES = frozenset(
     {
@@ -375,6 +390,8 @@ class ConfigFile:
     error_mappings: list[tuple[str | None, str | None, int, str]] = field(default_factory=list)
     raised_errors: list[tuple[str, int]] = field(default_factory=list)  # (type, line) per raise-error
     spaced_variables: list[tuple[str, str, int]] = field(default_factory=list)  # (element, variableName, line)
+    # Attribute values that look like an expression but have no #[ ]: (element, attribute, value, line)
+    bare_expressions: list[tuple[str, str, str, int]] = field(default_factory=list)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -555,6 +572,15 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
+        for attribute, value in attributes.items():
+            if (
+                SEPARATOR not in attribute
+                and attribute not in NAME_ATTRIBUTES
+                and (local, attribute) not in IMPLICIT_EXPRESSIONS
+                and BARE_EXPRESSION.fullmatch(value.strip())
+            ):
+                prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
+                config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
         variable_name = attributes.get("variableName", "").strip()
         if local == "set-variable" and uri in (CORE, EE) and re.search(r"\s", variable_name):
             config.spaced_variables.append((f"{'ee:' if uri == EE else ''}{local}", attributes["variableName"], line))
@@ -1890,6 +1916,22 @@ def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) ->
     return findings
 
 
+def check_bare_expressions(configs: list[ConfigFile]) -> list[Finding]:
+    """An attribute whose value looks like an expression, such as vars.id, but has no #[ ], so it is plain text."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, attribute, value, line in config.bare_expressions:
+            message = (
+                f'{element} {attribute}="{value}" has no #[ ], so Mule takes it as the text "{value}", not as the '
+                'value it names (measured on Mule 4.9.22: correlationId="vars.myId" sent the text vars.myId). '
+                f'Write {attribute}="#[{value}]".'
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="expression-brackets"))
+    return findings
+
+
 def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
     """A set-variable whose variableName has a space inside, so vars.name never finds it."""
     findings = []
@@ -2339,6 +2381,7 @@ RULE_REFERENCES = {
     "error-type-case": ("mule-flows", "error-handling.md"),
     "error-namespace": ("mule-flows", "error-handling.md"),
     "variable-name-space": ("mule-flows", "flows-and-properties.md"),
+    "expression-brackets": ("mule-flows", "flows-and-properties.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2407,6 +2450,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
+    findings += check_bare_expressions(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
