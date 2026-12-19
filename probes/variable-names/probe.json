@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22, a space inside variableName stays part of the name for set-variable and ee:set-variable: vars.forceLogin is null after variableName=\"Set forceLogin\", and only vars.'Set forceLogin' reads it. Spaces at the start and the end are removed. Variable names ignore case: vars.JSONpayload reads JSONPayload. mule_lint.py warns about the space inside.",
+  "claims": ["skills/mule-flows/references/flows-and-properties.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

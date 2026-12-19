@@ -921,6 +921,31 @@ def test_the_short_mule_module_name_is_known(project):
     assert findings(project, "dw-module") == []
 
 
+@pytest.mark.parametrize(
+    ("element", "name", "reported"),
+    [
+        pytest.param("set-variable", "Set forceLogin", True, id="core, inner space"),
+        pytest.param("ee:set-variable", "Set other", True, id="ee, inner space"),
+        pytest.param("set-variable", "isTextFile ", False, id="trailing space"),
+        pytest.param("set-variable", "flag", False, id="no space"),
+    ],
+)
+def test_a_space_inside_a_variable_name_is_a_warning(project, element, name, reported):
+    if element == "set-variable":
+        body = f'<flow name="f"><set-variable variableName="{name}" value="#[true]"/></flow>'
+    else:
+        body = (
+            '<flow name="f" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"><ee:transform><ee:variables>'
+            f'<ee:set-variable variableName="{name}">true</ee:set-variable></ee:variables></ee:transform></flow>'
+        )
+    config(project, body)
+    found = findings(project, "variable-name-space")
+    assert len(found) == (1 if reported else 0)
+    if reported:
+        assert found[0]["severity"] == "warning"
+        assert f"vars.{name.split()[-1]} stays null" in found[0]["message"]
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

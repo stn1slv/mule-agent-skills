@@ -134,6 +134,12 @@ cheap to find before Maven runs:
   Mule 4.9.9). A request with its own ``http:response-validator`` is not
   judged. The message adds the duplicate risk of a POST or PATCH.
 
+- ``variable-name-space``: a ``set-variable`` or ``ee:set-variable`` whose
+  ``variableName`` has a space inside, such as ``"Set flag"``. Warning: only
+  ``vars."Set flag"`` reads it, and ``vars.flag`` stays null (measured on Mule
+  4.9.22). Spaces at the start and the end are removed, so they are not
+  reported.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -362,6 +368,7 @@ class ConfigFile:
     # (source, target, line, namespace of the operation that holds the mapping)
     error_mappings: list[tuple[str | None, str | None, int, str]] = field(default_factory=list)
     raised_errors: list[tuple[str, int]] = field(default_factory=list)  # (type, line) per raise-error
+    spaced_variables: list[tuple[str, str, int]] = field(default_factory=list)  # (element, variableName, line)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -527,6 +534,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
+        variable_name = attributes.get("variableName", "").strip()
+        if local == "set-variable" and uri in (CORE, EE) and re.search(r"\s", variable_name):
+            config.spaced_variables.append((f"{'ee:' if uri == EE else ''}{local}", attributes["variableName"], line))
         if uri == CORE and local == "raise-error" and "type" in attributes:
             config.raised_errors.append((attributes["type"], line))
         if uri == CORE and local == "error-mapping":
@@ -1855,6 +1865,23 @@ def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) ->
     return findings
 
 
+def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
+    """A set-variable whose variableName has a space inside, so vars.name never finds it."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, name, line in config.spaced_variables:
+            words = name.split()
+            message = (
+                f'{element} variableName="{name}" has a space inside the name. Only vars."{name.strip()}" reads it, '
+                f"and vars.{words[-1]} stays null (measured on Mule 4.9.22; spaces at the start and the end are "
+                "removed). Remove the space, or read the variable with the same name."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="variable-name-space"))
+    return findings
+
+
 # Modules whose operations take a config-ref but call no other system.
 LOCAL_MODULES = ("/validation", "/os", "/json-logger")
 
@@ -2270,6 +2297,7 @@ RULE_REFERENCES = {
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "error-type-case": ("mule-flows", "error-handling.md"),
     "error-namespace": ("mule-flows", "error-handling.md"),
+    "variable-name-space": ("mule-flows", "flows-and-properties.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2337,6 +2365,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
+    findings += check_variable_names(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
