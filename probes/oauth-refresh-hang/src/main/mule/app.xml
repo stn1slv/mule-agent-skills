@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- A local token endpoint and API. Each counts its calls per request configuration in an object store. -->
+  <os:object-store name="calls" persistent="false"/>
+  <http:listener-config name="stub"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <flow name="token-endpoint">
+    <http:listener config-ref="stub" path="/token/*"/>
+    <set-variable variableName="key" value="#['token-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
+    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
+    <set-payload value='#[output application/json --- {access_token: "token-" ++ (vars.n + 1 as String), token_type: "Bearer", expires_in: 3600}]'/>
+  </flow>
+  <!-- /api/401/name answers 401 with an empty body, /api/200/name answers 200. -->
+  <flow name="api-401">
+    <http:listener config-ref="stub" path="/api/401/*">
+      <http:response statusCode="401"/>
+    </http:listener>
+    <set-variable variableName="key" value="#['api-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
+    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
+    <set-payload value=""/>
+  </flow>
+  <flow name="api-200">
+    <http:listener config-ref="stub" path="/api/200/*"/>
+    <set-variable variableName="key" value="#['api-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
+    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
+    <set-payload value='#[output application/json --- {ok: true}]'/>
+  </flow>
+  <!-- A refreshTokenWhen that is false for a 401: a status-code check that names another status. -->
+  <http:request-config name="api-other-status">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/other-status"
+          refreshTokenWhen="#[attributes.statusCode == 403]"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="call-other-status-401">
+    <http:request config-ref="api-other-status" method="GET" path="/api/401/other-status" responseTimeout="10000"/>
+  </flow>
+  <!-- The same with a status compared to a string, which is false for every status. -->
+  <http:request-config name="api-string-status">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/string-status"
+          refreshTokenWhen="#[attributes.statusCode == '401']"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="call-string-status-401">
+    <http:request config-ref="api-string-status" method="GET" path="/api/401/string-status" responseTimeout="10000"/>
+  </flow>
+  <!-- The rule from the MuleSoft documentation, on a 401 whose JSON body does not have that field. -->
+  <flow name="api-401-json">
+    <http:listener config-ref="stub" path="/api/401json/*">
+      <http:response statusCode="401"/>
+    </http:listener>
+    <set-payload value='#[output application/json --- {error: "unauthorized"}]'/>
+  </flow>
+  <http:request-config name="api-body">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/body"
+          refreshTokenWhen="#[payload.response.status == 'unauthorized']"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="call-body-401-json">
+    <http:request config-ref="api-body" method="GET" path="/api/401json/body" responseTimeout="10000"/>
+  </flow>
+</mule>

@@ -1,0 +1,7 @@
+{
+  "description": "On Mule 4.9.22 with HTTP connector 1.11.1 and OAuth module 1.1.32, a refreshTokenWhen that is false for a 401 (a check for 403, a status compared with the string '401', or the documentation's check of the body on a 401 whose JSON body lacks that field) leaves the http:request without a response and without an error, also after its responseTimeout of 10 s: each test ends by its MUnit time limit of 20 s. The probe oauth-refresh shows the forms that work.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["'refresh-condition-other-status-on-401' timeout after 20000 milliseconds", "'refresh-condition-string-status-on-401' timeout after 20000 milliseconds", "'refresh-condition-body-on-401-json' timeout after 20000 milliseconds"]
+}

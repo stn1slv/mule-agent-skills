@@ -153,6 +153,14 @@ cheap to find before Maven runs:
   expression``, which Mule reads as expressions anyway, are not reported,
   nor attributes that hold names, such as ``doc:name`` or ``variableName``.
 
+- ``oauth-refresh-condition``: a ``refreshTokenWhen`` of an OAuth grant
+  that is always true, reads the body (``payload``), or does not compare
+  ``attributes.statusCode`` with the number 401. Warning. Measured on Mule
+  4.9.22 with OAuth module 1.1.32: ``true`` sends every request twice with a
+  new token; a check of the body fails with ``MULE:EXPRESSION`` on a 401 with
+  an empty body; a rule that is false for a 401 leaves the request without a
+  response and without an error. A property placeholder is not judged.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -266,6 +274,7 @@ HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
+OAUTH = "http://www.mulesoft.org/schema/mule/oauth"
 DOC = "http://www.mulesoft.org/schema/mule/documentation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
@@ -409,6 +418,7 @@ class ConfigFile:
     spaced_variables: list[tuple[str, str, int]] = field(default_factory=list)  # (element, variableName, line)
     # Attribute values that look like an expression but have no #[ ]: (element, attribute, value, line)
     bare_expressions: list[tuple[str, str, str, int]] = field(default_factory=list)
+    refresh_rules: list[tuple[str, int]] = field(default_factory=list)  # (refreshTokenWhen, line) per OAuth grant
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -611,6 +621,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             ):
                 prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
                 config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
+        if uri == OAUTH and "refreshTokenWhen" in attributes:
+            config.refresh_rules.append((attributes["refreshTokenWhen"], line))
         variable_name = attributes.get("variableName", "").strip()
         dynamic = variable_name.startswith(("#[", "${"))
         if local == "set-variable" and uri in (CORE, EE) and not dynamic and re.search(r"\s", variable_name):
@@ -1981,6 +1993,50 @@ def check_bare_expressions(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+# A check of the status code for 401 with a number, such as attributes.statusCode == 401 or [401, 403] contains ...
+_STATUS_401 = re.compile(r"attributes\s*\.\s*statusCode")
+_NUMBER_401 = re.compile(r"(?<![\w'\"])401(?![\w'\"])")
+
+
+def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
+    """A refreshTokenWhen of an OAuth grant that is always true, reads the body, or is not true for a 401."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for rule, line in config.refresh_rules:
+            text = rule.strip()
+            if not text or "${" in text:
+                continue  # a property: its value is not judged
+            expression = text[2:-1] if text.startswith("#[") and text.endswith("]") else text
+            masked = _mask(expression)
+            if expression.strip() == "true":
+                problem = (
+                    "is always true, so the module fetches a new token for every request and sends each request "
+                    "twice, also one that got a 200"
+                )
+            elif re.search(r"\bpayload\b", masked):
+                problem = (
+                    "reads the body: on a 401 with an empty body it failed with MULE:EXPRESSION, and on a 401 whose "
+                    "body does not match it is false, and then the request got no response and no error"
+                )
+            elif not (_STATUS_401.search(masked) and _NUMBER_401.search(expression)):
+                problem = (
+                    "is not true for a 401 (it needs attributes.statusCode compared with the number 401). Then the "
+                    "module fetched a new token and left the http:request without a response and without an error, "
+                    "also after its responseTimeout"
+                )
+            else:
+                continue
+            message = (
+                f'refreshTokenWhen="{text}" {problem} (measured on Mule 4.9.22 with OAuth module 1.1.32). Leave '
+                "the attribute out, so that a 401 or 403 refreshes the token, or write "
+                'refreshTokenWhen="#[attributes.statusCode == 401]".'
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="oauth-refresh-condition"))
+    return findings
+
+
 def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
     """A set-variable whose variableName has a space inside, so vars.name never finds it."""
     findings = []
@@ -2431,6 +2487,7 @@ RULE_REFERENCES = {
     "error-namespace": ("mule-flows", "error-handling.md"),
     "variable-name-space": ("mule-flows", "flows-and-properties.md"),
     "expression-brackets": ("mule-flows", "flows-and-properties.md"),
+    "oauth-refresh-condition": ("mule-flows", "http-and-apikit.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2499,6 +2556,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
+    findings += check_refresh_rules(configs)
     findings += check_bare_expressions(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)

@@ -1044,6 +1044,33 @@ def test_an_expression_without_brackets_is_a_warning(project, element, reported)
         assert "has no #[ ]" in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("rule", "reported"),
+    [
+        pytest.param("#[true]", "always true", id="always"),
+        pytest.param("#[payload.response.status == 'unauthorized']", "reads the body", id="body"),
+        pytest.param("#[attributes.statusCode == 403]", "not true for a 401", id="another status"),
+        pytest.param("#[attributes.statusCode == '401']", "not true for a 401", id="a string"),
+        pytest.param("#[attributes.statusCode == 401]", None, id="401"),
+        pytest.param("#[[401, 403] contains attributes.statusCode]", None, id="a list with 401"),
+        pytest.param("${oauth.refresh}", None, id="a property"),
+    ],
+)
+def test_a_refresh_rule_that_breaks_requests_is_a_warning(project, rule, reported):
+    body = (
+        '<http:request-config name="c" xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth">\n'
+        '<http:request-connection host="h"><http:authentication>\n'
+        '<oauth:client-credentials-grant-type clientId="a" clientSecret="b" tokenUrl="http://h/t"\n'
+        f' refreshTokenWhen="{rule}"/>\n'
+        "</http:authentication></http:request-connection>\n</http:request-config>"
+    )
+    config(project, body)
+    found = findings(project, "oauth-refresh-condition")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

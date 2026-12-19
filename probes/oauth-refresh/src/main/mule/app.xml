@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- A local token endpoint and API. Each counts its calls per request configuration in an object store. -->
+  <os:object-store name="calls" persistent="false"/>
+  <http:listener-config name="stub"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <flow name="token-endpoint">
+    <http:listener config-ref="stub" path="/token/*"/>
+    <set-variable variableName="key" value="#['token-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
+    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
+    <set-payload value='#[output application/json --- {access_token: "token-" ++ (vars.n + 1 as String), token_type: "Bearer", expires_in: 3600}]'/>
+  </flow>
+  <!-- /api/401/name answers 401 with an empty body, /api/200/name answers 200. -->
+  <flow name="api-401">
+    <http:listener config-ref="stub" path="/api/401/*">
+      <http:response statusCode="401"/>
+    </http:listener>
+    <set-variable variableName="key" value="#['api-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
+    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
+    <set-payload value=""/>
+  </flow>
+  <flow name="api-200">
+    <http:listener config-ref="stub" path="/api/200/*"/>
+    <set-variable variableName="key" value="#['api-' ++ (attributes.requestPath splitBy '/')[-1]]"/>
+    <os:retrieve key="#[vars.key]" objectStore="calls" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="#[vars.key]" objectStore="calls"><os:value>#[vars.n + 1]</os:value></os:store>
+    <set-payload value='#[output application/json --- {ok: true}]'/>
+  </flow>
+  <http:request-config name="api-default">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/default"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <http:request-config name="api-status-401">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/status-401"
+          refreshTokenWhen="#[attributes.statusCode == 401]"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <http:request-config name="api-always">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/always"
+          refreshTokenWhen="#[true]"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <http:request-config name="api-body">
+    <http:request-connection host="localhost" port="${http.port}">
+      <http:authentication>
+        <oauth:client-credentials-grant-type clientId="probe" clientSecret="probe-only"
+          tokenUrl="http://localhost:${http.port}/token/body"
+          refreshTokenWhen="#[payload.response.status == 'unauthorized']"/>
+      </http:authentication>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="call-default-401">
+    <try>
+      <http:request config-ref="api-default" method="GET" path="/api/401/default" responseTimeout="10000"/>
+      <set-variable variableName="result" value="ok"/>
+      <error-handler><on-error-continue><set-variable variableName="result" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="token-default" objectStore="calls" target="tokens"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:retrieve key="api-default" objectStore="calls" target="calls"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <set-payload value="#[vars.result ++ ', tokens ' ++ (vars.tokens as String) ++ ', calls ' ++ (vars.calls as String)]"/>
+  </flow>
+  <flow name="call-status-401-401">
+    <try>
+      <http:request config-ref="api-status-401" method="GET" path="/api/401/status-401" responseTimeout="10000"/>
+      <set-variable variableName="result" value="ok"/>
+      <error-handler><on-error-continue><set-variable variableName="result" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="token-status-401" objectStore="calls" target="tokens"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:retrieve key="api-status-401" objectStore="calls" target="calls"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <set-payload value="#[vars.result ++ ', tokens ' ++ (vars.tokens as String) ++ ', calls ' ++ (vars.calls as String)]"/>
+  </flow>
+  <flow name="call-always-200">
+    <try>
+      <http:request config-ref="api-always" method="GET" path="/api/200/always" responseTimeout="10000"/>
+      <set-variable variableName="result" value="ok"/>
+      <error-handler><on-error-continue><set-variable variableName="result" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="token-always" objectStore="calls" target="tokens"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:retrieve key="api-always" objectStore="calls" target="calls"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <set-payload value="#[vars.result ++ ', tokens ' ++ (vars.tokens as String) ++ ', calls ' ++ (vars.calls as String)]"/>
+  </flow>
+  <flow name="call-body-401">
+    <try>
+      <http:request config-ref="api-body" method="GET" path="/api/401/body" responseTimeout="10000"/>
+      <set-variable variableName="result" value="ok"/>
+      <error-handler><on-error-continue><set-variable variableName="result" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="token-body" objectStore="calls" target="tokens"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:retrieve key="api-body" objectStore="calls" target="calls"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <set-payload value="#[vars.result ++ ', tokens ' ++ (vars.tokens as String) ++ ', calls ' ++ (vars.calls as String)]"/>
+  </flow>
+</mule>
