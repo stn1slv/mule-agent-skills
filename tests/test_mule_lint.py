@@ -893,6 +893,10 @@ def test_an_infix_call_ends_at_the_next_declaration_or_case(project, script):
         pytest.param('f("a" ++ vars.x, vars.y default 1)', False, id="another argument"),
         pytest.param("payload.default ++ vars.x", False, id="a field named default"),
         pytest.param("var orders = 1 --- vars.a ++ orders default 0", True, id="a name that starts with or"),
+        pytest.param('vars.a ++ vars.case_id default ""', True, id="a name that starts with a keyword and _"),
+        pytest.param('"a" ++ dw::core::Strings::capitalize(vars.x) default ""', True, id="a module path"),
+        pytest.param('"a" ++ "b" default vars.c default "d"', False, id="chained default after a literal"),
+        pytest.param("vars.a ++ {k: 1} default {}", False, id="an object literal"),
     ],
 )
 def test_a_concatenation_before_default_is_a_warning(project, expression, reported):
@@ -903,6 +907,14 @@ def test_a_concatenation_before_default_is_a_warning(project, expression, report
         assert found[0]["severity"] == "warning"
         assert found[0]["line"] == 2
         assert "group from left to right" in found[0]["message"]
+
+
+def test_a_chained_default_is_reported_once(project):
+    config(
+        project,
+        '<flow name="f"><logger message="#[&quot;a&quot; ++ vars.b default vars.c default &quot;&quot;]"/></flow>',
+    )
+    assert len(findings(project, "concat-default")) == 1
 
 
 def test_a_concatenation_before_default_in_a_dwl_file_ignores_comments(project):
@@ -928,6 +940,7 @@ def test_the_short_mule_module_name_is_known(project):
         pytest.param("ee:set-variable", "Set other", True, id="ee, inner space"),
         pytest.param("set-variable", "isTextFile ", False, id="trailing space"),
         pytest.param("set-variable", "flag", False, id="no space"),
+        pytest.param("set-variable", "#['item ' ++ vars.i]", False, id="an expression"),
     ],
 )
 def test_a_space_inside_a_variable_name_is_a_warning(project, element, name, reported):
@@ -958,6 +971,10 @@ def test_a_space_inside_a_variable_name_is_a_warning(project, element, name, rep
             '<on-error-continue><raise-error type="APP:AGAIN"/></on-error-continue>', False, id="raises again"
         ),
         pytest.param("<on-error-propagate/>", False, id="propagate"),
+        pytest.param('<on-error-continue type="HTTP:BAD_REQUEST, any"/>', True, id="a list with any"),
+        pytest.param(
+            '<on-error-propagate type="HTTP:CONNECTIVITY"/>\n<on-error-continue/>', False, id="a propagate first"
+        ),
     ],
 )
 def test_a_catch_all_handler_inside_until_successful_is_a_warning(project, handler, reported):
@@ -971,6 +988,20 @@ def test_a_catch_all_handler_inside_until_successful_is_a_warning(project, handl
     assert [(f["line"], f["severity"]) for f in found] == ([(7, "warning")] if reported else [])
     if reported:
         assert "until-successful on line 3" in found[0]["message"]
+
+
+@pytest.mark.parametrize("wrapper", ["async", "error-handler"])
+def test_a_catch_all_handler_of_a_try_in_async_or_a_handler_is_not_judged(project, wrapper):
+    inner = "<try><logger/><error-handler><on-error-continue/></error-handler></try>"
+    if wrapper == "async":
+        body = f"<async>{inner}</async><raise-error type='APP:FAILED'/>"
+    else:
+        body = (
+            "<try><raise-error type='APP:FAILED'/><error-handler>"
+            f"<on-error-propagate>{inner}</on-error-propagate></error-handler></try>"
+        )
+    config(project, f'<flow name="f"><until-successful maxRetries="2">{body}</until-successful></flow>')
+    assert findings(project, "retry-catch-all") == []
 
 
 def test_a_catch_all_handler_outside_until_successful_is_not_judged(project):
@@ -1000,6 +1031,8 @@ def test_a_catch_all_handler_outside_until_successful_is_not_judged(project):
         pytest.param('<choice><when expression="vars.ok"><logger/></when></choice>', False, id="when expression"),
         pytest.param('<set-variable variableName="payload.id" value="x" doc:name="vars.x"/>', False, id="names"),
         pytest.param('<set-variable variableName="note" value="see vars.x"/>', False, id="text around it"),
+        pytest.param('<set-variable variableName="file" value="payload.json"/>', False, id="a file name"),
+        pytest.param('<logger category="error.handler"/>', False, id="a logger category"),
     ],
 )
 def test_an_expression_without_brackets_is_a_warning(project, element, reported):

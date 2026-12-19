@@ -288,7 +288,24 @@ BARE_EXPRESSION = re.compile(r"(?:vars|payload|attributes|message|error)\.[A-Za-
 IMPLICIT_EXPRESSIONS = frozenset(
     {("foreach", "collection"), ("parallel-foreach", "collection"), ("when", "expression")}
 )
-NAME_ATTRIBUTES = frozenset({"name", "variableName", "target", "config-ref", "ref"})
+NAME_ATTRIBUTES = frozenset(
+    {
+        "name",
+        "variableName",
+        "target",
+        "config-ref",
+        "ref",
+        "file",
+        "resource",
+        "category",
+        "raml",
+        "flowRef",
+        "objectStore",
+        "path",
+    }
+)
+# A value that names a file, such as error.yaml or payload.json, is not an expression.
+FILE_NAME = re.compile(r"\.(?:xml|ya?ml|properties|dwl|json|csv|txt|log|raml|wsdl|xsd|jks|p12|pem)$", re.IGNORECASE)
 # Modules of the DataWeave 2.9 standard library (Mule 4.9), from the DataWeave reference.
 DATAWEAVE_MODULES = frozenset(
     {
@@ -448,6 +465,14 @@ def _local_file(project: Path, bases: tuple[Path, ...], name: str) -> Path | Non
     return None
 
 
+def _directly_retried(tags: list[str]) -> bool:
+    """The try that holds the current handler stands in the body of the innermost until-successful, not inside an
+    error handler or an async scope there (their errors never reach the until-successful)."""
+    scope = max(i for i, tag in enumerate(tags) if tag == CORE + SEPARATOR + "until-successful")
+    between = tags[scope + 1 : -3]
+    return not any(tag in (CORE + SEPARATOR + "error-handler", CORE + SEPARATOR + "async") for tag in between)
+
+
 def parse_config(path: Path, project: Path) -> ConfigFile:
     """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a DOCTYPE."""
     config = ConfigFile(_relative(project, path))
@@ -532,8 +557,12 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             and local == "on-error-continue"
             and len(tags) >= 3
             and tags[-3] == CORE + SEPARATOR + "try"
+            and _directly_retried(tags)
         ):
-            every = "when" not in attributes and (attributes.get("type") or "ANY").strip() in ANY_TYPES
+            types = {t.strip().upper() for t in (attributes.get("type") or "ANY").split(",")}
+            # An earlier on-error-propagate (or a shared handler) lets some errors reach the until-successful.
+            earlier = any(handler[0] != "on-error-continue" for handler in (handlers[-1] if handlers else []))
+            every = "when" not in attributes and bool(types & ANY_TYPES) and not earlier
             continues.append([line, every, False])
         elif continues and uri == CORE and local == "raise-error":
             continues[-1][2] = True
@@ -578,11 +607,13 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 and attribute not in NAME_ATTRIBUTES
                 and (local, attribute) not in IMPLICIT_EXPRESSIONS
                 and BARE_EXPRESSION.fullmatch(value.strip())
+                and not FILE_NAME.search(value.strip())
             ):
                 prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
                 config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
         variable_name = attributes.get("variableName", "").strip()
-        if local == "set-variable" and uri in (CORE, EE) and re.search(r"\s", variable_name):
+        dynamic = variable_name.startswith(("#[", "${"))
+        if local == "set-variable" and uri in (CORE, EE) and not dynamic and re.search(r"\s", variable_name):
             config.spaced_variables.append((f"{'ee:' if uri == EE else ''}{local}", attributes["variableName"], line))
         if uri == CORE and local == "raise-error" and "type" in attributes:
             config.raised_errors.append((attributes["type"], line))
@@ -1705,9 +1736,24 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
 _DEFAULT = re.compile(r"(?<![\w.$@#])default\b(?!\s*:)")
 # Where an operand chain of ++ and default starts, scanning backwards at one nesting level.
 _CHAIN_STOPS = re.compile(
-    r"(?:,|;|->|---|==|!=|<=|>=|=|:|<|>|\b(?:if|else|and|or|not|var|fun|do|case|match|unless|otherwise)\b)$"
+    r"(?:,|;|->|---|==|!=|<=|>=|=|(?<!:):(?!:)|<|>"
+    r"|\b(?:if|else|and|or|not|var|fun|do|case|match|unless|otherwise|default)\b)$"
 )
 _LITERAL = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|-?\d+(?:\.\d+)?|true|false|null)\s*$""")
+
+
+def _bracketed(masked: str) -> bool:
+    """The operand is one object or array literal, such as {k: 1} or [1, 2]."""
+    text = masked.strip()
+    if not text or text[0] not in "{[":
+        return False
+    depth = 0
+    for index, char in enumerate(text):
+        depth += char in "([{"
+        depth -= char in ")]}"
+        if depth == 0:
+            return index == len(text) - 1
+    return False
 
 
 def _concat_defaults(text: str) -> list[tuple[int, str]]:
@@ -1725,17 +1771,20 @@ def _concat_defaults(text: str) -> list[tuple[int, str]]:
                 if depth < 0:
                     break
             elif depth == 0:
-                if masked.startswith("++", index - 1):
+                if index > 0 and masked.startswith("++", index - 1):
                     plus = index + 1  # the last ++ before the default
                     break
                 stop = _CHAIN_STOPS.search(masked[max(0, index - 12) : index + 1])
-                if stop and not (stop.group(0)[-1].isalpha() and masked[index + 1 : index + 2].isalnum()):
+                after = masked[index + 1 : index + 2]
+                if stop and stop.group(0) == ":" and after == ":":
+                    stop = None  # a module path such as dw::core::Strings
+                if stop and not (stop.group(0)[-1].isalpha() and (after.isalnum() or after in "_$")):
                     break  # a keyword counts only as a whole word
             index -= 1
         if plus < 0:
             continue
         operand = with_strings[plus : match.start()]
-        if not operand.strip() or _LITERAL.fullmatch(operand):
+        if not operand.strip() or _LITERAL.fullmatch(operand) or _bracketed(masked[plus : match.start()]):
             continue  # a literal is never null: the default only guards errors there
         found.append((match.start(), " ".join(operand.split())))
     return found

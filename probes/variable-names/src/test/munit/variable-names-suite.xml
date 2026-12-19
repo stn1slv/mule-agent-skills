@@ -15,6 +15,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <munit-tools:assert-that expression="#[payload.eeInnerSpaceByLastWord]" is="#[MunitTools::nullValue()]"/>
       <munit-tools:assert-equals actual="#[payload.eeInnerSpaceQuoted]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.trailingSpace]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.leadingSpace]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.eeTrailingSpace]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.otherCase]" expected="#['json']"/>
       <munit-tools:assert-equals actual="#[payload.withoutBrackets]" expected="#['vars.JSONPayload']"/>

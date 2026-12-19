@@ -7,6 +7,7 @@ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/
   <flow name="names">
     <set-variable variableName="Set forceLogin" value="#[true]"/>
     <set-variable variableName="isTextFile " value="#[true]"/>
+    <set-variable variableName=" leading" value="#[true]"/>
     <ee:transform>
       <ee:variables>
         <ee:set-variable variableName="Set other"><![CDATA[%dw 2.0
@@ -27,6 +28,7 @@ true]]></ee:set-variable>
       eeInnerSpaceByLastWord: vars.other,
       eeInnerSpaceQuoted: vars.'Set other',
       trailingSpace: vars.isTextFile,
+      leadingSpace: vars.leading,
       eeTrailingSpace: vars.trailing,
       otherCase: vars.JSONpayload,
       withoutBrackets: vars.copy
