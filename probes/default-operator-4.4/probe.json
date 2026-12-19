@@ -1,0 +1,6 @@
+{
+  "description": "With minMuleVersion 4.4.0 (DataWeave language level 2.4) on Mule 4.9.22, dw::Runtime::fail('boom') default 'fallback' gives the fallback; with 4.9.0 (probe read-default) it raises MULE:EXPRESSION. A read error and a division by zero still fail, and a failed coercion is still caught.",
+  "claims": ["skills/mule-dataweave/references/language.md", "skills/mule-project/references/pom-and-artifact.md"],
+  "check": "munit",
+  "status": "passed"
+}

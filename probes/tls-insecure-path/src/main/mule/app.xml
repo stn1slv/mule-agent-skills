@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:tls="http://www.mulesoft.org/schema/mule/tls" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+  <!-- Client side: an HTTPS listener with a self-signed certificate, made only for this probe, and requests whose
+       trust store does not hold that certificate. -->
+  <http:listener-config name="https">
+    <http:listener-connection protocol="HTTPS" host="localhost" port="${client.port}">
+      <tls:context><tls:key-store type="pkcs12" path="server.p12" alias="server" password="probe-only" keyPassword="probe-only"/></tls:context>
+    </http:listener-connection>
+  </http:listener-config>
+  <http:request-config name="client-path-and-insecure">
+    <http:request-connection protocol="HTTPS" host="localhost" port="${client.port}">
+      <tls:context><tls:trust-store path="other-trust.p12" password="probe-only" type="pkcs12" insecure="true"/></tls:context>
+    </http:request-connection>
+  </http:request-config>
+  <http:request-config name="client-path-only">
+    <http:request-connection protocol="HTTPS" host="localhost" port="${client.port}">
+      <tls:context><tls:trust-store path="other-trust.p12" password="probe-only" type="pkcs12"/></tls:context>
+    </http:request-connection>
+  </http:request-config>
+  <http:request-config name="client-insecure-only">
+    <http:request-connection protocol="HTTPS" host="localhost" port="${client.port}">
+      <tls:context><tls:trust-store insecure="true"/></tls:context>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="hello">
+    <http:listener config-ref="https" path="/hello"/>
+    <set-payload value="hello"/>
+  </flow>
+  <flow name="request-path-and-insecure">
+    <try>
+      <http:request config-ref="client-path-and-insecure" method="GET" path="/hello"/>
+      <set-payload value="ok"/>
+      <error-handler><on-error-continue><set-payload value="#['ERROR ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="request-path-only">
+    <try>
+      <http:request config-ref="client-path-only" method="GET" path="/hello"/>
+      <set-payload value="ok"/>
+      <error-handler><on-error-continue><set-payload value="#['ERROR ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="request-insecure-only">
+    <try>
+      <http:request config-ref="client-insecure-only" method="GET" path="/hello"/>
+      <set-payload value="ok"/>
+      <error-handler><on-error-continue><set-payload value="#['ERROR ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <!-- Server side: listeners with different trust stores, called by a client without a certificate. -->
+  <http:listener-config name="l-path-and-insecure">
+    <http:listener-connection protocol="HTTPS" host="localhost" port="${http.port}">
+      <tls:context><tls:trust-store path="other-trust.p12" password="probe-only" type="pkcs12" insecure="true"/><tls:key-store type="pkcs12" path="server.p12" alias="server" password="probe-only" keyPassword="probe-only"/></tls:context>
+    </http:listener-connection>
+  </http:listener-config>
+  <http:request-config name="r-path-and-insecure">
+    <http:request-connection protocol="HTTPS" host="localhost" port="${http.port}">
+      <tls:context><tls:trust-store insecure="true"/></tls:context>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="serve-path-and-insecure"><http:listener config-ref="l-path-and-insecure" path="/hello"/><set-payload value="hello"/></flow>
+  <flow name="call-path-and-insecure"><try><http:request config-ref="r-path-and-insecure" method="GET" path="/hello"/><set-payload value="ok"/>
+    <error-handler><on-error-continue><set-payload value="#['ERROR ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <http:listener-config name="l-path-only">
+    <http:listener-connection protocol="HTTPS" host="localhost" port="${port2}">
+      <tls:context><tls:trust-store path="other-trust.p12" password="probe-only" type="pkcs12"/><tls:key-store type="pkcs12" path="server.p12" alias="server" password="probe-only" keyPassword="probe-only"/></tls:context>
+    </http:listener-connection>
+  </http:listener-config>
+  <http:request-config name="r-path-only">
+    <http:request-connection protocol="HTTPS" host="localhost" port="${port2}">
+      <tls:context><tls:trust-store insecure="true"/></tls:context>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="serve-path-only"><http:listener config-ref="l-path-only" path="/hello"/><set-payload value="hello"/></flow>
+  <flow name="call-path-only"><try><http:request config-ref="r-path-only" method="GET" path="/hello"/><set-payload value="ok"/>
+    <error-handler><on-error-continue><set-payload value="#['ERROR ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <http:listener-config name="l-no-trust-store">
+    <http:listener-connection protocol="HTTPS" host="localhost" port="${port3}">
+      <tls:context><tls:key-store type="pkcs12" path="server.p12" alias="server" password="probe-only" keyPassword="probe-only"/></tls:context>
+    </http:listener-connection>
+  </http:listener-config>
+  <http:request-config name="r-no-trust-store">
+    <http:request-connection protocol="HTTPS" host="localhost" port="${port3}">
+      <tls:context><tls:trust-store insecure="true"/></tls:context>
+    </http:request-connection>
+  </http:request-config>
+  <flow name="serve-no-trust-store"><http:listener config-ref="l-no-trust-store" path="/hello"/><set-payload value="hello"/></flow>
+  <flow name="call-no-trust-store"><try><http:request config-ref="r-no-trust-store" method="GET" path="/hello"/><set-payload value="ok"/>
+    <error-handler><on-error-continue><set-payload value="#['ERROR ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+</mule>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <!-- The same expressions with the DataWeave language level of minMuleVersion 4.4.0. -->
+  <flow name="fail">
+    <try>
+      <set-payload value="#[output application/java --- dw::Runtime::fail('boom') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="division-by-zero">
+    <try>
+      <set-payload value="#[output application/java --- (1 / 0) default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="read-invalid">
+    <try>
+      <set-payload value="#[output application/java --- read('not json', 'application/json') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="coercion">
+    <try>
+      <set-payload value="#[output application/java --- ('abc' as Number) default 0]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+</mule>

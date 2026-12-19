@@ -51,4 +51,46 @@
       <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
     </try>
   </flow>
+  <flow name="division-by-zero">
+    <try>
+      <set-payload value="#[output application/java --- (1 / 0) default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="fail">
+    <try>
+      <set-payload value="#[output application/java --- dw::Runtime::fail('boom') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="coercion-to-date">
+    <try>
+      <set-payload value="#[output application/java --- ('abc' as Date) default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="concat-null">
+    <try>
+      <set-payload value="#[output application/java --- (vars.missing ++ 'x') default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="invalid-date-format">
+    <try>
+      <set-payload value="#[output application/java --- (now() as String {format: 'qqqq-invalid'}) default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="upper-of-object">
+    <try>
+      <set-payload value="#[output application/java --- upper({a: 1}) default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="selector-on-string">
+    <try>
+      <set-payload value="#[output application/java --- ('abc'.a.b) default 'fallback']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
 </mule>
