@@ -1097,6 +1097,32 @@ def test_sql_text_with_values_is_a_warning(project, sql, reported):
         assert reported in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("zone", "reported"),
+    [
+        pytest.param("EST", "without daylight saving", id="EST"),
+        pytest.param("IST", "India", id="IST"),
+        pytest.param("CEST", "not a time zone that Java knows", id="CEST"),
+        pytest.param("est", "not a time zone that Java knows", id="lower case"),
+        pytest.param("CET", None, id="CET"),
+        pytest.param("Europe/Amsterdam", None, id="a region"),
+        pytest.param("UTC", None, id="UTC"),
+        pytest.param("${tz}", "without daylight saving", id="from a property file"),
+    ],
+)
+def test_a_cron_time_zone_that_misleads_is_a_warning(project, zone, reported):
+    write(project, "src/main/resources/config.yaml", "tz: EST\n")
+    body = (
+        '<configuration-properties file="config.yaml"/>\n<flow name="f">\n<scheduler><scheduling-strategy>\n'
+        f'<cron expression="0 0 2 * * ?" timeZone="{zone}"/>\n</scheduling-strategy></scheduler>\n<logger/>\n</flow>'
+    )
+    config(project, body)
+    found = findings(project, "cron-time-zone")
+    assert [f["line"] for f in found] == ([5] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

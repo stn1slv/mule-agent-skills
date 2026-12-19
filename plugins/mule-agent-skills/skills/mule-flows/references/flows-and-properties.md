@@ -90,6 +90,8 @@ A scheduler starts a flow on a timer. Without `disallowConcurrentExecution="true
 </scheduler>
 ```
 
+A `cron` strategy takes a `timeZone`; without it, the scheduler uses the default time zone of the JVM (read from the Mule 4.9.22 runtime). Write a region ID, such as `Europe/Amsterdam` or `America/New_York`, or `UTC`. Mule passes the value to `java.util.TimeZone`: an ID that Java does not know, such as `CEST`, `EDT` or `est`, becomes GMT, and Mule only logs "Configured timezone ... is invalid". Some short IDs work, but not as many people expect (measured with JDK 17): `EST`, `MST` and `HST` are fixed offsets without daylight saving time, `IST` is India (+05:30) and `BST` is Bangladesh (+06:00). `CET` and `PST` follow daylight saving time. `mule_lint.py` warns about such a value, also one from a property file (`cron-time-zone`).
+
 A polling source, such as `file:listener` or `sftp:listener`, takes the same `<scheduling-strategy>` as its own child; it is required, and the source needs no separate `<scheduler>`. Measured on Mule 4.9.9 with File connector 1.5.7: a `file:listener` without it failed validation with "The content of element 'file:listener' is not complete".
 
 ## Streams that can be read once

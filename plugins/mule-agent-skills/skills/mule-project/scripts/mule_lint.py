@@ -168,6 +168,14 @@ cheap to find before Maven runs:
   pass values as input parameters. An interpolation outside quotes, such as a
   table name, is not reported.
 
+- ``cron-time-zone``: a ``cron`` ``timeZone`` (also one that a property
+  file gives) that Java does not know, such as ``CEST`` or ``EDT``, or that
+  Java reads in another way than many people expect: ``EST``, ``MST`` and
+  ``HST`` are fixed offsets without daylight saving time, ``IST`` is India and
+  ``BST`` is Bangladesh. Warning: Mule 4.9.22 passes the value to
+  ``java.util.TimeZone`` and, for an unknown ID, logs a warning and runs in
+  GMT (read from the runtime; the Java values measured with JDK 17).
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -428,6 +436,7 @@ class ConfigFile:
     bare_expressions: list[tuple[str, str, str, int]] = field(default_factory=list)
     refresh_rules: list[tuple[str, int]] = field(default_factory=list)  # (refreshTokenWhen, line) per OAuth grant
     sql_texts: list[tuple[str, int]] = field(default_factory=list)  # (text, first line) per db:sql
+    cron_zones: list[tuple[str, int]] = field(default_factory=list)  # (timeZone, line) per cron scheduling strategy
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -630,6 +639,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             ):
                 prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
                 config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
+        if uri == CORE and local == "cron" and attributes.get("timeZone", "").strip():
+            config.cron_zones.append((attributes["timeZone"].strip(), line))
         if uri == OAUTH and "refreshTokenWhen" in attributes:
             config.refresh_rules.append((attributes["refreshTokenWhen"], line))
         variable_name = attributes.get("variableName", "").strip()
@@ -2098,6 +2109,89 @@ def check_sql_texts(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+# The short time zone IDs that Java knows (TimeZone.getAvailableIDs of JDK 17.0.21, IDs of 2 to 5 capital letters).
+JAVA_SHORT_ZONES = frozenset(
+    [
+        "CET",
+        "EET",
+        "GB",
+        "GMT",
+        "MET",
+        "NZ",
+        "PRC",
+        "ROK",
+        "UCT",
+        "UTC",
+        "WET",
+        "EST",
+        "HST",
+        "MST",
+        "ACT",
+        "AET",
+        "AGT",
+        "ART",
+        "AST",
+        "BET",
+        "BST",
+        "CAT",
+        "CNT",
+        "CST",
+        "CTT",
+        "EAT",
+        "ECT",
+        "IET",
+        "IST",
+        "JST",
+        "MIT",
+        "NET",
+        "NST",
+        "PLT",
+        "PNT",
+        "PRT",
+        "PST",
+        "SST",
+        "VST",
+    ]
+)
+# Short IDs that Java reads in another way than many people expect (measured with JDK 17.0.21).
+MISREAD_ZONES = {
+    "EST": "a fixed UTC-05:00 without daylight saving time",
+    "MST": "a fixed UTC-07:00 without daylight saving time",
+    "HST": "a fixed UTC-10:00 without daylight saving time",
+    "IST": "India, UTC+05:30",
+    "BST": "Bangladesh, UTC+06:00, not British Summer Time",
+}
+
+
+def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
+    """A cron timeZone that Java does not know (the scheduler then runs in GMT) or reads in another way."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for zone, line in config.cron_zones:
+            key = PLACEHOLDER.fullmatch(zone)
+            candidates = sorted(values.get(key.group(1), set())) if key else [zone]
+            for candidate in candidates:
+                shown = f"{zone} ({candidate})" if key else zone
+                if candidate in MISREAD_ZONES:
+                    problem = f"is {MISREAD_ZONES[candidate]}"
+                elif re.fullmatch(r"[A-Za-z]{2,5}", candidate) and candidate not in JAVA_SHORT_ZONES:
+                    problem = (
+                        "is not a time zone that Java knows, so the scheduler runs in GMT; Mule only logs "
+                        '"Configured timezone ... is invalid"'
+                    )
+                else:
+                    continue
+                message = (
+                    f"The cron timeZone {shown} {problem} (Mule 4.9.22 passes it to java.util.TimeZone; read from "
+                    "the runtime and measured with JDK 17). Use a region ID such as Europe/Amsterdam or "
+                    "America/New_York, or UTC."
+                )
+                findings.append(Finding(CHECK, "warning", message, config.path, line, rule="cron-time-zone"))
+    return findings
+
+
 def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
     """A set-variable whose variableName has a space inside, so vars.name never finds it."""
     findings = []
@@ -2550,6 +2644,7 @@ RULE_REFERENCES = {
     "expression-brackets": ("mule-flows", "flows-and-properties.md"),
     "oauth-refresh-condition": ("mule-flows", "http-and-apikit.md"),
     "sql-from-values": ("mule-flows", "database.md"),
+    "cron-time-zone": ("mule-flows", "flows-and-properties.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2623,6 +2718,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_bare_expressions(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
+    findings += check_cron_zones(configs, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
