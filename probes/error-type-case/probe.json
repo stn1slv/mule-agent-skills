@@ -1,0 +1,6 @@
+{
+  "description": "Mule 4.9.22 keeps error types in upper case: a namespace in lower or mixed case is changed to upper case in raise-error and in a handler, the whole target of an error-mapping too, and a handler whose identifier has lower-case letters starts but never takes the error.",
+  "claims": ["skills/mule-flows/references/error-handling.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

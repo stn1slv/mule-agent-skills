@@ -30,6 +30,10 @@ Use the namespace from the conventions (`APP` by default), never a connector nam
 
 Always set `sourceType`. Without it the mapping takes every error of the operation (the schema default is `ANY`). Measured on Mule 4.9.9: with `<error-mapping targetType="APP:MAPPED"/>` on an `http:request`, a mocked `HTTP:CONNECTIVITY` and a mocked `HTTP:TIMEOUT` both arrived as `APP:MAPPED`, so the handlers for those two types never ran. `mule_lint.py` warns about such a mapping (`error-mapping-any`); write `sourceType="ANY"` when you mean every error.
 
+Write error types in upper case. Measured on Mule 4.9.22: Mule changes a namespace to upper case (`app:X` was raised as `APP:X`, and a handler for `app:X` took it), and the whole target of an `error-mapping` too (`app:lower` arrived as `APP:LOWER`). It does not change the identifier of a `raise-error`: `<raise-error type="APP:lower_id"/>` stopped the start with `Could not find error 'APP:lower_id'`. A handler for `APP:upper` started but never took `APP:UPPER`. `mule_lint.py` reports both (`error-type-case`).
+
+When the team's `mule-conventions.yaml` sets `errors.custom-namespace` (one namespace or a list), `mule_lint.py` warns about a `raise-error` or an `error-mapping` target in another namespace (`error-namespace`). `MULE:` types are not reported. Without the setting there is no check: applications often use several namespaces on purpose.
+
 If you remove the last `raise-error` or `error-mapping` that produces a type, every handler that names it fails validation with `Could not find error 'APP:...'`. Remove or change those handlers too.
 
 Connector types such as `HTTP:NOT_FOUND`, `HTTP:SERVICE_UNAVAILABLE`, `HTTP:CONNECTIVITY` and `HTTP:TIMEOUT` exist while the connector is in the application. A type that no connector and no mapping produces fails validation.

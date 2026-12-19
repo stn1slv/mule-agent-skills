@@ -51,6 +51,7 @@ NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-proj
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "assets" / "conventions-default.yaml"
 SEVERITIES = ("must", "should", "may", "off")
 RULE_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
+ERROR_NAMESPACE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 
 
 class ConventionsError(Exception):
@@ -84,6 +85,22 @@ def _text_map(value: mini_yaml.Node, where: str) -> dict[str, str]:
     return {key: _text(item, f"{where}.{key}") for key, item in value.items()}
 
 
+def _namespace(value: mini_yaml.Node, where: str) -> str:
+    text = _text(value, where)
+    if not ERROR_NAMESPACE.fullmatch(text):
+        raise ConventionsError(f"{where}: '{text}' is not an error namespace such as APP or ORDERS")
+    return text
+
+
+def _namespaces(value: mini_yaml.Node, where: str) -> str | list[str]:
+    """One error namespace, or a list of them."""
+    if not isinstance(value, list):
+        return _namespace(value, where)
+    if not value:
+        raise ConventionsError(f"{where}: expected a namespace or a list of namespaces")
+    return [_namespace(item, f"{where}[{index}]") for index, item in enumerate(value)]
+
+
 def _choice(*options: str) -> Callable[[mini_yaml.Node, str], str]:
     def convert(value: mini_yaml.Node, where: str) -> str:
         text = _text(value, where)
@@ -113,7 +130,7 @@ SCHEMA: dict[str, dict[str, Converter]] = {
     "api": {"router": _choice("apikit", "none")},
     "errors": {
         "global-handler-file": _text,
-        "custom-namespace": _text,
+        "custom-namespace": _namespaces,
         "strategy": _choice("propagate-in-sub-flows", "handle-locally"),
         "response-body": _text,
     },

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="error-type-case-suite"/>
+  <munit:test name="namespace-is-upper-cased">
+    <munit:execution><flow-ref name="namespace-case"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="taken|APP:CASED"/></munit:validation>
+  </munit:test>
+  <munit:test name="mapping-target-is-upper-cased">
+    <munit:execution><flow-ref name="mapping-case"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="APP:LOWER_MAPPED"/></munit:validation>
+  </munit:test>
+  <munit:test name="lower-case-handler-identifier-never-matches">
+    <munit:execution><flow-ref name="handler-identifier-case"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="other|APP:UPPER"/></munit:validation>
+  </munit:test>
+</mule>

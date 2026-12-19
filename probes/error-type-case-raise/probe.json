@@ -1,0 +1,7 @@
+{
+  "description": "A raise-error whose identifier has lower-case letters stops the start of Mule 4.9.22 with \"Could not find error\".",
+  "claims": ["skills/mule-flows/references/error-handling.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["Could not find error 'APP:lower_id'"]
+}

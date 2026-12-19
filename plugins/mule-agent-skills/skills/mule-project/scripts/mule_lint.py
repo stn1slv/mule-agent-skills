@@ -85,6 +85,21 @@ cheap to find before Maven runs:
   intended: ``sourceType="ANY"`` says so and is not reported. A mapping on a
   ``validation:`` operation is not reported: it makes no connection.
 
+- ``error-type-case``: an error identifier with lower-case letters. Mule
+  keeps error types in upper case: it changes a namespace and an
+  ``error-mapping`` target to upper case, but not the identifier of a
+  ``raise-error``. Error for a ``raise-error``: ``type="APP:lower_id"`` stops
+  the start with "Could not find error". Warning for an on-error-propagate or
+  on-error-continue type: a handler for ``APP:upper`` started but never took
+  ``APP:UPPER`` (measured on Mule 4.9.22).
+
+- ``error-namespace``: a ``raise-error`` type or an ``error-mapping`` target
+  in a namespace that ``errors.custom-namespace`` of the team's
+  mule-conventions.yaml does not name (one namespace or a list, in any case).
+  Warning, and only when the team file sets the key: the default ``APP`` names
+  the namespace for new types, and applications often use several namespaces
+  on purpose. ``MULE:`` types are not reported.
+
 - ``credentials-redirect``: an ``http:request`` that carries credentials and
   follows redirects. Credentials are a header in its ``http:headers`` whose
   name or value names them (Authorization, an API key, a client secret, a
@@ -336,6 +351,7 @@ class ConfigFile:
     error_handlers: list[list[tuple[str, str | None, bool, int]]] = field(default_factory=list)
     # (source, target, line, namespace of the operation that holds the mapping)
     error_mappings: list[tuple[str | None, str | None, int, str]] = field(default_factory=list)
+    raised_errors: list[tuple[str, int]] = field(default_factory=list)  # (type, line) per raise-error
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -501,6 +517,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
+        if uri == CORE and local == "raise-error" and "type" in attributes:
+            config.raised_errors.append((attributes["type"], line))
         if uri == CORE and local == "error-mapping":
             holders = [t for t in tags[:-1] if t != CORE + SEPARATOR + "error-mappings"]
             operation = holders[-1].rpartition(SEPARATOR)[0] if holders else ""
@@ -1701,6 +1719,75 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def team_error_namespaces(project: Path) -> set[str] | None:
+    """errors.custom-namespace in upper case, only when the team's conventions file sets it."""
+    try:
+        result = conventions.effective(project)
+    except conventions.ConventionsError:
+        return None  # conventions.py reports an invalid team file
+    if "errors.custom-namespace" not in result["team_keys"]:
+        return None  # the default APP is the namespace for new types, not a rule for the existing ones
+    value = result["conventions"]["errors"]["custom-namespace"]
+    return {name.upper() for name in ([value] if isinstance(value, str) else value)}
+
+
+def _fixed_type(error_type: str | None) -> tuple[str, str] | None:
+    """(namespace, identifier) of a written error type; None for a placeholder or an expression."""
+    text = (error_type or "").strip()
+    if not text or "${" in text or "#[" in text:
+        return None
+    namespace, _, identifier = text.rpartition(":")
+    return namespace, identifier
+
+
+def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) -> list[Finding]:
+    """An error type whose identifier has lower-case letters, and a custom type outside the team's namespaces."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        defined: list[tuple[str, str | None, int]] = [("raise-error", t, line) for t, line in config.raised_errors]
+        defined += [("error-mapping", target, line) for _, target, line, _ in config.error_mappings]
+        for element, type_, line in defined:
+            parts = _fixed_type(type_)
+            if parts is None:
+                continue
+            namespace, identifier = parts
+            if element == "raise-error" and identifier != identifier.upper():
+                fixed = f"{namespace.upper()}:{identifier.upper()}" if namespace else identifier.upper()
+                message = (
+                    f'raise-error type="{type_}": Mule stops the start with "Could not find error \'{type_}\'" '
+                    "(measured on Mule 4.9.22). It keeps error types in upper case: an error-mapping target or a "
+                    f"namespace in lower case is changed to upper case, a raise-error identifier is not. Write "
+                    f"{fixed}, and the same in the handlers that name it."
+                )
+                findings.append(Finding(CHECK, "error", message, config.path, line, rule="error-type-case"))
+            if namespaces is None or not namespace or namespace.upper() == "MULE" or namespace.upper() in namespaces:
+                continue
+            allowed = ", ".join(sorted(namespaces))
+            message = (
+                f"This {element} defines the error type {namespace.upper()}:{identifier.upper()}, but the team's "
+                f"conventions name {allowed} for the application's own error types (errors.custom-namespace). "
+                "Move the type to one of them, also in the handlers and tests that name it, or add "
+                f"{namespace.upper()} to errors.custom-namespace in mule-conventions.yaml."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-namespace"))
+        for handlers in config.error_handlers:
+            for local, type_, _, line in handlers:
+                for listed in (type_ or "").split(","):
+                    parts = _fixed_type(listed)
+                    if parts is None or parts[1] == parts[1].upper():
+                        continue
+                    fixed = f"{parts[0].upper()}:{parts[1].upper()}" if parts[0] else parts[1].upper()
+                    message = (
+                        f"This {local} names {listed.strip()}, which never matches: Mule keeps error types in upper "
+                        f"case, and a handler for APP:upper did not take APP:UPPER (measured on Mule 4.9.22). "
+                        f"Write {fixed}."
+                    )
+                    findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-type-case"))
+    return findings
+
+
 # Modules whose operations take a config-ref but call no other system.
 LOCAL_MODULES = ("/validation", "/os", "/json-logger")
 
@@ -2114,6 +2201,8 @@ RULE_REFERENCES = {
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "http-timeout": ("mule-flows", "http-and-apikit.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
+    "error-type-case": ("mule-flows", "error-handling.md"),
+    "error-namespace": ("mule-flows", "error-handling.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2179,6 +2268,7 @@ def lint(project: Path) -> dict[str, Any]:
             findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
+    findings += check_error_types(configs, team_error_namespaces(project))
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)

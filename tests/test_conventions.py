@@ -151,6 +151,9 @@ def test_merge_does_not_change_the_default():
         ("version: 1\ntesting:\n  secrets: vault\n", "expected one of test-properties, provider"),
         ("version: 1\nconfiguration:\n  secrets-provider: azure-keyvault\n", "one of secure-configuration-properties"),
         ("version: 1\nextends: base\n", "expected one of default, none"),
+        ("version: 1\nerrors:\n  custom-namespace: APP:X\n", "is not an error namespace"),
+        ("version: 1\nerrors:\n  custom-namespace: []\n", "expected a namespace or a list"),
+        ("version: 1\nerrors:\n  custom-namespace:\n    - APP\n    - 9X\n", r"custom-namespace\[1\]: '9X'"),
         ("version: 1\nerrors:\n  rules:\n    - id: bad\n      severity: must\n      text: x\n", "must look like"),
         ("version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: never\n      text: x\n", "expected one of"),
         ("version: 1\nerrors:\n  rules:\n    - id: A-1\n      severity: must\n", "expected a non-empty text"),
@@ -243,6 +246,13 @@ def test_secrets_provider_accepts_the_named_sources_and_other(tmp_path, value):
     result = conventions.effective(tmp_path)
     assert result["conventions"]["configuration"]["secrets-provider"] == value
     assert "configuration.secrets-provider" in result["team_keys"]
+
+
+def test_custom_namespace_accepts_one_namespace_or_a_list(tmp_path):
+    write_team_file(tmp_path, "version: 1\nerrors:\n  custom-namespace:\n    - APP\n    - ORDER-ERRORS\n")
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["errors"]["custom-namespace"] == ["APP", "ORDER-ERRORS"]
+    assert "errors.custom-namespace" in result["team_keys"]
 
 
 DEPLOY_POM = (
