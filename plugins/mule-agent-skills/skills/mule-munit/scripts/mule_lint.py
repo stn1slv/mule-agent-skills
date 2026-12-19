@@ -64,6 +64,13 @@ cheap to find before Maven runs:
   (Mule 4.9.9, HTTP connector 1.11.1). Other parents, a type with ``*`` or a
   property placeholder, and an ``on-error ref`` are not judged.
 
+- ``concat-default``: ``a ++ b default c`` without parentheses, where ``b``
+  is not a literal. Warning: ``++`` and ``default`` group from left to right,
+  so ``default`` replaces the whole concatenation and the text before ``++``
+  is lost when ``b`` is null (measured on Mule 4.9.22: ``"a" ++ null default
+  "d"`` is ``"d"``). A ``++`` inside parentheses, a call argument or another
+  operand is not judged.
+
 - ``status-code-text``: ``attributes.statusCode`` (also through ``message.``
   or ``error.errorMessage.``) compared with ``==`` or ``!=`` to a string, such
   as ``attributes.statusCode == '401'``. Error: the status code is a Number,
@@ -1630,6 +1637,63 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
     return findings
 
 
+# "default" as an operator: not a key (default: ...), a selector (.default) or part of a longer name.
+_DEFAULT = re.compile(r"(?<![\w.$@#])default\b(?!\s*:)")
+# Where an operand chain of ++ and default starts, scanning backwards at one nesting level.
+_CHAIN_STOPS = re.compile(
+    r"(?:,|;|->|---|==|!=|<=|>=|=|:|<|>|\b(?:if|else|and|or|not|var|fun|do|case|match|unless|otherwise)\b)$"
+)
+_LITERAL = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|-?\d+(?:\.\d+)?|true|false|null)\s*$""")
+
+
+def _concat_defaults(text: str) -> list[tuple[int, str]]:
+    """(position, operand) for each "a ++ b default c" whose ++ stands at the same level as the default."""
+    masked, with_strings = _mask(text), _mask(text, keep_strings=True)
+    found = []
+    for match in _DEFAULT.finditer(masked):
+        depth, index, plus = 0, match.start() - 1, -1
+        while index >= 0:
+            char = masked[index]
+            if char in ")]}":
+                depth += 1
+            elif char in "([{":
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0:
+                if masked.startswith("++", index - 1):
+                    plus = index + 1  # the last ++ before the default
+                    break
+                stop = _CHAIN_STOPS.search(masked[max(0, index - 12) : index + 1])
+                if stop and not (stop.group(0)[-1].isalpha() and masked[index + 1 : index + 2].isalnum()):
+                    break  # a keyword counts only as a whole word
+            index -= 1
+        if plus < 0:
+            continue
+        operand = with_strings[plus : match.start()]
+        if not operand.strip() or _LITERAL.fullmatch(operand):
+            continue  # a literal is never null: the default only guards errors there
+        found.append((match.start(), " ".join(operand.split())))
+    return found
+
+
+def check_concat_default(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """'"text" ++ x default y' without parentheses: the default takes the whole concatenation."""
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        for position, operand in _concat_defaults(text):
+            shown = operand if len(operand) <= 60 else operand[:57] + "..."
+            message = (
+                f"'... ++ {shown} default ...': ++ and default group from left to right, so the default replaces "
+                "the whole concatenation, and the text before ++ is lost when the operand is null. Measured on "
+                'Mule 4.9.22: "a" ++ null default "d" is "d", not "ad". Write a ++ (b default c), or '
+                "(a ++ b) default c when that is what you mean."
+            )
+            line = first + text.count("\n", 0, position)
+            findings.append(Finding(CHECK, "warning", message, file, line, rule="concat-default"))
+    return findings
+
+
 ANY_TYPES = frozenset({"ANY", "MULE:ANY"})
 # Parent error types, measured on Mule 4.9.9 with HTTP connector 1.11.1 (error.errorType.parentErrorType, and a
 # handler for the parent placed first took the child). Every other HTTP: type measured has MULE:ANY as its parent.
@@ -2208,6 +2272,7 @@ RULE_REFERENCES = {
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
+    "concat-default": ("mule-dataweave", "language.md"),
     "error-field": ("mule-flows", "error-handling.md"),
     "date-pattern": ("mule-dataweave", "dates-and-numbers.md"),
 }
@@ -2280,6 +2345,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_fields(configs, project)
     findings += check_date_patterns(configs, project)
     findings += check_infix_precedence(configs, project)
+    findings += check_concat_default(configs, project)
     findings += check_transform_variables(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings

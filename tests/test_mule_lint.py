@@ -880,6 +880,42 @@ def test_an_infix_call_ends_at_the_next_declaration_or_case(project, script):
     assert findings(project, "infix-precedence") == []
 
 
+@pytest.mark.parametrize(
+    ("expression", "reported"),
+    [
+        pytest.param('"Failed: " ++ error.description default ""', True, id="literal prefix"),
+        pytest.param("vars.a ++ vars.b default ''", True, id="variable prefix"),
+        pytest.param('{id: "ORD-" ++ payload.id default "none"}', True, id="inside an object"),
+        pytest.param('"Failed: " ++ (error.description default "")', False, id="parentheses around the operand"),
+        pytest.param('("Failed: " ++ error.description) default ""', False, id="parentheses around the chain"),
+        pytest.param('vars.a default "n/a" ++ "!"', False, id="default before the plus"),
+        pytest.param('"a" ++ "b" default "c"', False, id="a literal operand"),
+        pytest.param('f("a" ++ vars.x, vars.y default 1)', False, id="another argument"),
+        pytest.param("payload.default ++ vars.x", False, id="a field named default"),
+        pytest.param("var orders = 1 --- vars.a ++ orders default 0", True, id="a name that starts with or"),
+    ],
+)
+def test_a_concatenation_before_default_is_a_warning(project, expression, reported):
+    config(project, f'<flow name="f"><logger message="#[{expression.replace(chr(34), "&quot;")}]"/></flow>')
+    found = findings(project, "concat-default")
+    assert len(found) == (1 if reported else 0)
+    if reported:
+        assert found[0]["severity"] == "warning"
+        assert found[0]["line"] == 2
+        assert "group from left to right" in found[0]["message"]
+
+
+def test_a_concatenation_before_default_in_a_dwl_file_ignores_comments(project):
+    write(
+        project,
+        "src/main/resources/dw/name.dwl",
+        '%dw 2.0\n// "x" ++ vars.a default ""\n---\n"file-" ++ vars.name default "unknown"\n',
+    )
+    found = findings(project, "concat-default")
+    assert [(f["file"], f["line"]) for f in found] == [("src/main/resources/dw/name.dwl", 4)]
+    assert mule_lint.lint(project)["status"] == "clean"
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

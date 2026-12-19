@@ -93,4 +93,16 @@
       <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
     </try>
   </flow>
+  <flow name="concat-then-default">
+    <try>
+      <set-payload value="#[output application/java --- 'a' ++ vars.missing default 'd']"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="concat-default-in-parentheses">
+    <try>
+      <set-payload value="#[output application/java --- 'a' ++ (vars.missing default 'd')]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
 </mule>
