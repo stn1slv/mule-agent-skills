@@ -1,5 +1,5 @@
 {
-  "description": "On Mule 4.9.22 with MUnit 3.7.5, error.description is a String for every error measured, never null: a raise-error without a description gives \"An error occurred.\", a description expression that gives null gives \"null\", a mocked error with only typeId gives \"\", a mocked cause without a message gives \"unknown description\"; HTTP and DataWeave errors give their message.",
+  "description": "On Mule 4.9.22 with MUnit 3.7.5, error.description is a String in each case measured here: a raise-error without a description gives \"An error occurred.\", a description expression that gives null gives \"null\", a mocked error with only typeId gives \"\", a mocked cause without a message gives \"unknown description\"; HTTP and DataWeave errors give their message.",
   "claims": ["skills/mule-flows/references/error-handling.md"],
   "check": "munit",
   "status": "passed"

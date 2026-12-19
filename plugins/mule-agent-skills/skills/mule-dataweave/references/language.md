@@ -44,6 +44,7 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
 
 - `default` replaces `null`, not an empty value. `payload.tags default ["none"]` is `[]`, because the list is empty, not `null`. Use `if (isEmpty(payload.tags)) ["none"] else payload.tags` when an empty value must be replaced too. `isEmpty(null)` is `true`.
 - `default` also replaces a value whose coercion fails. Measured: `("abc" as Number) default 0` is `0`, without an error.
+- `default` does not catch a read error. Measured on Mule 4.9.22: `read("not json", "application/json") default "fallback"` and `read("", "application/json") default "fallback"` raised `MULE:EXPRESSION`. With `read`, `default` gave its value only for a null input or the JSON text `null`. To fall back when a text cannot be read, use `dw::Runtime::try(() -> read(...))` and check its `success`. It was `false` also for an error in the middle of the text (`{"a": 1, bad}`).
 - `default` binds more tightly than `++`: `payload.customer.email default "n/a" ++ "!"` is `(payload.customer.email default "n/a") ++ "!"`, so `"n/a!"`.
 - Many core functions return `null` for `null`: `upper(null)`, `sizeOf(null)` and `null map $` are `null`. Operators do not: `"Customer " ++ payload.customer.email` fails with "You called the function '++' with these arguments: 1: String, 2: Null". Guard each value that can be `null`: `"Customer " ++ (payload.customer.email default "")`.
 
