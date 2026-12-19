@@ -916,6 +916,11 @@ def test_a_concatenation_before_default_in_a_dwl_file_ignores_comments(project):
     assert mule_lint.lint(project)["status"] == "clean"
 
 
+def test_the_short_mule_module_name_is_known(project):
+    write(project, "src/main/resources/dw/env.dwl", "%dw 2.0\nimport p, causedBy from Mule\n---\np('mule.env')\n")
+    assert findings(project, "dw-module") == []
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

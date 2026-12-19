@@ -43,7 +43,8 @@ cheap to find before Maven runs:
   placeholder or an expression is not judged, nor a missing flow when an
   imported file cannot be read.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
-  DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
+  DataWeave 2.9 standard library (or ``Mule``, the runtime's short name for
+  ``dw::Mule``) nor a .dwl file in src/main/resources, nor
   in the jar of a dependency (also one from a parent POM) in the local Maven
   repository. Warning: a dependency that is not there can supply the module. One warning per module, at its
   first import; when a parent POM is missing from the local repository, one
@@ -288,6 +289,8 @@ DATAWEAVE_MODULES = frozenset(
         "dw::util::Tree",
         "dw::util::Values",
         "dw::xml::Dtd",
+        # The Mule runtime also takes the short name: "import p, causedBy from Mule" ran on Mule 4.9.22.
+        "Mule",
     }
 )
 PLACEHOLDER = re.compile(r"(?<!\\)\$\{([^{}]+)\}")
