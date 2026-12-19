@@ -20,6 +20,14 @@ Read a value that may be missing with `os:default-value`, not with `os:contains`
 
 From the documentation, not measured: a store is persistent by default (`persistent="true"`), and `expirationInterval` has no effect without `entryTtl` or `maxEntries`. Whether entries survive a restart, and whether several workers or replicas see the same entries, depends on the deployment target (for example Object Store V2 on CloudHub). A test cannot show this. On CloudHub 2.0 the documentation is explicit: local disk storage is cleared when an app restarts or redeploys, so `persistent="true"` does not keep data across restarts, and Object Store V2 is the only persistent option. Object Store V2 also has its own expiry rules per the documentation: a static time to live counted from the write, and a rolling one when `entryTtl` is left out. Check the expiry on the target.
 
+## The cache scope
+
+`ee:cache` keeps the result of its body in an object store, under a key from its caching strategy (`keyGenerationExpression` on `ee:object-store-caching-strategy`). Measured on Mule 4.9.22 EE:
+
+- The key is stored as written. A key built from a client ID and secret, such as `client:s3cret`, was listed as it is by `os:retrieve-all-keys`. Keep secrets out of the key; use something that does not reveal them, such as the client ID alone or a hash.
+- A second call with the same key took the stored value without running the body.
+- `ee:invalidate-cache` clears only the strategy it names. Naming another strategy left the entry; naming the scope's own strategy removed it. `mule_lint.py` warns about an `ee:invalidate-cache` or `ee:invalidate-key` whose strategy no cache scope uses (`cache-invalidate-strategy`).
+
 ## A watermark for a scheduled sync
 
 A sync that reads only the records changed since the last run keeps that point (the watermark) in an object store. The documentation gives this pattern; it was measured with a list of records in place of the query:

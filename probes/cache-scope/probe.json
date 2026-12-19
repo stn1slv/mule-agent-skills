@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 EE, an ee:cache with an object-store caching strategy keeps its key as written (a key built from a client id and secret is stored in clear text), answers a second call from the cache, keeps the entry when ee:invalidate-cache names another strategy, and removes it when it names the scope's own strategy.",
+  "claims": ["skills/mule-flows/references/object-store-and-batch.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

@@ -176,6 +176,11 @@ cheap to find before Maven runs:
   ``java.util.TimeZone`` and, for an unknown ID, logs a warning and runs in
   GMT (read from the runtime; the Java values measured with JDK 17).
 
+- ``cache-invalidate-strategy``: an ``ee:invalidate-cache`` or
+  ``ee:invalidate-key`` whose ``cachingStrategy-ref`` no ``ee:cache`` of the
+  project uses. Warning: it removes nothing from the cache that the flows read
+  (measured on Mule 4.9.22). Not judged when an imported file cannot be read.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -437,6 +442,9 @@ class ConfigFile:
     refresh_rules: list[tuple[str, int]] = field(default_factory=list)  # (refreshTokenWhen, line) per OAuth grant
     sql_texts: list[tuple[str, int]] = field(default_factory=list)  # (text, first line) per db:sql
     cron_zones: list[tuple[str, int]] = field(default_factory=list)  # (timeZone, line) per cron scheduling strategy
+    cache_strategies: set[str] = field(default_factory=set)  # cachingStrategy-ref of every ee:cache
+    # (element, cachingStrategy-ref, line) per ee:invalidate-cache and ee:invalidate-key
+    cache_invalidations: list[tuple[str, str, int]] = field(default_factory=list)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -639,6 +647,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             ):
                 prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
                 config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
+        if uri == EE and local == "cache" and attributes.get("cachingStrategy-ref"):
+            config.cache_strategies.add(attributes["cachingStrategy-ref"])
+        elif uri == EE and local in ("invalidate-cache", "invalidate-key") and attributes.get("cachingStrategy-ref"):
+            config.cache_invalidations.append((f"ee:{local}", attributes["cachingStrategy-ref"], line))
         if uri == CORE and local == "cron" and attributes.get("timeZone", "").strip():
             config.cron_zones.append((attributes["timeZone"].strip(), line))
         if uri == OAUTH and "refreshTokenWhen" in attributes:
@@ -2192,6 +2204,27 @@ def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> 
     return findings
 
 
+def check_cache_invalidations(configs: list[ConfigFile], external: list[str]) -> list[Finding]:
+    """An ee:invalidate-cache or ee:invalidate-key whose caching strategy no ee:cache of the project uses."""
+    if external:
+        return []  # a file this check cannot read can hold the cache scope
+    used = {name for config in configs for name in config.cache_strategies}
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, strategy, line in config.cache_invalidations:
+            if strategy in used or "${" in strategy:
+                continue
+            message = (
+                f'{element} names the caching strategy "{strategy}", which no ee:cache uses, so it removes nothing '
+                "from the cache that the flows read (measured on Mule 4.9.22: invalidating another strategy left "
+                "the entry). Name the strategy of the ee:cache whose entries must go."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="cache-invalidate-strategy"))
+    return findings
+
+
 def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
     """A set-variable whose variableName has a space inside, so vars.name never finds it."""
     findings = []
@@ -2645,6 +2678,7 @@ RULE_REFERENCES = {
     "oauth-refresh-condition": ("mule-flows", "http-and-apikit.md"),
     "sql-from-values": ("mule-flows", "database.md"),
     "cron-time-zone": ("mule-flows", "flows-and-properties.md"),
+    "cache-invalidate-strategy": ("mule-flows", "object-store-and-batch.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2707,6 +2741,7 @@ def lint(project: Path) -> dict[str, Any]:
             # A configuration file that could not be read can define globals and properties: skip these checks then.
             findings += check_config_refs(configs + library_configs, external)
             findings += check_autodiscovery(configs + library_configs, external)
+            findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
             findings += property_findings
     findings += check_error_handlers(configs)

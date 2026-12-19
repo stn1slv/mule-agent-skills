@@ -1123,6 +1123,18 @@ def test_a_cron_time_zone_that_misleads_is_a_warning(project, zone, reported):
         assert reported in found[0]["message"]
 
 
+@pytest.mark.parametrize(("invalidated", "reported"), [("other", True), ("tokens", False), ("${strategy}", False)])
+def test_invalidating_a_strategy_no_cache_uses_is_a_warning(project, invalidated, reported):
+    body = (
+        '<flow name="f" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core">\n'
+        '<ee:cache cachingStrategy-ref="tokens"><logger/></ee:cache>\n'
+        f'<ee:invalidate-cache cachingStrategy-ref="{invalidated}"/>\n</flow>'
+    )
+    config(project, body)
+    found = findings(project, "cache-invalidate-strategy")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,
