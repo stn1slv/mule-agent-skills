@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <!-- A raise-error identifier in lower case stops the start: "Could not find error". -->
+  <flow name="raise-lower-identifier">
+    <raise-error type="APP:lower_id" description="raised with a lower-case identifier"/>
+  </flow>
+</mule>

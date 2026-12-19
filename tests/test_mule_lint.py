@@ -917,6 +917,84 @@ def test_an_error_mapping_without_source_type_is_a_warning(project):
     assert mule_lint.lint(project)["status"] == "clean"
 
 
+ERROR_TYPES = (
+    '<http:request-config name="c"><http:request-connection host="h"/></http:request-config>\n'
+    '<flow name="f">\n<try>\n'
+    '<raise-error type="APP:MISSING"/>\n'
+    '<raise-error type="orders:LOST"/>\n'
+    '<raise-error type="MULE:CONNECTIVITY"/>\n'
+    '<raise-error type="${error.type}"/>\n'
+    '<http:request config-ref="c" method="GET" path="/a">\n'
+    '<error-mapping sourceType="HTTP:NOT_FOUND" targetType="Billing:GONE"/>\n'
+    "</http:request>\n"
+    '<error-handler><on-error-continue type="APP:MISSING, ORDERS:LOST"/></error-handler>\n'
+    "</try>\n</flow>"
+)
+
+
+def test_custom_error_namespaces_are_not_judged_without_the_team_setting(project):
+    config(project, ERROR_TYPES)
+    assert findings(project, "error-namespace") == []
+    write(project, "mule-conventions.yaml", "version: 1\nerrors:\n  strategy: handle-locally\n")
+    assert findings(project, "error-namespace") == []
+
+
+@pytest.mark.parametrize(
+    ("setting", "reported"),
+    [
+        pytest.param("APP", [(6, "ORDERS:LOST"), (10, "BILLING:GONE")], id="one namespace"),
+        pytest.param("\n    - app\n    - Orders", [(10, "BILLING:GONE")], id="a list in any case"),
+    ],
+)
+def test_a_custom_error_type_outside_the_team_namespaces_is_a_warning(project, setting, reported):
+    write(project, "mule-conventions.yaml", f"version: 1\nerrors:\n  custom-namespace: {setting}\n")
+    config(project, ERROR_TYPES)
+    found = findings(project, "error-namespace")
+    assert [(f["line"], f["severity"]) for f in found] == [(line, "warning") for line, _ in reported]
+    for finding, (_, error_type) in zip(found, reported):
+        assert f"defines the error type {error_type}" in finding["message"]
+        assert "errors.custom-namespace" in finding["message"]
+
+
+def test_an_error_identifier_in_lower_case_is_reported(project):
+    body = (
+        '<flow name="f">\n<try>\n'
+        '<raise-error type="APP:not_found"/>\n'
+        '<raise-error type="app:FOUND"/>\n'
+        "<error-handler>\n"
+        '<on-error-continue type="APP:FOUND, app:Other"/>\n'
+        '<on-error-propagate type="#[vars.type]"/>\n'
+        "</error-handler>\n</try>\n</flow>"
+    )
+    config(project, body)
+    found = findings(project, "error-type-case")
+    assert [(f["line"], f["severity"]) for f in found] == [(4, "error"), (7, "warning")]
+    assert "Could not find error 'APP:not_found'" in found[0]["message"]
+    assert "Write APP:NOT_FOUND" in found[0]["message"]
+    assert "names app:Other, which never matches" in found[1]["message"]
+    assert "Write APP:OTHER" in found[1]["message"]
+
+
+def test_error_types_that_need_no_report_are_quiet(project):
+    write(project, "mule-conventions.yaml", "version: 1\nerrors:\n  custom-namespace: APP\n")
+    body = (
+        '<flow name="f" xmlns:validation="http://www.mulesoft.org/schema/mule/validation">\n<try>\n'
+        '<raise-error type="missing"/>\n'
+        '<validation:is-true expression="#[true]">\n'
+        '<error-mappings><error-mapping targetType="checks:invalid"/></error-mappings>\n'
+        "</validation:is-true>\n"
+        '<error-handler><on-error-continue type="APP:*, app:ORDER_*"/></error-handler>\n'
+        "</try>\n</flow>"
+    )
+    config(project, body)
+    case = findings(project, "error-type-case")
+    assert [(f["line"], f["severity"]) for f in case] == [(4, "error")]
+    assert "Write MISSING," in case[0]["message"]
+    namespace = findings(project, "error-namespace")
+    assert [f["line"] for f in namespace] == [6]
+    assert "defines the error type CHECKS:INVALID" in namespace[0]["message"]
+
+
 def test_an_error_mapping_outside_the_core_namespace_is_not_read(project):
     config(project, '<flow name="f"><x:error-mapping xmlns:x="urn:other" targetType="APP:X"/></flow>')
     assert findings(project, "error-mapping-any") == []

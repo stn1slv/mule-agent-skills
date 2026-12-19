@@ -55,7 +55,7 @@ api:
 
 errors:
   global-handler-file: error-handling.xml
-  custom-namespace: APP
+  custom-namespace: APP   # one namespace or a list; the lint checks it only when a team file sets it
   strategy: propagate-in-sub-flows
   response-body: problem-details
   rules:

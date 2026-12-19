@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <!-- Nothing listens on port 1, so the request fails with HTTP:CONNECTIVITY. -->
+  <http:request-config name="closed"><http:request-connection host="localhost" port="1"/></http:request-config>
+  <!-- A namespace in lower or mixed case is changed to upper case, in raise-error and in a handler. -->
+  <flow name="namespace-case">
+    <try>
+      <raise-error type="app:CASED" description="raised with a lower-case namespace"/>
+      <error-handler>
+        <on-error-continue type="App:CASED">
+          <set-payload value="#['taken|' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/>
+        </on-error-continue>
+        <on-error-continue>
+          <set-payload value="#['other|' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <!-- The whole target of an error-mapping is changed to upper case. -->
+  <flow name="mapping-case">
+    <try>
+      <http:request config-ref="closed" method="GET" path="/">
+        <error-mapping sourceType="HTTP:CONNECTIVITY" targetType="app:lower_mapped"/>
+      </http:request>
+      <error-handler>
+        <on-error-continue>
+          <set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+  <!-- A handler identifier in lower case starts but never matches. -->
+  <flow name="handler-identifier-case">
+    <try>
+      <raise-error type="APP:UPPER" description="raised in upper case"/>
+      <error-handler>
+        <on-error-continue type="APP:upper">
+          <set-payload value="taken"/>
+        </on-error-continue>
+        <on-error-continue>
+          <set-payload value="#['other|' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+</mule>
