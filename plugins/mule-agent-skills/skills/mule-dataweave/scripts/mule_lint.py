@@ -161,6 +161,13 @@ cheap to find before Maven runs:
   an empty body; a rule that is false for a 401 leaves the request without a
   response and without an error. A property placeholder is not judged.
 
+- ``sql-from-values``: a ``db:sql`` whose text carries values: an
+  interpolation ``$(...)`` inside SQL quotes, ``++`` in the SQL expression, a
+  whole statement that is only ``#[payload]`` or a variable, or an ``#[...]``
+  inside plain SQL text. Warning: the Database Connector documentation says to
+  pass values as input parameters. An interpolation outside quotes, such as a
+  table name, is not reported.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -275,6 +282,7 @@ KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
 OAUTH = "http://www.mulesoft.org/schema/mule/oauth"
+DB = "http://www.mulesoft.org/schema/mule/db"
 DOC = "http://www.mulesoft.org/schema/mule/documentation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
@@ -419,6 +427,7 @@ class ConfigFile:
     # Attribute values that look like an expression but have no #[ ]: (element, attribute, value, line)
     bare_expressions: list[tuple[str, str, str, int]] = field(default_factory=list)
     refresh_rules: list[tuple[str, int]] = field(default_factory=list)  # (refreshTokenWhen, line) per OAuth grant
+    sql_texts: list[tuple[str, int]] = field(default_factory=list)  # (text, first line) per db:sql
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -718,6 +727,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             if calls and not bounded:
                 config.unbounded_parallel.append(line)
         first, body = starts.pop(), "".join(bodies.pop())
+        if tag == DB + SEPARATOR + "sql" and first is not None and body.strip():
+            config.sql_texts.append((body, first))
         if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
             transforms[-1][-1][2:] = [body, first]
         name = variables.pop() if tag == EE + SEPARATOR + "set-variable" else None
@@ -2037,6 +2048,56 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+# DataWeave string literals, and an interpolation inside SQL quotes within one: '...\'$(x)\'...' in a string in single
+# quotes, "...'$(x)'..." in a string in double quotes.
+_DW_STRING = re.compile(r"'((?:\\.|[^'\\])*)'|\"((?:\\.|[^\"\\])*)\"")
+_IN_ESCAPED_QUOTES = re.compile(r"\\'(?:(?!\\').)*\$\((?:(?!\\').)*\\'")
+_IN_QUOTES = re.compile(r"'[^']*\$\([^)]*\)[^']*'")
+
+
+def _quoted_interpolation(expression: str) -> bool:
+    """An interpolation $(...) inside SQL quotes, within a DataWeave string of the expression."""
+    for match in _DW_STRING.finditer(expression):
+        single, double = match.group(1), match.group(2)
+        if (single is not None and _IN_ESCAPED_QUOTES.search(single)) or (double and _IN_QUOTES.search(double)):
+            return True
+    return False
+
+
+_WHOLE_VALUE = re.compile(r"#\[\s*(?:payload|vars\.[A-Za-z_][\w.]*)\s*\]")
+
+
+def check_sql_texts(configs: list[ConfigFile]) -> list[Finding]:
+    """SQL text of a db operation that carries values instead of input parameters."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for body, line in config.sql_texts:
+            text = body.strip()
+            if _WHOLE_VALUE.fullmatch(text):
+                problem = "is only a value, so the whole statement is built somewhere else from data"
+            elif text.startswith("#[") and text.endswith("]"):
+                expression = text[2:-1]
+                if _quoted_interpolation(expression):
+                    problem = "puts a value into the SQL text inside quotes with $(...)"
+                elif "++" in _mask(expression):
+                    problem = "is built with ++"
+                else:
+                    continue  # an interpolation outside quotes, such as a table name, is a dynamic query
+            elif "#[" in text:
+                problem = "has an expression inside the SQL text"
+            else:
+                continue
+            message = (
+                f"This db:sql {problem}. Values in the SQL text allow SQL injection and break on a quote character; "
+                "the Database Connector documentation says to pass them as input parameters. Write :name in the SQL "
+                "and give the value in db:input-parameters, such as #[{name: vars.name}]."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="sql-from-values"))
+    return findings
+
+
 def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
     """A set-variable whose variableName has a space inside, so vars.name never finds it."""
     findings = []
@@ -2488,6 +2549,7 @@ RULE_REFERENCES = {
     "variable-name-space": ("mule-flows", "flows-and-properties.md"),
     "expression-brackets": ("mule-flows", "flows-and-properties.md"),
     "oauth-refresh-condition": ("mule-flows", "http-and-apikit.md"),
+    "sql-from-values": ("mule-flows", "database.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2557,6 +2619,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
     findings += check_refresh_rules(configs)
+    findings += check_sql_texts(configs)
     findings += check_bare_expressions(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)

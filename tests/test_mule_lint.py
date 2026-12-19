@@ -1071,6 +1071,32 @@ def test_a_refresh_rule_that_breaks_requests_is_a_warning(project, rule, reporte
         assert reported in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("sql", "reported"),
+    [
+        pytest.param("#['INSERT INTO t (c) VALUES (\\'$(vars.c)\\')']", "inside quotes", id="single-quoted string"),
+        pytest.param(
+            """#["SELECT * FROM t WHERE name = '$(payload.name)'"]""", "inside quotes", id="double-quoted string"
+        ),
+        pytest.param("#['SELECT * FROM t WHERE id = ' ++ vars.id]", "built with ++", id="concatenation"),
+        pytest.param("#[payload]", "only a value", id="the whole statement"),
+        pytest.param("SELECT * FROM t WHERE name = #[payload]", "expression inside the SQL text", id="template"),
+        pytest.param("""#["SELECT * FROM $(vars.table) WHERE name = :name"]""", None, id="a table name"),
+        pytest.param("SELECT * FROM t WHERE id = :id", None, id="input parameters"),
+    ],
+)
+def test_sql_text_with_values_is_a_warning(project, sql, reported):
+    body = (
+        '<flow name="f" xmlns:db="http://www.mulesoft.org/schema/mule/db">\n'
+        f'<db:select config-ref="db">\n<db:sql><![CDATA[{sql}]]></db:sql>\n</db:select>\n</flow>'
+    )
+    config(project, body)
+    found = findings(project, "sql-from-values")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,
