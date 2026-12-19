@@ -7,7 +7,7 @@ An error handler checks its `on-error-propagate` and `on-error-continue` element
 - `on-error-propagate` runs its processors, then the flow fails with the error. The caller gets the error: an HTTP listener answers with its `http:error-response`, and a `flow-ref` caller gets the error to handle.
 - `on-error-continue` runs its processors, and their result becomes the result of the flow, as if no error happened. An HTTP listener answers with its normal `http:response`.
 
-A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Inside the handler, `error.errorType` is the type (`error.errorType.namespace`, `error.errorType.identifier`) and `error.description` the message.
+A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Inside the handler, `error.errorType` is the type (`error.errorType.namespace`, `error.errorType.identifier`) and `error.description` the message. In a handler `error.description` is always a String, so `"Failed: " ++ error.description` needs no `default`. Measured on Mule 4.9.22 with MUnit 3.7.5: a `raise-error` without a description gives `An error occurred.`, and a description expression that returns null gives the text `null`. A mocked error with only a `typeId` gives an empty string, and a mocked cause without a message gives `unknown description`. HTTP and DataWeave errors give their message.
 
 ## Where handlers live
 

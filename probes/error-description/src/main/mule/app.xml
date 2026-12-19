@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <!-- Nothing listens on port 1, so the request fails with HTTP:CONNECTIVITY. -->
+  <http:request-config name="closed"><http:request-connection host="localhost" port="1"/></http:request-config>
+  <!-- Each flow fails in another way; its handler returns the type and the value of error.description. -->
+  <flow name="raise-without-description"><try><raise-error type="APP:NO_DESCRIPTION"/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+  <flow name="raise-with-null-expression"><try><raise-error type="APP:NULL_DESCRIPTION" description="#[vars.missing]"/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+  <flow name="raise-with-empty-description"><try><raise-error type="APP:EMPTY_DESCRIPTION" description=""/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+  <flow name="mocked-type"><try><set-payload value="x" doc:name="Mocked type"/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+  <flow name="mocked-cause"><try><set-payload value="y" doc:name="Mocked cause"/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+  <flow name="connectivity"><try><http:request config-ref="closed" method="GET" path="/"/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+  <flow name="dataweave-failure"><try><set-payload value="#[1 / 0]"/><error-handler><on-error-continue><set-payload value="#[output application/java --- {kind: typeOf(error.description) as String, text: error.description}]"/></on-error-continue></error-handler></try></flow>
+</mule>

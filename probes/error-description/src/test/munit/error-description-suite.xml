@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="error-description-suite"/>
+  <!-- error.description is a String in every case: never null, so "text" ++ error.description does not fail. -->
+  <munit:test name="description-of-raise-without-description">
+    <munit:execution><flow-ref name="raise-without-description"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::equalTo('An error occurred.')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="description-of-raise-with-null-expression">
+    <munit:execution><flow-ref name="raise-with-null-expression"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::equalTo('null')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="description-of-raise-with-empty-description">
+    <munit:execution><flow-ref name="raise-with-empty-description"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::equalTo('')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="description-of-mocked-type">
+    <munit:behavior>
+      <munit-tools:mock-when processor="set-payload">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mocked type"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:error typeId="MULE:CONNECTIVITY"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="mocked-type"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::equalTo('')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="description-of-mocked-cause">
+    <munit:behavior>
+      <munit-tools:mock-when processor="set-payload">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mocked cause"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:error cause="#[java!java::lang::RuntimeException::new()]"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution><flow-ref name="mocked-cause"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::equalTo('unknown description')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="description-of-connectivity">
+    <munit:execution><flow-ref name="connectivity"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::startsWith('HTTP GET on resource')]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="description-of-dataweave-failure">
+    <munit:execution><flow-ref name="dataweave-failure"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.kind]" expected="#['String']"/>
+      <munit-tools:assert-that expression="#[payload.text]" is="#[MunitTools::containsString('Division by zero')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
