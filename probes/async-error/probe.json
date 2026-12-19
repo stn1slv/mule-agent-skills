@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22, an error raised inside an async scope reaches neither the error handler of the flow nor the default error handler of the application; the caller goes on. Control: the same error outside async goes to the default handler. A try inside the async scope takes the error.",
+  "claims": ["skills/mule-flows/references/error-handling.md"],
+  "check": "munit",
+  "status": "passed"
+}

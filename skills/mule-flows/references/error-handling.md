@@ -13,6 +13,7 @@ A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Insid
 
 - A flow can have an `error-handler` at its end. A sub-flow cannot: errors in a sub-flow go to the flow that called it. To handle an error inside a sub-flow, wrap the processors in a `try` scope.
 - A global handler is an `error-handler` with a `name` at the top level of a configuration file. A flow uses it with `<error-handler ref="name"/>`, and `<configuration defaultErrorHandler-ref="name"/>` makes it the default for every flow without its own handler.
+- An error inside an `async` scope reaches neither of them. Measured on Mule 4.9.22: the caller went on, and neither the flow's own `error-handler` nor the handler of `defaultErrorHandler-ref` ran; the same error outside `async` went to the default handler. The MuleSoft documentation says: "To handle errors in an Async scope, use the Try scope." Put a `try` inside the `async` scope around the work that can fail.
 
 ## Your own error types
 
@@ -67,6 +68,8 @@ When a backend's statuses carry meaning for the flow, accept every status and br
 With the default validator, select such a status in a handler with `when="#[(error.errorMessage.attributes.statusCode default 0) == 410]"`. Do not select it by a Java exception class: in MUnit, a mocked `HTTP:CONFLICT` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause, so a handler for that class matches a test artefact and, in production, unrelated errors.
 
 ## Retries with until-successful
+
+Without `millisBetweenRetries`, the scope waits 60000 ms (one minute) between tries (MuleSoft documentation), so `maxRetries="5"` can hold the event for five minutes. Set it.
 
 `until-successful` retries on every error, also on one that a retry cannot fix. Measured on Mule 4.9.9 with `maxRetries="2"` around an `http:request` whose mock raised `HTTP:BAD_REQUEST`: the request ran 3 times, and the scope then raised `MULE:RETRY_EXHAUSTED`. That error type no longer says that the cause was a 400.
 

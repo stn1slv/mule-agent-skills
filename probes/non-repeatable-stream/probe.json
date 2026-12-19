@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 with File connector 1.5.7 and the root logger at INFO: a payload read with <non-repeatable-stream/> can be read once. A second read as text gives an empty string without an error, and a second read of JSON fails with MULE:EXPRESSION. An INFO logger with #[payload] is a read; a DEBUG logger that is off is not. With the default repeatable stream both reads work. A logger whose level is off does not evaluate its expression, so a failing expression there goes unnoticed.",
+  "claims": ["skills/mule-flows/references/flows-and-properties.md"],
+  "check": "munit",
+  "status": "passed"
+}

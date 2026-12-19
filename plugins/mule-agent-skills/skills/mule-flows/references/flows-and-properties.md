@@ -91,3 +91,11 @@ A scheduler starts a flow on a timer. Without `disallowConcurrentExecution="true
 ```
 
 A polling source, such as `file:listener` or `sftp:listener`, takes the same `<scheduling-strategy>` as its own child; it is required, and the source needs no separate `<scheduler>`. Measured on Mule 4.9.9 with File connector 1.5.7: a `file:listener` without it failed validation with "The content of element 'file:listener' is not complete".
+
+## Streams that can be read once
+
+A source or operation with `<non-repeatable-stream/>` gives a payload that can be read only once. Measured on Mule 4.9.22 with `file:read` (File connector 1.5.7): a second read as text gave an empty string without an error, and a second read of JSON failed with `MULE:EXPRESSION`. A logger with `#[payload]` at an enabled level is a read too, so the next processor got nothing; a `DEBUG` logger while the level was `INFO` did not read it. With the default repeatable stream both reads worked. The MuleSoft documentation says to use this option only when you are certain that nothing needs to read the stream several times. Otherwise keep the default, or save the value in a variable once.
+
+## Loggers whose level is off
+
+A logger whose level is off does not evaluate its message. Measured on Mule 4.9.22: a `DEBUG` logger with `#['a' ++ vars.missing]` did nothing while the level was `INFO`, and an `INFO` logger with the same message failed with `MULE:EXPRESSION`. Tests usually run at `INFO`, so they never run the expressions of `DEBUG` and `TRACE` loggers: an error there shows only when someone raises the level. Only the core `logger` was measured.

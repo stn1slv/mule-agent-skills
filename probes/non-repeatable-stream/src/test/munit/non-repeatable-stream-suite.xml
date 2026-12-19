@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="non-repeatable-stream-suite"/>
+  <!-- A non-repeatable stream can be read once: a second read gets nothing, and an enabled logger with #[payload] is a
+       read. The root logger is at INFO (src/test/resources/log4j2-test.xml), so DEBUG loggers are off. -->
+  <munit:test name="result-of-text-read-twice">
+    <munit:execution><flow-ref name="text-read-twice"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['11,0']"/></munit:validation>
+  </munit:test>
+  <munit:test name="result-of-json-read-twice">
+    <munit:execution><flow-ref name="json-read-twice"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="result-of-info-logger-then-json">
+    <munit:execution><flow-ref name="info-logger-then-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="result-of-debug-logger-then-json">
+    <munit:execution><flow-ref name="debug-logger-then-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="result-of-repeatable-text-read-twice">
+    <munit:execution><flow-ref name="repeatable-text-read-twice"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['11,11']"/></munit:validation>
+  </munit:test>
+  <munit:test name="result-of-debug-logger-failing">
+    <munit:execution><flow-ref name="debug-logger-failing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['went on']"/></munit:validation>
+  </munit:test>
+  <munit:test name="result-of-info-logger-failing">
+    <munit:execution><flow-ref name="info-logger-failing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+</mule>

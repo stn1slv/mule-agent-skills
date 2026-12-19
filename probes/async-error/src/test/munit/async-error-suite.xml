@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <munit:config name="async-error-suite"/>
+  <!-- An error inside async reaches neither the flow's handler nor the default handler; a try inside async takes it. -->
+  <munit:test name="async-error-skips-the-flow-handler">
+    <munit:execution>
+      <flow-ref name="async-with-flow-handler"/>
+      <munit-tools:sleep time="1000"/>
+    </munit:execution>
+    <munit:validation>
+      <os:contains key="flow-async-with-flow-handler" objectStore="ran" target="flow_async_with_flow_handler"/>
+      <os:contains key="default-async-with-flow-handler" objectStore="ran" target="default_async_with_flow_handler"/>
+      <munit-tools:assert-equals actual="#[vars.flow_async_with_flow_handler]" expected="#[false]"/>
+      <munit-tools:assert-equals actual="#[vars.default_async_with_flow_handler]" expected="#[false]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="async-error-skips-the-default-handler">
+    <munit:execution>
+      <flow-ref name="async-without-flow-handler"/>
+      <munit-tools:sleep time="1000"/>
+    </munit:execution>
+    <munit:validation>
+      <os:contains key="default-async-without-flow-handler" objectStore="ran" target="default_async_without_flow_handler"/>
+      <munit-tools:assert-equals actual="#[vars.default_async_without_flow_handler]" expected="#[false]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="control-default-handler-outside-async">
+    <munit:execution>
+      <flow-ref name="outside-async"/>
+      <munit-tools:sleep time="1000"/>
+    </munit:execution>
+    <munit:validation>
+      <os:contains key="default-outside-async" objectStore="ran" target="default_outside_async"/>
+      <munit-tools:assert-equals actual="#[vars.default_outside_async]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="try-inside-async-takes-the-error">
+    <munit:execution>
+      <flow-ref name="try-inside-async"/>
+      <munit-tools:sleep time="1000"/>
+    </munit:execution>
+    <munit:validation>
+      <os:contains key="try-try-inside-async" objectStore="ran" target="try_try_inside_async"/>
+      <os:contains key="default-try-inside-async" objectStore="ran" target="default_try_inside_async"/>
+      <munit-tools:assert-equals actual="#[vars.try_try_inside_async]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.default_try_inside_async]" expected="#[false]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

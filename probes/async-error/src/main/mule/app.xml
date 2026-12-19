@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- Each handler records that it ran, under the name of the case, in an object store that outlives the event. -->
+  <os:object-store name="ran" persistent="false"/>
+  <configuration defaultErrorHandler-ref="default-handler"/>
+  <error-handler name="default-handler">
+    <on-error-continue>
+      <os:store key="#['default-' ++ vars.scenario]" objectStore="ran"><os:value>#[true]</os:value></os:store>
+    </on-error-continue>
+  </error-handler>
+  <!-- An error inside async, in a flow with its own handler. -->
+  <flow name="async-with-flow-handler">
+    <set-variable variableName="scenario" value="async-with-flow-handler"/>
+    <async>
+      <raise-error type="APP:IN_ASYNC" description="failed inside async"/>
+    </async>
+    <set-payload value="caller went on"/>
+    <error-handler>
+      <on-error-continue>
+        <os:store key="flow-async-with-flow-handler" objectStore="ran"><os:value>#[true]</os:value></os:store>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <!-- An error inside async, in a flow without its own handler: the default handler would take it. -->
+  <flow name="async-without-flow-handler">
+    <set-variable variableName="scenario" value="async-without-flow-handler"/>
+    <async>
+      <raise-error type="APP:IN_ASYNC" description="failed inside async"/>
+    </async>
+    <set-payload value="caller went on"/>
+  </flow>
+  <!-- Control: the same error outside async, in a flow without its own handler. -->
+  <flow name="outside-async">
+    <set-variable variableName="scenario" value="outside-async"/>
+    <raise-error type="APP:OUTSIDE" description="failed outside async"/>
+  </flow>
+  <!-- With a try inside async, the error can be handled there. -->
+  <flow name="try-inside-async">
+    <set-variable variableName="scenario" value="try-inside-async"/>
+    <async>
+      <try>
+        <raise-error type="APP:IN_ASYNC" description="failed inside async"/>
+        <error-handler>
+          <on-error-continue>
+            <os:store key="try-try-inside-async" objectStore="ran"><os:value>#[true]</os:value></os:store>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </async>
+  </flow>
+</mule>
