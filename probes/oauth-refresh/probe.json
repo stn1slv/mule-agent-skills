@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 with HTTP connector 1.11.1 and OAuth module 1.1.32 (client credentials, a local token endpoint and API): without refreshTokenWhen and with #[attributes.statusCode == 401], a 401 gives one new token and one retry, then HTTP:UNAUTHORIZED. With #[true], a request that gets a 200 still fetches a new token and is sent twice. With #[payload.response.status == 'unauthorized'], a 401 with an empty body gives MULE:EXPRESSION and no new token.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

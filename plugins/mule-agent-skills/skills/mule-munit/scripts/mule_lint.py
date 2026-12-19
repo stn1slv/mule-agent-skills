@@ -153,6 +153,34 @@ cheap to find before Maven runs:
   expression``, which Mule reads as expressions anyway, are not reported,
   nor attributes that hold names, such as ``doc:name`` or ``variableName``.
 
+- ``oauth-refresh-condition``: a ``refreshTokenWhen`` of an OAuth grant
+  that is always true, reads the body (``payload``), or does not compare
+  ``attributes.statusCode`` with the number 401. Warning. Measured on Mule
+  4.9.22 with OAuth module 1.1.32: ``true`` sends every request twice with a
+  new token; a check of the body fails with ``MULE:EXPRESSION`` on a 401 with
+  an empty body; a rule that is false for a 401 leaves the request without a
+  response and without an error. A property placeholder is not judged.
+
+- ``sql-from-values``: a ``db:sql`` whose text carries values: an
+  interpolation ``$(...)`` inside SQL quotes, ``++`` in the SQL expression, a
+  whole statement that is only ``#[payload]`` or a variable, or an ``#[...]``
+  inside plain SQL text. Warning: the Database Connector documentation says to
+  pass values as input parameters. An interpolation outside quotes, such as a
+  table name, is not reported.
+
+- ``cron-time-zone``: a ``cron`` ``timeZone`` (also one that a property
+  file gives) that Java does not know, such as ``CEST`` or ``EDT``, or that
+  Java reads in another way than many people expect: ``EST``, ``MST`` and
+  ``HST`` are fixed offsets without daylight saving time, ``IST`` is India and
+  ``BST`` is Bangladesh. Warning: Mule 4.9.22 passes the value to
+  ``java.util.TimeZone`` and, for an unknown ID, logs a warning and runs in
+  GMT (read from the runtime; the Java values measured with JDK 17).
+
+- ``cache-invalidate-strategy``: an ``ee:invalidate-cache`` or
+  ``ee:invalidate-key`` whose ``cachingStrategy-ref`` no ``ee:cache`` of the
+  project uses. Warning: it removes nothing from the cache that the flows read
+  (measured on Mule 4.9.22). Not judged when an imported file cannot be read.
+
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
   previous one still runs (measured on Mule 4.9.22: runs of 600 ms every
@@ -266,6 +294,8 @@ HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
+OAUTH = "http://www.mulesoft.org/schema/mule/oauth"
+DB = "http://www.mulesoft.org/schema/mule/db"
 DOC = "http://www.mulesoft.org/schema/mule/documentation"
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
@@ -409,6 +439,12 @@ class ConfigFile:
     spaced_variables: list[tuple[str, str, int]] = field(default_factory=list)  # (element, variableName, line)
     # Attribute values that look like an expression but have no #[ ]: (element, attribute, value, line)
     bare_expressions: list[tuple[str, str, str, int]] = field(default_factory=list)
+    refresh_rules: list[tuple[str, int]] = field(default_factory=list)  # (refreshTokenWhen, line) per OAuth grant
+    sql_texts: list[tuple[str, int]] = field(default_factory=list)  # (text, first line) per db:sql
+    cron_zones: list[tuple[str, int]] = field(default_factory=list)  # (timeZone, line) per cron scheduling strategy
+    cache_strategies: set[str] = field(default_factory=set)  # cachingStrategy-ref of every ee:cache
+    # (element, cachingStrategy-ref, line) per ee:invalidate-cache and ee:invalidate-key
+    cache_invalidations: list[tuple[str, str, int]] = field(default_factory=list)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -611,6 +647,14 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             ):
                 prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
                 config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
+        if uri == EE and local == "cache" and attributes.get("cachingStrategy-ref"):
+            config.cache_strategies.add(attributes["cachingStrategy-ref"])
+        elif uri == EE and local in ("invalidate-cache", "invalidate-key") and attributes.get("cachingStrategy-ref"):
+            config.cache_invalidations.append((f"ee:{local}", attributes["cachingStrategy-ref"], line))
+        if uri == CORE and local == "cron" and attributes.get("timeZone", "").strip():
+            config.cron_zones.append((attributes["timeZone"].strip(), line))
+        if uri == OAUTH and "refreshTokenWhen" in attributes:
+            config.refresh_rules.append((attributes["refreshTokenWhen"], line))
         variable_name = attributes.get("variableName", "").strip()
         dynamic = variable_name.startswith(("#[", "${"))
         if local == "set-variable" and uri in (CORE, EE) and not dynamic and re.search(r"\s", variable_name):
@@ -706,6 +750,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             if calls and not bounded:
                 config.unbounded_parallel.append(line)
         first, body = starts.pop(), "".join(bodies.pop())
+        if tag == DB + SEPARATOR + "sql" and first is not None and body.strip():
+            config.sql_texts.append((body, first))
         if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
             transforms[-1][-1][2:] = [body, first]
         name = variables.pop() if tag == EE + SEPARATOR + "set-variable" else None
@@ -1981,6 +2027,234 @@ def check_bare_expressions(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+# A check of the status code for 401 with a number, such as attributes.statusCode == 401 or [401, 403] contains ...
+_STATUS_401 = re.compile(r"attributes\s*\.\s*statusCode")
+_NUMBER_401 = re.compile(r"(?<![\w'\"])401(?![\w'\"])")
+
+
+def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
+    """A refreshTokenWhen of an OAuth grant that is always true, reads the body, or is not true for a 401."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for rule, line in config.refresh_rules:
+            text = rule.strip()
+            if not text or "${" in text:
+                continue  # a property: its value is not judged
+            expression = text[2:-1] if text.startswith("#[") and text.endswith("]") else text
+            masked = _mask(expression)
+            if masked.strip() == "true":
+                problem = (
+                    "is always true, so the module fetches a new token for every request and sends each request "
+                    "twice, also one that got a 200"
+                )
+            elif re.search(r"\bpayload\b", masked):
+                problem = (
+                    "reads the body: on a 401 with an empty body it failed with MULE:EXPRESSION, and on a 401 whose "
+                    "body does not match it is false, and then the request got no response and no error"
+                )
+            elif not (_STATUS_401.search(masked) and _NUMBER_401.search(masked)):
+                problem = (
+                    "is not true for a 401 (it needs attributes.statusCode compared with the number 401). Then the "
+                    "module fetched a new token and left the http:request without a response and without an error, "
+                    "also after its responseTimeout"
+                )
+            else:
+                continue
+            message = (
+                f'refreshTokenWhen="{text}" {problem} (measured on Mule 4.9.22 with OAuth module 1.1.32). Leave '
+                "the attribute out, so that a 401 or 403 refreshes the token, or write "
+                'refreshTokenWhen="#[attributes.statusCode == 401]".'
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="oauth-refresh-condition"))
+    return findings
+
+
+# DataWeave string literals: in single quotes (group 1) or double quotes (group 2).
+_DW_STRING = re.compile(r"'((?:\\.|[^'\\])*)'|\"((?:\\.|[^\"\\])*)\"", re.DOTALL)
+
+
+def _interpolation_in_sql_quotes(content: str, quote: str) -> bool:
+    """Whether a $(...) of a DataWeave string stands inside an SQL quote, read from left to right."""
+    in_quote, index = False, 0
+    while index < len(content):
+        if content.startswith("$(", index):
+            if in_quote:
+                return True
+            depth, index = 0, index + 1
+            while index < len(content):  # skip the interpolated expression, whose quotes are its own
+                depth += content[index] == "("
+                depth -= content[index] == ")"
+                index += 1
+                if depth == 0:
+                    break
+        elif content.startswith(quote, index):
+            in_quote, index = not in_quote, index + len(quote)
+        else:
+            index += 1
+    return False
+
+
+def _quoted_interpolation(expression: str) -> bool:
+    """An interpolation $(...) inside SQL quotes: \\'...\\' in a DataWeave string in single quotes, '...' in one in
+    double quotes."""
+    for match in _DW_STRING.finditer(expression):
+        single, double = match.group(1), match.group(2)
+        if (single is not None and _interpolation_in_sql_quotes(single, "\\'")) or (
+            double is not None and _interpolation_in_sql_quotes(double, "'")
+        ):
+            return True
+    return False
+
+
+_WHOLE_VALUE = re.compile(r"#\[\s*(?:payload|vars\.[A-Za-z_][\w.]*)\s*\]")
+
+
+def check_sql_texts(configs: list[ConfigFile]) -> list[Finding]:
+    """SQL text of a db operation that carries values instead of input parameters."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for body, line in config.sql_texts:
+            text = body.strip()
+            if _WHOLE_VALUE.fullmatch(text):
+                problem = "is only a value, so the whole statement is built somewhere else from data"
+            elif text.startswith("#[") and text.endswith("]"):
+                expression = text[2:-1]
+                if _quoted_interpolation(expression):
+                    problem = "puts a value into the SQL text inside quotes with $(...)"
+                elif "++" in _mask(expression):
+                    problem = "is built with ++"
+                else:
+                    continue  # an interpolation outside quotes, such as a table name, is a dynamic query
+            elif "#[" in text:
+                problem = "has an expression inside the SQL text"
+            else:
+                continue
+            message = (
+                f"This db:sql {problem}. Values in the SQL text allow SQL injection and break on a quote character; "
+                "the Database Connector documentation says to pass them as input parameters. Write :name in the SQL "
+                "and give the value in db:input-parameters, such as #[{name: vars.name}]."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="sql-from-values"))
+    return findings
+
+
+# The short time zone IDs that Java knows (TimeZone.getAvailableIDs of JDK 17.0.21, IDs of 2 to 5 letters).
+JAVA_SHORT_ZONES = frozenset(
+    {
+        "CET",
+        "Cuba",
+        "EET",
+        "Egypt",
+        "Eire",
+        "GB",
+        "GMT",
+        "Iran",
+        "Japan",
+        "Libya",
+        "MET",
+        "NZ",
+        "PRC",
+        "ROK",
+        "UCT",
+        "UTC",
+        "WET",
+        "Zulu",
+        "EST",
+        "HST",
+        "MST",
+        "ACT",
+        "AET",
+        "AGT",
+        "ART",
+        "AST",
+        "BET",
+        "BST",
+        "CAT",
+        "CNT",
+        "CST",
+        "CTT",
+        "EAT",
+        "ECT",
+        "IET",
+        "IST",
+        "JST",
+        "MIT",
+        "NET",
+        "NST",
+        "PLT",
+        "PNT",
+        "PRT",
+        "PST",
+        "SST",
+        "VST",
+    }
+)
+# Short IDs that Java reads in another way than many people expect (measured with JDK 17.0.21).
+MISREAD_ZONES = {
+    "EST": "a fixed UTC-05:00 without daylight saving time",
+    "MST": "a fixed UTC-07:00 without daylight saving time",
+    "HST": "a fixed UTC-10:00 without daylight saving time",
+    "IST": "India, UTC+05:30",
+    "BST": "Bangladesh, UTC+06:00, not British Summer Time",
+}
+
+
+def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
+    """A cron timeZone that Java does not know (the scheduler then runs in GMT) or reads in another way."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for zone, line in config.cron_zones:
+            key = PLACEHOLDER.fullmatch(zone)
+            candidates = sorted(values.get(key.group(1), set())) if key else [zone]
+            for candidate in candidates:
+                shown = f"{zone} ({candidate})" if key else zone
+                if candidate in MISREAD_ZONES:
+                    problem = f"is {MISREAD_ZONES[candidate]}"
+                elif re.fullmatch(r"[A-Za-z]{2,5}", candidate) and candidate not in JAVA_SHORT_ZONES:
+                    problem = (
+                        "is not a time zone that Java knows, so the scheduler runs in GMT; Mule only logs "
+                        '"Configured timezone ... is invalid"'
+                    )
+                else:
+                    continue
+                message = (
+                    f"The cron timeZone {shown} {problem} (Mule 4.9.22 passes it to java.util.TimeZone; read from "
+                    "the runtime and measured with JDK 17). Use a region ID such as Europe/Amsterdam or "
+                    "America/New_York, or UTC."
+                )
+                findings.append(Finding(CHECK, "warning", message, config.path, line, rule="cron-time-zone"))
+    return findings
+
+
+def check_cache_invalidations(configs: list[ConfigFile], external: list[str]) -> list[Finding]:
+    """An ee:invalidate-cache or ee:invalidate-key whose caching strategy no ee:cache of the project uses."""
+    if external:
+        return []  # a file this check cannot read can hold the cache scope
+    used = {name for config in configs for name in config.cache_strategies}
+    if any("${" in name for name in used):
+        return []  # a cache scope whose strategy comes from a property can use any of them
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, strategy, line in config.cache_invalidations:
+            if strategy in used or "${" in strategy:
+                continue
+            message = (
+                f'{element} names the caching strategy "{strategy}", which no ee:cache uses, so it removes nothing '
+                "from the cache that the flows read (measured on Mule 4.9.22: invalidating another strategy left "
+                "the entry). Name the strategy of the ee:cache whose entries must go."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="cache-invalidate-strategy"))
+    return findings
+
+
 def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
     """A set-variable whose variableName has a space inside, so vars.name never finds it."""
     findings = []
@@ -2431,6 +2705,10 @@ RULE_REFERENCES = {
     "error-namespace": ("mule-flows", "error-handling.md"),
     "variable-name-space": ("mule-flows", "flows-and-properties.md"),
     "expression-brackets": ("mule-flows", "flows-and-properties.md"),
+    "oauth-refresh-condition": ("mule-flows", "http-and-apikit.md"),
+    "sql-from-values": ("mule-flows", "database.md"),
+    "cron-time-zone": ("mule-flows", "flows-and-properties.md"),
+    "cache-invalidate-strategy": ("mule-flows", "object-store-and-batch.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
@@ -2493,15 +2771,19 @@ def lint(project: Path) -> dict[str, Any]:
             # A configuration file that could not be read can define globals and properties: skip these checks then.
             findings += check_config_refs(configs + library_configs, external)
             findings += check_autodiscovery(configs + library_configs, external)
+            findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
             findings += property_findings
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
+    findings += check_refresh_rules(configs)
+    findings += check_sql_texts(configs)
     findings += check_bare_expressions(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
+    findings += check_cron_zones(configs, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)

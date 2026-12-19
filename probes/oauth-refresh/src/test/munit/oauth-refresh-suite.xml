@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="oauth-refresh-suite"/>
+  <!-- Each result: the error or ok, how many tokens the module fetched and how many calls the API got. Without
+       refreshTokenWhen and with a check for 401, a 401 gives one new token and one retry. With true, a 200 is sent
+       twice. A check of the body fails on a 401 with an empty body. -->
+  <munit:test name="refresh-with-default-on-401">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401"/><munit:enable-flow-source value="api-200"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-default-401"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:UNAUTHORIZED, tokens 2, calls 2']"/></munit:validation>
+  </munit:test>
+  <munit:test name="refresh-with-status-401-on-401">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401"/><munit:enable-flow-source value="api-200"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-status-401-401"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:UNAUTHORIZED, tokens 2, calls 2']"/></munit:validation>
+  </munit:test>
+  <munit:test name="refresh-with-always-on-200">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401"/><munit:enable-flow-source value="api-200"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-always-200"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ok, tokens 2, calls 2']"/></munit:validation>
+  </munit:test>
+  <munit:test name="refresh-with-body-on-401">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401"/><munit:enable-flow-source value="api-200"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-body-401"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:EXPRESSION, tokens 1, calls 1']"/></munit:validation>
+  </munit:test>
+</mule>

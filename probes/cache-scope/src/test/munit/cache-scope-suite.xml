@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <munit:config name="cache-scope-suite"/>
+  <!-- The key is stored as it is written; invalidating another strategy leaves the entry; invalidating the scope's
+       own strategy removes it. -->
+  <munit:test name="key-is-stored-as-written">
+    <munit:execution>
+      <set-variable variableName="cacheKey" value="client:s3cret"/>
+      <flow-ref name="cached"/>
+      <os:retrieve-all-keys objectStore="cache-store"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::hasItem('client:s3cret')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="second-call-uses-the-cache">
+    <munit:execution>
+      <set-variable variableName="cacheKey" value="second"/>
+      <flow-ref name="cached"/>
+      <flow-ref name="cached"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value 1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="invalidating-another-strategy-keeps-the-entry">
+    <munit:execution>
+      <set-variable variableName="cacheKey" value="other"/>
+      <flow-ref name="cached"/>
+      <flow-ref name="invalidate-other"/>
+      <flow-ref name="cached"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value 1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="invalidating-the-own-strategy-removes-the-entry">
+    <munit:execution>
+      <set-variable variableName="cacheKey" value="own"/>
+      <flow-ref name="cached"/>
+      <flow-ref name="invalidate-own"/>
+      <flow-ref name="cached"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value 2']"/></munit:validation>
+  </munit:test>
+</mule>

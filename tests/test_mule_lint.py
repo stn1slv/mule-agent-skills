@@ -1044,6 +1044,102 @@ def test_an_expression_without_brackets_is_a_warning(project, element, reported)
         assert "has no #[ ]" in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("rule", "reported"),
+    [
+        pytest.param("#[true]", "always true", id="always"),
+        pytest.param("#[payload.response.status == 'unauthorized']", "reads the body", id="body"),
+        pytest.param("#[attributes.statusCode == 403]", "not true for a 401", id="another status"),
+        pytest.param("#[attributes.statusCode == '401']", "not true for a 401", id="a string"),
+        pytest.param("#[attributes.statusCode == ' 401 ']", "not true for a 401", id="a string with spaces"),
+        pytest.param("#[attributes.statusCode == 401]", None, id="401"),
+        pytest.param("#[[401, 403] contains attributes.statusCode]", None, id="a list with 401"),
+        pytest.param("${oauth.refresh}", None, id="a property"),
+    ],
+)
+def test_a_refresh_rule_that_breaks_requests_is_a_warning(project, rule, reported):
+    body = (
+        '<http:request-config name="c" xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth">\n'
+        '<http:request-connection host="h"><http:authentication>\n'
+        '<oauth:client-credentials-grant-type clientId="a" clientSecret="b" tokenUrl="http://h/t"\n'
+        f' refreshTokenWhen="{rule}"/>\n'
+        "</http:authentication></http:request-connection>\n</http:request-config>"
+    )
+    config(project, body)
+    found = findings(project, "oauth-refresh-condition")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("sql", "reported"),
+    [
+        pytest.param("#['INSERT INTO t (c) VALUES (\\'$(vars.c)\\')']", "inside quotes", id="single-quoted string"),
+        pytest.param(
+            """#["SELECT * FROM t WHERE name = '$(payload.name)'"]""", "inside quotes", id="double-quoted string"
+        ),
+        pytest.param("#['SELECT * FROM t WHERE id = ' ++ vars.id]", "built with ++", id="concatenation"),
+        pytest.param("#[payload]", "only a value", id="the whole statement"),
+        pytest.param("SELECT * FROM t WHERE name = #[payload]", "expression inside the SQL text", id="template"),
+        pytest.param("""#["SELECT * FROM $(vars.table) WHERE name = :name"]""", None, id="a table name"),
+        pytest.param(
+            """#["SELECT 'a' FROM $(vars.table) WHERE status = 'ACTIVE'"]""", None, id="literals around a table"
+        ),
+        pytest.param("SELECT * FROM t WHERE id = :id", None, id="input parameters"),
+    ],
+)
+def test_sql_text_with_values_is_a_warning(project, sql, reported):
+    body = (
+        '<flow name="f" xmlns:db="http://www.mulesoft.org/schema/mule/db">\n'
+        f'<db:select config-ref="db">\n<db:sql><![CDATA[{sql}]]></db:sql>\n</db:select>\n</flow>'
+    )
+    config(project, body)
+    found = findings(project, "sql-from-values")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("zone", "reported"),
+    [
+        pytest.param("EST", "without daylight saving", id="EST"),
+        pytest.param("IST", "India", id="IST"),
+        pytest.param("CEST", "not a time zone that Java knows", id="CEST"),
+        pytest.param("est", "not a time zone that Java knows", id="lower case"),
+        pytest.param("CET", None, id="CET"),
+        pytest.param("Europe/Amsterdam", None, id="a region"),
+        pytest.param("UTC", None, id="UTC"),
+        pytest.param("Japan", None, id="a mixed-case Java ID"),
+        pytest.param("${tz}", "without daylight saving", id="from a property file"),
+    ],
+)
+def test_a_cron_time_zone_that_misleads_is_a_warning(project, zone, reported):
+    write(project, "src/main/resources/config.yaml", "tz: EST\n")
+    body = (
+        '<configuration-properties file="config.yaml"/>\n<flow name="f">\n<scheduler><scheduling-strategy>\n'
+        f'<cron expression="0 0 2 * * ?" timeZone="{zone}"/>\n</scheduling-strategy></scheduler>\n<logger/>\n</flow>'
+    )
+    config(project, body)
+    found = findings(project, "cron-time-zone")
+    assert [f["line"] for f in found] == ([5] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
+@pytest.mark.parametrize(("invalidated", "reported"), [("other", True), ("tokens", False), ("${strategy}", False)])
+def test_invalidating_a_strategy_no_cache_uses_is_a_warning(project, invalidated, reported):
+    body = (
+        '<flow name="f" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core">\n'
+        '<ee:cache cachingStrategy-ref="tokens"><logger/></ee:cache>\n'
+        f'<ee:invalidate-cache cachingStrategy-ref="{invalidated}"/>\n</flow>'
+    )
+    config(project, body)
+    found = findings(project, "cache-invalidate-strategy")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

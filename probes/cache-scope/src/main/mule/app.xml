@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- A cache whose key comes from vars.cacheKey, kept in an object store that the tests can read. -->
+  <os:object-store name="cache-store" persistent="false"/>
+  <os:object-store name="counts" persistent="false"/>
+  <ee:object-store-caching-strategy name="tokens" objectStore="cache-store" keyGenerationExpression="#[vars.cacheKey]"/>
+  <ee:object-store-caching-strategy name="other"/>
+  <!-- Computes a new value each time the cache runs its body, and counts how often that happened per key. -->
+  <flow name="cached">
+    <ee:cache cachingStrategy-ref="tokens">
+      <os:retrieve key="#[vars.cacheKey]" objectStore="counts" target="n"><os:default-value>#[0]</os:default-value></os:retrieve>
+      <os:store key="#[vars.cacheKey]" objectStore="counts"><os:value>#[vars.n + 1]</os:value></os:store>
+      <set-payload value="#['value ' ++ ((vars.n + 1) as String)]"/>
+    </ee:cache>
+  </flow>
+  <flow name="invalidate-other">
+    <ee:invalidate-cache cachingStrategy-ref="other"/>
+  </flow>
+  <flow name="invalidate-own">
+    <ee:invalidate-cache cachingStrategy-ref="tokens"/>
+  </flow>
+</mule>

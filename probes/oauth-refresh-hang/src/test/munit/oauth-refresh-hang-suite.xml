@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="oauth-refresh-hang-suite"/>
+  <!-- A refreshTokenWhen that is false for a 401: the request gets neither its response nor an error, also not after
+       its responseTimeout, and each test ends by its own time limit. -->
+  <munit:test name="refresh-condition-other-status-on-401" timeOut="20000">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-other-status-401"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/></munit:validation>
+  </munit:test>
+  <munit:test name="refresh-condition-string-status-on-401" timeOut="20000">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-string-status-401"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/></munit:validation>
+  </munit:test>
+  <munit:test name="refresh-condition-body-on-401-json" timeOut="20000">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="token-endpoint"/><munit:enable-flow-source value="api-401-json"/>
+    </munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-body-401-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::notNullValue()]"/></munit:validation>
+  </munit:test>
+</mule>
