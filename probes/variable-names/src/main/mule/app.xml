@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- Variables whose names have spaces or another case than the read. -->
+  <flow name="names">
+    <set-variable variableName="Set forceLogin" value="#[true]"/>
+    <set-variable variableName="isTextFile " value="#[true]"/>
+    <set-variable variableName=" leading" value="#[true]"/>
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="Set other"><![CDATA[%dw 2.0
+output application/java
+---
+true]]></ee:set-variable>
+        <ee:set-variable variableName="trailing "><![CDATA[%dw 2.0
+output application/java
+---
+true]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable variableName="JSONPayload" value="#['json']"/>
+    <set-variable variableName="copy" value="vars.JSONPayload"/>
+    <set-payload value="#[output application/java --- {
+      innerSpaceByLastWord: vars.forceLogin,
+      innerSpaceQuoted: vars.'Set forceLogin',
+      eeInnerSpaceByLastWord: vars.other,
+      eeInnerSpaceQuoted: vars.'Set other',
+      trailingSpace: vars.isTextFile,
+      leadingSpace: vars.leading,
+      eeTrailingSpace: vars.trailing,
+      otherCase: vars.JSONpayload,
+      withoutBrackets: vars.copy
+    }]"/>
+  </flow>
+</mule>

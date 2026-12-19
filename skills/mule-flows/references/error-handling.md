@@ -7,12 +7,13 @@ An error handler checks its `on-error-propagate` and `on-error-continue` element
 - `on-error-propagate` runs its processors, then the flow fails with the error. The caller gets the error: an HTTP listener answers with its `http:error-response`, and a `flow-ref` caller gets the error to handle.
 - `on-error-continue` runs its processors, and their result becomes the result of the flow, as if no error happened. An HTTP listener answers with its normal `http:response`.
 
-A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Inside the handler, `error.errorType` is the type (`error.errorType.namespace`, `error.errorType.identifier`) and `error.description` the message. It is usually a String, but not always: `kafka:publish` without a reachable broker raised `KAFKA:CONNECTIVITY` with a null `error.description` (Mule 4.9.9, see [kafka.md](kafka.md)). So write `error.description default ""` when you join it with `++`. Measured on Mule 4.9.22 with MUnit 3.7.5, these were Strings: a `raise-error` without a description gives `An error occurred.`, and a description expression that returns null gives the text `null`. A mocked error with only a `typeId` gives an empty string, and a mocked cause without a message gives `unknown description`. HTTP and DataWeave errors give their message.
+A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Inside the handler, `error.errorType` is the type (`error.errorType.namespace`, `error.errorType.identifier`) and `error.description` the message. It is usually a String, but not always: `kafka:publish` without a reachable broker raised `KAFKA:CONNECTIVITY` with a null `error.description` (Mule 4.9.9, see [kafka.md](kafka.md)). So write `"Failed: " ++ (error.description default "")` when you join it with `++`. Without the parentheses, `default` takes the whole concatenation and the text before `++` is lost. Measured on Mule 4.9.22 with MUnit 3.7.5, these were Strings: a `raise-error` without a description gives `An error occurred.`, and a description expression that returns null gives the text `null`. A mocked error with only a `typeId` gives an empty string, and a mocked cause without a message gives `unknown description`. HTTP and DataWeave errors give their message.
 
 ## Where handlers live
 
 - A flow can have an `error-handler` at its end. A sub-flow cannot: errors in a sub-flow go to the flow that called it. To handle an error inside a sub-flow, wrap the processors in a `try` scope.
 - A global handler is an `error-handler` with a `name` at the top level of a configuration file. A flow uses it with `<error-handler ref="name"/>`, and `<configuration defaultErrorHandler-ref="name"/>` makes it the default for every flow without its own handler.
+- An error inside an `async` scope reaches neither of them. Measured on Mule 4.9.22: the caller went on, and neither the flow's own `error-handler` nor the handler of `defaultErrorHandler-ref` ran; the same error outside `async` went to the default handler. The MuleSoft documentation says: "To handle errors in an Async scope, use the Try scope." Put a `try` inside the `async` scope around the work that can fail.
 
 ## Your own error types
 
@@ -68,6 +69,8 @@ With the default validator, select such a status in a handler with `when="#[(err
 
 ## Retries with until-successful
 
+Without `millisBetweenRetries`, the scope waits 60000 ms (one minute) between tries (MuleSoft documentation), so `maxRetries="5"` can hold the event for five minutes. Set it.
+
 `until-successful` retries on every error, also on one that a retry cannot fix. Measured on Mule 4.9.9 with `maxRetries="2"` around an `http:request` whose mock raised `HTTP:BAD_REQUEST`: the request ran 3 times, and the scope then raised `MULE:RETRY_EXHAUSTED`. That error type no longer says that the cause was a 400.
 
 To retry only the errors that can pass on a later try, catch the others inside the scope and raise them after it:
@@ -105,6 +108,8 @@ Which errors are worth a retry is a choice by error class, and by what the call 
 An error raised inside the scope is retried in the same way. Measured with `maxRetries="2"`: a `raise-error`, a `flow-ref` to a flow that raises the error, and a `try` whose `on-error-propagate` handles it each ran 3 times and ended with `MULE:RETRY_EXHAUSTED`; a `try` whose `on-error-continue` handles it ran once. So raise an error inside the scope on purpose only to poll, for example while a status is still pending. Raise an error that a retry cannot fix after the scope, as above.
 
 A DataWeave error inside the scope is retried in the same way, and its type is lost too. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: an `ee:transform` inside the scope whose script failed (`vars.missing as Date`) ran 3 times, and the flow raised `MULE:RETRY_EXHAUSTED`; the same transform after the scope ran once, and the flow raised `MULE:EXPRESSION`. So keep only the outbound call and its status check inside `until-successful`, and map the response after the scope.
+
+A handler inside the scope must not take every error. Measured on Mule 4.9.22: with a `try` inside `until-successful` whose `on-error-continue` had no `type` (or `type="ANY"`) and no `when`, the try ended without an error and the body ran once, without a retry. With a handler for another type, or one that raised an error again, the scope retried until `MULE:RETRY_EXHAUSTED`. `mule_lint.py` warns about such a handler (`retry-catch-all`).
 
 ## A reply that cannot be read
 

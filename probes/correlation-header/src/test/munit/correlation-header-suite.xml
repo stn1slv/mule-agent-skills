@@ -56,4 +56,11 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['mine']]"/>
     </munit:validation>
   </munit:test>
+  <munit:test name="received-correlation-id-without-brackets">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="correlation-id-without-brackets"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.headers]" expected="#[['vars.myId']]"/>
+    </munit:validation>
+  </munit:test>
 </mule>

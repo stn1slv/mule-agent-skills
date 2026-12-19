@@ -880,6 +880,170 @@ def test_an_infix_call_ends_at_the_next_declaration_or_case(project, script):
     assert findings(project, "infix-precedence") == []
 
 
+@pytest.mark.parametrize(
+    ("expression", "reported"),
+    [
+        pytest.param('"Failed: " ++ error.description default ""', True, id="literal prefix"),
+        pytest.param("vars.a ++ vars.b default ''", True, id="variable prefix"),
+        pytest.param('{id: "ORD-" ++ payload.id default "none"}', True, id="inside an object"),
+        pytest.param('"Failed: " ++ (error.description default "")', False, id="parentheses around the operand"),
+        pytest.param('("Failed: " ++ error.description) default ""', False, id="parentheses around the chain"),
+        pytest.param('vars.a default "n/a" ++ "!"', False, id="default before the plus"),
+        pytest.param('"a" ++ "b" default "c"', False, id="a literal operand"),
+        pytest.param('f("a" ++ vars.x, vars.y default 1)', False, id="another argument"),
+        pytest.param("payload.default ++ vars.x", False, id="a field named default"),
+        pytest.param("var orders = 1 --- vars.a ++ orders default 0", True, id="a name that starts with or"),
+        pytest.param('vars.a ++ vars.case_id default ""', True, id="a name that starts with a keyword and _"),
+        pytest.param('"a" ++ dw::core::Strings::capitalize(vars.x) default ""', True, id="a module path"),
+        pytest.param('"a" ++ "b" default vars.c default "d"', False, id="chained default after a literal"),
+        pytest.param("vars.a ++ {k: 1} default {}", False, id="an object literal"),
+    ],
+)
+def test_a_concatenation_before_default_is_a_warning(project, expression, reported):
+    config(project, f'<flow name="f"><logger message="#[{expression.replace(chr(34), "&quot;")}]"/></flow>')
+    found = findings(project, "concat-default")
+    assert len(found) == (1 if reported else 0)
+    if reported:
+        assert found[0]["severity"] == "warning"
+        assert found[0]["line"] == 2
+        assert "group from left to right" in found[0]["message"]
+
+
+def test_a_chained_default_is_reported_once(project):
+    config(
+        project,
+        '<flow name="f"><logger message="#[&quot;a&quot; ++ vars.b default vars.c default &quot;&quot;]"/></flow>',
+    )
+    assert len(findings(project, "concat-default")) == 1
+
+
+def test_a_concatenation_before_default_in_a_dwl_file_ignores_comments(project):
+    write(
+        project,
+        "src/main/resources/dw/name.dwl",
+        '%dw 2.0\n// "x" ++ vars.a default ""\n---\n"file-" ++ vars.name default "unknown"\n',
+    )
+    found = findings(project, "concat-default")
+    assert [(f["file"], f["line"]) for f in found] == [("src/main/resources/dw/name.dwl", 4)]
+    assert mule_lint.lint(project)["status"] == "clean"
+
+
+def test_the_short_mule_module_name_is_known(project):
+    write(project, "src/main/resources/dw/env.dwl", "%dw 2.0\nimport p, causedBy from Mule\n---\np('mule.env')\n")
+    assert findings(project, "dw-module") == []
+
+
+@pytest.mark.parametrize(
+    ("element", "name", "reported"),
+    [
+        pytest.param("set-variable", "Set forceLogin", True, id="core, inner space"),
+        pytest.param("ee:set-variable", "Set other", True, id="ee, inner space"),
+        pytest.param("set-variable", "isTextFile ", False, id="trailing space"),
+        pytest.param("set-variable", "flag", False, id="no space"),
+        pytest.param("set-variable", "#['item ' ++ vars.i]", False, id="an expression"),
+    ],
+)
+def test_a_space_inside_a_variable_name_is_a_warning(project, element, name, reported):
+    if element == "set-variable":
+        body = f'<flow name="f"><set-variable variableName="{name}" value="#[true]"/></flow>'
+    else:
+        body = (
+            '<flow name="f" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"><ee:transform><ee:variables>'
+            f'<ee:set-variable variableName="{name}">true</ee:set-variable></ee:variables></ee:transform></flow>'
+        )
+    config(project, body)
+    found = findings(project, "variable-name-space")
+    assert len(found) == (1 if reported else 0)
+    if reported:
+        assert found[0]["severity"] == "warning"
+        assert f"vars.{name.split()[-1]} stays null" in found[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("handler", "reported"),
+    [
+        pytest.param("<on-error-continue/>", True, id="no type"),
+        pytest.param('<on-error-continue type="ANY"/>', True, id="ANY"),
+        pytest.param('<on-error-continue type="MULE:ANY"/>', True, id="MULE:ANY"),
+        pytest.param('<on-error-continue type="HTTP:BAD_REQUEST"/>', False, id="a type"),
+        pytest.param('<on-error-continue when="#[true]"/>', False, id="a when condition"),
+        pytest.param(
+            '<on-error-continue><raise-error type="APP:AGAIN"/></on-error-continue>', False, id="raises again"
+        ),
+        pytest.param("<on-error-propagate/>", False, id="propagate"),
+        pytest.param('<on-error-continue type="HTTP:BAD_REQUEST, any"/>', True, id="a list with any"),
+        pytest.param(
+            '<on-error-propagate type="HTTP:CONNECTIVITY"/>\n<on-error-continue/>', False, id="a propagate first"
+        ),
+    ],
+)
+def test_a_catch_all_handler_inside_until_successful_is_a_warning(project, handler, reported):
+    body = (
+        '<flow name="f">\n<until-successful maxRetries="2" millisBetweenRetries="100">\n<try>\n'
+        '<raise-error type="APP:FAILED"/>\n'
+        f"<error-handler>\n{handler}\n</error-handler>\n</try>\n</until-successful>\n</flow>"
+    )
+    config(project, body)
+    found = findings(project, "retry-catch-all")
+    assert [(f["line"], f["severity"]) for f in found] == ([(7, "warning")] if reported else [])
+    if reported:
+        assert "until-successful on line 3" in found[0]["message"]
+
+
+@pytest.mark.parametrize("wrapper", ["async", "error-handler"])
+def test_a_catch_all_handler_of_a_try_in_async_or_a_handler_is_not_judged(project, wrapper):
+    inner = "<try><logger/><error-handler><on-error-continue/></error-handler></try>"
+    if wrapper == "async":
+        body = f"<async>{inner}</async><raise-error type='APP:FAILED'/>"
+    else:
+        body = (
+            "<try><raise-error type='APP:FAILED'/><error-handler>"
+            f"<on-error-propagate>{inner}</on-error-propagate></error-handler></try>"
+        )
+    config(project, f'<flow name="f"><until-successful maxRetries="2">{body}</until-successful></flow>')
+    assert findings(project, "retry-catch-all") == []
+
+
+def test_a_catch_all_handler_outside_until_successful_is_not_judged(project):
+    config(
+        project,
+        '<flow name="f"><try><raise-error type="APP:X"/>'
+        "<error-handler><on-error-continue/></error-handler></try></flow>",
+    )
+    assert findings(project, "retry-catch-all") == []
+
+
+@pytest.mark.parametrize(
+    ("element", "reported"),
+    [
+        pytest.param(
+            '<http:request config-ref="c" method="GET" path="/a" correlationId="vars.trackingId"/>',
+            True,
+            id="correlationId",
+        ),
+        pytest.param('<set-variable variableName="copy" value="payload.id"/>', True, id="set-variable value"),
+        pytest.param(
+            '<http:request config-ref="c" method="GET" path="/a" correlationId="#[vars.trackingId]"/>',
+            False,
+            id="with brackets",
+        ),
+        pytest.param('<foreach collection="payload.items"><logger/></foreach>', False, id="foreach collection"),
+        pytest.param('<choice><when expression="vars.ok"><logger/></when></choice>', False, id="when expression"),
+        pytest.param('<set-variable variableName="payload.id" value="x" doc:name="vars.x"/>', False, id="names"),
+        pytest.param('<set-variable variableName="note" value="see vars.x"/>', False, id="text around it"),
+        pytest.param('<set-variable variableName="file" value="payload.json"/>', False, id="a file name"),
+        pytest.param('<logger category="error.handler"/>', False, id="a logger category"),
+    ],
+)
+def test_an_expression_without_brackets_is_a_warning(project, element, reported):
+    request_config = '<http:request-config name="c"><http:request-connection host="h"/></http:request-config>\n'
+    config(project, f'{request_config}<flow name="f">\n{element}\n</flow>')
+    found = findings(project, "expression-brackets")
+    assert [(f["line"], f["severity"]) for f in found] == ([(4, "warning")] if reported else [])
+    if reported:
+        assert "has no #[ ]" in found[0]["message"]
+
+
 def test_infix_calls_are_read_in_attributes_and_dwl_files(project):
     config(
         project,

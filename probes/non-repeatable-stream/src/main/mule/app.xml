@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:file="http://www.mulesoft.org/schema/mule/file"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd">
+  <!-- Each flow writes a small file, reads it back and reads the payload in a certain way. -->
+  <file:config name="files"><file:connection workingDir="${java.io.tmpdir}"/></file:config>
+  <flow name="text-read-twice">
+    <file:write config-ref="files" path="text-read-twice.txt"><file:content><![CDATA[hello world]]></file:content></file:write>
+    <file:read config-ref="files" path="text-read-twice.txt" outputMimeType="text/plain"><non-repeatable-stream/></file:read>
+    <try>
+      <set-variable variableName="first" value="#[sizeOf(payload as String)]"/>
+      <set-variable variableName="second" value="#[sizeOf(payload as String)]"/>
+      <set-payload value="#[(vars.first as String) ++ ',' ++ (vars.second as String)]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="json-read-twice">
+    <file:write config-ref="files" path="json-read-twice.txt"><file:content><![CDATA[{"a": 1}]]></file:content></file:write>
+    <file:read config-ref="files" path="json-read-twice.txt" outputMimeType="application/json"><non-repeatable-stream/></file:read>
+    <try>
+      <set-variable variableName="first" value="#[payload.a]"/>
+      <set-payload value="#[output application/java --- [vars.first, payload.a]]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="info-logger-then-json">
+    <file:write config-ref="files" path="info-logger-then-json.txt"><file:content><![CDATA[{"a": 1}]]></file:content></file:write>
+    <file:read config-ref="files" path="info-logger-then-json.txt" outputMimeType="application/json"><non-repeatable-stream/></file:read>
+    <try>
+      <logger level="INFO" message="#[payload]"/>
+      <set-payload value="#[output application/java --- payload.a]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="debug-logger-then-json">
+    <file:write config-ref="files" path="debug-logger-then-json.txt"><file:content><![CDATA[{"a": 1}]]></file:content></file:write>
+    <file:read config-ref="files" path="debug-logger-then-json.txt" outputMimeType="application/json"><non-repeatable-stream/></file:read>
+    <try>
+      <logger level="DEBUG" message="#[payload]"/>
+      <set-payload value="#[output application/java --- payload.a]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="repeatable-text-read-twice">
+    <file:write config-ref="files" path="repeatable-text-read-twice.txt"><file:content><![CDATA[hello world]]></file:content></file:write>
+    <file:read config-ref="files" path="repeatable-text-read-twice.txt" outputMimeType="text/plain"></file:read>
+    <try>
+      <set-variable variableName="first" value="#[sizeOf(payload as String)]"/>
+      <set-variable variableName="second" value="#[sizeOf(payload as String)]"/>
+      <set-payload value="#[(vars.first as String) ++ ',' ++ (vars.second as String)]"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <!-- A logger whose expression fails: it runs only when its level is enabled. -->
+  <flow name="debug-logger-failing">
+    <try>
+      <logger level="DEBUG" message="#['a' ++ vars.missing]"/>
+      <set-payload value="went on"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="info-logger-failing">
+    <try>
+      <logger level="INFO" message="#['a' ++ vars.missing]"/>
+      <set-payload value="went on"/>
+      <error-handler><on-error-continue><set-payload value="#['failed: ' ++ error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+</mule>

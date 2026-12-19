@@ -43,7 +43,8 @@ cheap to find before Maven runs:
   placeholder or an expression is not judged, nor a missing flow when an
   imported file cannot be read.
 - ``dw-module``: a DataWeave script imports a module that is neither in the
-  DataWeave 2.9 standard library nor a .dwl file in src/main/resources, nor
+  DataWeave 2.9 standard library (or ``Mule``, the runtime's short name for
+  ``dw::Mule``) nor a .dwl file in src/main/resources, nor
   in the jar of a dependency (also one from a parent POM) in the local Maven
   repository. Warning: a dependency that is not there can supply the module. One warning per module, at its
   first import; when a parent POM is missing from the local repository, one
@@ -63,6 +64,13 @@ cheap to find before Maven runs:
   ``MULE:SECURITY``; ``HTTP:CONNECTIVITY`` is under ``MULE:CONNECTIVITY``
   (Mule 4.9.9, HTTP connector 1.11.1). Other parents, a type with ``*`` or a
   property placeholder, and an ``on-error ref`` are not judged.
+
+- ``concat-default``: ``a ++ b default c`` without parentheses, where ``b``
+  is not a literal. Warning: ``++`` and ``default`` group from left to right,
+  so ``default`` replaces the whole concatenation and the text before ``++``
+  is lost when ``b`` is null (measured on Mule 4.9.22: ``"a" ++ null default
+  "d"`` is ``"d"``). A ``++`` inside parentheses, a call argument or another
+  operand is not judged.
 
 - ``status-code-text``: ``attributes.statusCode`` (also through ``message.``
   or ``error.errorMessage.``) compared with ``==`` or ``!=`` to a string, such
@@ -125,6 +133,25 @@ cheap to find before Maven runs:
   that a retry cannot fix, and ends with ``MULE:RETRY_EXHAUSTED`` (measured on
   Mule 4.9.9). A request with its own ``http:response-validator`` is not
   judged. The message adds the duplicate risk of a POST or PATCH.
+
+- ``variable-name-space``: a ``set-variable`` or ``ee:set-variable`` whose
+  ``variableName`` has a space inside, such as ``"Set flag"``. Warning: only
+  ``vars."Set flag"`` reads it, and ``vars.flag`` stays null (measured on Mule
+  4.9.22). Spaces at the start and the end are removed, so they are not
+  reported.
+
+- ``retry-catch-all``: an ``on-error-continue`` without ``when`` whose type
+  is missing or ``ANY``, in a ``try`` inside an ``until-successful``, that
+  does not raise an error again. Warning: the ``try`` then ends without an
+  error, so the scope never retries (measured on Mule 4.9.22: the body ran
+  once).
+
+- ``expression-brackets``: an attribute whose whole value looks like an
+  expression, such as ``correlationId="vars.trackingId"``, but has no
+  ``#[ ]``. Warning: Mule takes it as plain text (measured on Mule 4.9.22).
+  ``foreach collection``, ``parallel-foreach collection`` and ``when
+  expression``, which Mule reads as expressions anyway, are not reported,
+  nor attributes that hold names, such as ``doc:name`` or ``variableName``.
 
 - ``scheduler-overlap``: a ``scheduler`` without
   ``disallowConcurrentExecution="true"``. Warning: a new run starts while the
@@ -254,6 +281,31 @@ CREDENTIAL_HEADER = re.compile(
 SEPARATOR = " "  # expat joins the namespace URI and the local name with it
 # Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
 BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
+# A value that looks like a DataWeave selector, such as vars.orderId, in an attribute without #[ ].
+BARE_EXPRESSION = re.compile(r"(?:vars|payload|attributes|message|error)\.[A-Za-z_][\w.]*")
+# Attributes that Mule reads as an expression also without #[ ] (measured on Mule 4.9.22 for foreach collection and
+# choice when expression), and attributes that hold names, not values.
+IMPLICIT_EXPRESSIONS = frozenset(
+    {("foreach", "collection"), ("parallel-foreach", "collection"), ("when", "expression")}
+)
+NAME_ATTRIBUTES = frozenset(
+    {
+        "name",
+        "variableName",
+        "target",
+        "config-ref",
+        "ref",
+        "file",
+        "resource",
+        "category",
+        "raml",
+        "flowRef",
+        "objectStore",
+        "path",
+    }
+)
+# A value that names a file, such as error.yaml or payload.json, is not an expression.
+FILE_NAME = re.compile(r"\.(?:xml|ya?ml|properties|dwl|json|csv|txt|log|raml|wsdl|xsd|jks|p12|pem)$", re.IGNORECASE)
 # Modules of the DataWeave 2.9 standard library (Mule 4.9), from the DataWeave reference.
 DATAWEAVE_MODULES = frozenset(
     {
@@ -281,6 +333,8 @@ DATAWEAVE_MODULES = frozenset(
         "dw::util::Tree",
         "dw::util::Values",
         "dw::xml::Dtd",
+        # The Mule runtime also takes the short name: "import p, causedBy from Mule" ran on Mule 4.9.22.
+        "Mule",
     }
 )
 PLACEHOLDER = re.compile(r"(?<!\\)\$\{([^{}]+)\}")
@@ -352,6 +406,9 @@ class ConfigFile:
     # (source, target, line, namespace of the operation that holds the mapping)
     error_mappings: list[tuple[str | None, str | None, int, str]] = field(default_factory=list)
     raised_errors: list[tuple[str, int]] = field(default_factory=list)  # (type, line) per raise-error
+    spaced_variables: list[tuple[str, str, int]] = field(default_factory=list)  # (element, variableName, line)
+    # Attribute values that look like an expression but have no #[ ]: (element, attribute, value, line)
+    bare_expressions: list[tuple[str, str, str, int]] = field(default_factory=list)
     # http:request-config name -> (credentials in the config, followRedirects or None, line)
     request_configs: dict[str, tuple[bool, str | None, int]] = field(default_factory=dict)
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
@@ -381,6 +438,8 @@ class ConfigFile:
     flow_calls: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
     # Per until-successful that retries an http:request on every error: (line, the requests' methods)
     unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
+    # Per on-error-continue that takes every error of a try inside an until-successful: (scope line, handler line)
+    swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
@@ -406,6 +465,14 @@ def _local_file(project: Path, bases: tuple[Path, ...], name: str) -> Path | Non
     return None
 
 
+def _directly_retried(tags: list[str]) -> bool:
+    """The try that holds the current handler stands in the body of the innermost until-successful, not inside an
+    error handler or an async scope there (their errors never reach the until-successful)."""
+    scope = max(i for i, tag in enumerate(tags) if tag == CORE + SEPARATOR + "until-successful")
+    between = tags[scope + 1 : -3]
+    return not any(tag in (CORE + SEPARATOR + "error-handler", CORE + SEPARATOR + "async") for tag in between)
+
+
 def parse_config(path: Path, project: Path) -> ConfigFile:
     """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a DOCTYPE."""
     config = ConfigFile(_relative(project, path))
@@ -423,6 +490,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     consumer: list[str] = []  # the open kafka:consumer-config, by name
     # The open until-successful scopes: [line, has a try, methods of requests without a response validator]
     retries: list[list[Any]] = []
+    # The open on-error-continue elements of a try inside an until-successful: [line, takes every error, raises]
+    continues: list[list[Any]] = []
     in_async = 0  # how many async scopes are open
 
     def doctype(*_: object) -> None:
@@ -482,6 +551,21 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             retries[-1][2].append(attributes.get("method", "GET"))
         elif retries and uri == HTTP and local == "response-validator" and parent == HTTP + SEPARATOR + "request":
             retries[-1][2].pop()  # the request decides which statuses fail: not judged
+        if (
+            retries
+            and uri == CORE
+            and local == "on-error-continue"
+            and len(tags) >= 3
+            and tags[-3] == CORE + SEPARATOR + "try"
+            and _directly_retried(tags)
+        ):
+            types = {t.strip().upper() for t in (attributes.get("type") or "ANY").split(",")}
+            # An earlier on-error-propagate (or a shared handler) lets some errors reach the until-successful.
+            earlier = any(handler[0] != "on-error-continue" for handler in (handlers[-1] if handlers else []))
+            every = "when" not in attributes and bool(types & ANY_TYPES) and not earlier
+            continues.append([line, every, False])
+        elif continues and uri == CORE and local == "raise-error":
+            continues[-1][2] = True
         if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
             config.default_response_timeout = attributes["defaultResponseTimeout"]
         if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
@@ -517,6 +601,20 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 handlers[-1].append((local, attributes.get("type"), "when" in attributes, line))
             elif uri == CORE and local == "on-error":
                 handlers[-1].append((local, None, True, line))  # a shared handler: its type is not read here
+        for attribute, value in attributes.items():
+            if (
+                SEPARATOR not in attribute
+                and attribute not in NAME_ATTRIBUTES
+                and (local, attribute) not in IMPLICIT_EXPRESSIONS
+                and BARE_EXPRESSION.fullmatch(value.strip())
+                and not FILE_NAME.search(value.strip())
+            ):
+                prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
+                config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
+        variable_name = attributes.get("variableName", "").strip()
+        dynamic = variable_name.startswith(("#[", "${"))
+        if local == "set-variable" and uri in (CORE, EE) and not dynamic and re.search(r"\s", variable_name):
+            config.spaced_variables.append((f"{'ee:' if uri == EE else ''}{local}", attributes["variableName"], line))
         if uri == CORE and local == "raise-error" and "type" in attributes:
             config.raised_errors.append((attributes["type"], line))
         if uri == CORE and local == "error-mapping":
@@ -593,6 +691,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             request_config.pop()
         elif tag == EE + SEPARATOR + "transform":
             config.transforms.append(transforms.pop())
+        elif tag == CORE + SEPARATOR + "on-error-continue" and continues:
+            handler_line, every, raises = continues.pop()
+            if every and not raises and retries:
+                config.swallowed_retries.append((retries[-1][0], handler_line))
         elif tag == CORE + SEPARATOR + "until-successful" and retries:
             scope_line, has_try, methods = retries.pop()
             if methods and not has_try:
@@ -1630,6 +1732,81 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
     return findings
 
 
+# "default" as an operator: not a key (default: ...), a selector (.default) or part of a longer name.
+_DEFAULT = re.compile(r"(?<![\w.$@#])default\b(?!\s*:)")
+# Where an operand chain of ++ and default starts, scanning backwards at one nesting level.
+_CHAIN_STOPS = re.compile(
+    r"(?:,|;|->|---|==|!=|<=|>=|=|(?<!:):(?!:)|<|>"
+    r"|\b(?:if|else|and|or|not|var|fun|do|case|match|unless|otherwise|default)\b)$"
+)
+_LITERAL = re.compile(r"""\s*(?:"[^"]*"|'[^']*'|-?\d+(?:\.\d+)?|true|false|null)\s*$""")
+
+
+def _bracketed(masked: str) -> bool:
+    """The operand is one object or array literal, such as {k: 1} or [1, 2]."""
+    text = masked.strip()
+    if not text or text[0] not in "{[":
+        return False
+    depth = 0
+    for index, char in enumerate(text):
+        depth += char in "([{"
+        depth -= char in ")]}"
+        if depth == 0:
+            return index == len(text) - 1
+    return False
+
+
+def _concat_defaults(text: str) -> list[tuple[int, str]]:
+    """(position, operand) for each "a ++ b default c" whose ++ stands at the same level as the default."""
+    masked, with_strings = _mask(text), _mask(text, keep_strings=True)
+    found = []
+    for match in _DEFAULT.finditer(masked):
+        depth, index, plus = 0, match.start() - 1, -1
+        while index >= 0:
+            char = masked[index]
+            if char in ")]}":
+                depth += 1
+            elif char in "([{":
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0:
+                if index > 0 and masked.startswith("++", index - 1):
+                    plus = index + 1  # the last ++ before the default
+                    break
+                stop = _CHAIN_STOPS.search(masked[max(0, index - 12) : index + 1])
+                after = masked[index + 1 : index + 2]
+                if stop and stop.group(0) == ":" and after == ":":
+                    stop = None  # a module path such as dw::core::Strings
+                if stop and not (stop.group(0)[-1].isalpha() and (after.isalnum() or after in "_$")):
+                    break  # a keyword counts only as a whole word
+            index -= 1
+        if plus < 0:
+            continue
+        operand = with_strings[plus : match.start()]
+        if not operand.strip() or _LITERAL.fullmatch(operand) or _bracketed(masked[plus : match.start()]):
+            continue  # a literal is never null: the default only guards errors there
+        found.append((match.start(), " ".join(operand.split())))
+    return found
+
+
+def check_concat_default(configs: list[ConfigFile], project: Path) -> list[Finding]:
+    """'"text" ++ x default y' without parentheses: the default takes the whole concatenation."""
+    findings = []
+    for file, text, first in _dataweave_sources(configs, project):
+        for position, operand in _concat_defaults(text):
+            shown = operand if len(operand) <= 60 else operand[:57] + "..."
+            message = (
+                f"'... ++ {shown} default ...': ++ and default group from left to right, so the default replaces "
+                "the whole concatenation, and the text before ++ is lost when the operand is null. Measured on "
+                'Mule 4.9.22: "a" ++ null default "d" is "d", not "ad". Write a ++ (b default c), or '
+                "(a ++ b) default c when that is what you mean."
+            )
+            line = first + text.count("\n", 0, position)
+            findings.append(Finding(CHECK, "warning", message, file, line, rule="concat-default"))
+    return findings
+
+
 ANY_TYPES = frozenset({"ANY", "MULE:ANY"})
 # Parent error types, measured on Mule 4.9.9 with HTTP connector 1.11.1 (error.errorType.parentErrorType, and a
 # handler for the parent placed first took the child). Every other HTTP: type measured has MULE:ANY as its parent.
@@ -1785,6 +1962,39 @@ def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) ->
                         f"Write {fixed}."
                     )
                     findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-type-case"))
+    return findings
+
+
+def check_bare_expressions(configs: list[ConfigFile]) -> list[Finding]:
+    """An attribute whose value looks like an expression, such as vars.id, but has no #[ ], so it is plain text."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, attribute, value, line in config.bare_expressions:
+            message = (
+                f'{element} {attribute}="{value}" has no #[ ], so Mule takes it as the text "{value}", not as the '
+                'value it names (measured on Mule 4.9.22: correlationId="vars.myId" sent the text vars.myId). '
+                f'Write {attribute}="#[{value}]".'
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="expression-brackets"))
+    return findings
+
+
+def check_variable_names(configs: list[ConfigFile]) -> list[Finding]:
+    """A set-variable whose variableName has a space inside, so vars.name never finds it."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, name, line in config.spaced_variables:
+            words = name.split()
+            message = (
+                f'{element} variableName="{name}" has a space inside the name. Only vars."{name.strip()}" reads it, '
+                f"and vars.{words[-1]} stays null (measured on Mule 4.9.22; spaces at the start and the end are "
+                "removed). Remove the space, or read the variable with the same name."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="variable-name-space"))
     return findings
 
 
@@ -1970,6 +2180,21 @@ def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
                 f"on-error-continue, and raise them after it.{duplicate}"
             )
             findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered"))
+    return findings
+
+
+def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
+    """An on-error-continue inside an until-successful that takes every error, so the scope never retries."""
+    findings = []
+    for config in configs:
+        for scope_line, line in config.swallowed_retries:
+            message = (
+                f"This on-error-continue takes every error of its try inside the until-successful on line "
+                f"{scope_line}, so the try ends without an error and the scope never retries (measured on Mule "
+                "4.9.22: the body ran once). Give it the types that a retry cannot fix, or raise the error again "
+                "inside it, so that the other errors reach the until-successful."
+            )
+            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all"))
     return findings
 
 
@@ -2196,6 +2421,7 @@ RULE_REFERENCES = {
     "parallel-unbounded": ("mule-flows", "loops-parallel-and-duplicates.md"),
     "scheduler-overlap": ("mule-flows", "flows-and-properties.md"),
     "retry-unfiltered": ("mule-flows", "error-handling.md"),
+    "retry-catch-all": ("mule-flows", "error-handling.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
@@ -2203,11 +2429,14 @@ RULE_REFERENCES = {
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "error-type-case": ("mule-flows", "error-handling.md"),
     "error-namespace": ("mule-flows", "error-handling.md"),
+    "variable-name-space": ("mule-flows", "flows-and-properties.md"),
+    "expression-brackets": ("mule-flows", "flows-and-properties.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
     "transform-variable": ("mule-flows", "flows-and-properties.md"),
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
+    "concat-default": ("mule-dataweave", "language.md"),
     "error-field": ("mule-flows", "error-handling.md"),
     "date-pattern": ("mule-dataweave", "dates-and-numbers.md"),
 }
@@ -2269,17 +2498,21 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
+    findings += check_variable_names(configs)
+    findings += check_bare_expressions(configs)
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
     findings += check_unfiltered_retries(configs)
+    findings += check_swallowed_retries(configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_error_fields(configs, project)
     findings += check_date_patterns(configs, project)
     findings += check_infix_precedence(configs, project)
+    findings += check_concat_default(configs, project)
     findings += check_transform_variables(configs, project)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings

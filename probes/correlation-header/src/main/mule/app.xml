@@ -42,4 +42,9 @@ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/htt
       <http:headers>#[{'x-correlation-id': 'mine'}]</http:headers>
     </http:request>
   </flow>
+  <!-- An expression written without #[ ] is plain text. -->
+  <flow name="correlation-id-without-brackets">
+    <set-variable variableName="myId" value="abc"/>
+    <http:request config-ref="self" method="GET" path="/echo" sendCorrelationId="ALWAYS" correlationId="vars.myId"/>
+  </flow>
 </mule>

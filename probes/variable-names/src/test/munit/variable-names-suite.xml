@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="variable-names-suite"/>
+  <!-- A space inside a name stays part of it; spaces at the ends are removed; the case of a name does not matter. -->
+  <munit:test name="names-with-spaces-and-case">
+    <munit:execution><flow-ref name="names"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[payload.innerSpaceByLastWord]" is="#[MunitTools::nullValue()]"/>
+      <munit-tools:assert-equals actual="#[payload.innerSpaceQuoted]" expected="#[true]"/>
+      <munit-tools:assert-that expression="#[payload.eeInnerSpaceByLastWord]" is="#[MunitTools::nullValue()]"/>
+      <munit-tools:assert-equals actual="#[payload.eeInnerSpaceQuoted]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.trailingSpace]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.leadingSpace]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.eeTrailingSpace]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.otherCase]" expected="#['json']"/>
+      <munit-tools:assert-equals actual="#[payload.withoutBrackets]" expected="#['vars.JSONPayload']"/>
+    </munit:validation>
+  </munit:test>
+</mule>

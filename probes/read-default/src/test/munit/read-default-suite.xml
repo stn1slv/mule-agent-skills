@@ -67,4 +67,13 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><flow-ref name="selector-on-string"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['failed: MULE:EXPRESSION']"/></munit:validation>
   </munit:test>
+  <!-- ++ and default group from left to right. -->
+  <munit:test name="value-of-concat-then-default">
+    <munit:execution><flow-ref name="concat-then-default"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['d']"/></munit:validation>
+  </munit:test>
+  <munit:test name="value-of-concat-default-in-parentheses">
+    <munit:execution><flow-ref name="concat-default-in-parentheses"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['ad']"/></munit:validation>
+  </munit:test>
 </mule>

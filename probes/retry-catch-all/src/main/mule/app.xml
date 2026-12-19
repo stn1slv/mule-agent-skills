@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <!-- Each flow counts the tries of one until-successful whose try always fails, with another handler each time. -->
+  <os:object-store name="tries" persistent="false"/>
+  <flow name="catch-all">
+    <try>
+      <until-successful maxRetries="2" millisBetweenRetries="100">
+        <try>
+          <os:retrieve key="catch-all" objectStore="tries" target="count"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="catch-all" objectStore="tries"><os:value>#[vars.count + 1]</os:value></os:store>
+          <raise-error type="APP:FAILED" description="failed"/>
+          <error-handler>
+            <on-error-continue/>
+          </error-handler>
+        </try>
+      </until-successful>
+      <set-payload value="ended"/>
+      <error-handler><on-error-continue><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="catch-all" objectStore="tries" target="count"/>
+    <set-payload value="#[payload ++ ' after ' ++ (vars.count as String) ++ ' tries']"/>
+  </flow>
+  <flow name="catch-all-any">
+    <try>
+      <until-successful maxRetries="2" millisBetweenRetries="100">
+        <try>
+          <os:retrieve key="catch-all-any" objectStore="tries" target="count"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="catch-all-any" objectStore="tries"><os:value>#[vars.count + 1]</os:value></os:store>
+          <raise-error type="APP:FAILED" description="failed"/>
+          <error-handler>
+            <on-error-continue type="ANY"/>
+          </error-handler>
+        </try>
+      </until-successful>
+      <set-payload value="ended"/>
+      <error-handler><on-error-continue><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="catch-all-any" objectStore="tries" target="count"/>
+    <set-payload value="#[payload ++ ' after ' ++ (vars.count as String) ++ ' tries']"/>
+  </flow>
+  <flow name="catch-all-then-raise">
+    <try>
+      <until-successful maxRetries="2" millisBetweenRetries="100">
+        <try>
+          <os:retrieve key="catch-all-then-raise" objectStore="tries" target="count"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="catch-all-then-raise" objectStore="tries"><os:value>#[vars.count + 1]</os:value></os:store>
+          <raise-error type="APP:FAILED" description="failed"/>
+          <error-handler>
+            <on-error-continue><raise-error type="APP:AGAIN" description="raised again"/></on-error-continue>
+          </error-handler>
+        </try>
+      </until-successful>
+      <set-payload value="ended"/>
+      <error-handler><on-error-continue><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="catch-all-then-raise" objectStore="tries" target="count"/>
+    <set-payload value="#[payload ++ ' after ' ++ (vars.count as String) ++ ' tries']"/>
+  </flow>
+  <flow name="other-type">
+    <try>
+      <until-successful maxRetries="2" millisBetweenRetries="100">
+        <try>
+          <os:retrieve key="other-type" objectStore="tries" target="count"><os:default-value>#[0]</os:default-value></os:retrieve>
+          <os:store key="other-type" objectStore="tries"><os:value>#[vars.count + 1]</os:value></os:store>
+          <raise-error type="APP:FAILED" description="failed"/>
+          <error-handler>
+            <on-error-continue type="MULE:CONNECTIVITY"/>
+          </error-handler>
+        </try>
+      </until-successful>
+      <set-payload value="ended"/>
+      <error-handler><on-error-continue><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+    <os:retrieve key="other-type" objectStore="tries" target="count"/>
+    <set-payload value="#[payload ++ ' after ' ++ (vars.count as String) ++ ' tries']"/>
+  </flow>
+</mule>
