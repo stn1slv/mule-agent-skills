@@ -4,7 +4,7 @@
   <Appenders>
     <!-- One JSON object per line: PatternLayout with %enc{...}{JSON} for the values. -->
     <File name="json" fileName="${sys:user.dir}/probe-logs/json-pattern.log" append="false" immediateFlush="true">
-      <PatternLayout pattern="{&quot;level&quot;:&quot;%p&quot;,&quot;logger&quot;:&quot;%enc{%c}{JSON}&quot;,&quot;correlationId&quot;:&quot;%enc{%X{correlationId}}{JSON}&quot;,&quot;processorPath&quot;:&quot;%enc{%X{processorPath}}{JSON}&quot;,&quot;message&quot;:&quot;%enc{%m}{JSON}&quot;,&quot;error&quot;:&quot;%enc{%throwable}{JSON}&quot;}%n"/>
+      <PatternLayout pattern="{&quot;level&quot;:&quot;%p&quot;,&quot;logger&quot;:&quot;%enc{%c}{JSON}&quot;,&quot;correlationId&quot;:&quot;%enc{%X{correlationId}}{JSON}&quot;,&quot;processorPath&quot;:&quot;%enc{%X{processorPath}}{JSON}&quot;,&quot;message&quot;:&quot;%enc{%m}{JSON}&quot;,&quot;error&quot;:&quot;%enc{%throwable}{JSON}&quot;}%n%nopex"/>
     </File>
     <!-- The two log4j JSON layouts, to show what they write on Mule 4.9. -->
     <File name="template" fileName="${sys:user.dir}/probe-logs/json-template.log" append="false" immediateFlush="true">

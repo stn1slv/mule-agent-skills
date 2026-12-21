@@ -2338,7 +2338,10 @@ def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[st
 # A logger message that writes the whole message, its attributes or its HTTP headers.
 WHOLE_LOGGED = re.compile(r"#\[\s*(?:message|attributes|attributes\.headers|attributes\.queryParams)\s*\]")
 # Inside a longer expression: the headers or query parameters as a whole, not one field of them.
-WHOLE_HEADERS = re.compile(r"\battributes\.(?:headers|queryParams)\b(?!\s*[.\[])")
+WHOLE_HEADERS = re.compile(
+    r"(?<!sizeOf\()(?<!keysOf\()(?<!isEmpty\()(?<!namesOf\()"
+    r"\battributes\.(?:headers|queryParams)\b(?!\s*(?:[.\[]|==|!=|\)\s*(?:==|!=|>|<)))"
+)
 QUIET_LEVELS = {"DEBUG", "TRACE"}
 # A secure property read into the message: a placeholder, or p() / Mule::p() in an expression.
 SECRET_READ = re.compile(r"\$\{\s*secure::|\bp\s*\(\s*['\"]secure::")
@@ -2363,7 +2366,8 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
                 findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-secret"))
             if level in QUIET_LEVELS:
                 continue
-            if message is None or WHOLE_LOGGED.fullmatch(message.strip()) or WHOLE_HEADERS.search(message):
+            inside = " ".join(_expressions(message)) if message is not None else ""
+            if message is None or WHOLE_LOGGED.fullmatch(message.strip()) or WHOLE_HEADERS.search(inside):
                 what = (
                     "has no message, so it writes the whole message" if message is None else f"writes {message.strip()}"
                 )
