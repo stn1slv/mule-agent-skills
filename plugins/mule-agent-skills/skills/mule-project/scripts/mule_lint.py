@@ -182,7 +182,8 @@ cheap to find before Maven runs:
 - ``logger-attributes``: a core ``logger`` at INFO or above (the default
   level) without a message, or whose message is only ``#[message]``,
   ``#[attributes]``, ``#[attributes.headers]`` or
-  ``#[attributes.queryParams]``. Warning: measured on Mule 4.9.22, the text of
+  ``#[attributes.queryParams]``, or that writes the headers or query
+  parameters as a whole inside a longer expression. Warning: measured on Mule 4.9.22, the text of
   HTTP attributes shows API key headers, cookies and query parameters, and the
   headers written as JSON show every value. DEBUG and TRACE loggers are not
   reported.
@@ -2334,6 +2335,8 @@ def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[st
 
 # A logger message that writes the whole message, its attributes or its HTTP headers.
 WHOLE_LOGGED = re.compile(r"#\[\s*(?:message|attributes|attributes\.headers|attributes\.queryParams)\s*\]")
+# Inside a longer expression: the headers or query parameters as a whole, not one field of them.
+WHOLE_HEADERS = re.compile(r"\battributes\.(?:headers|queryParams)\b(?!\s*[.\[])")
 QUIET_LEVELS = {"DEBUG", "TRACE"}
 
 
@@ -2352,7 +2355,7 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
                 findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-secret"))
             if level in QUIET_LEVELS:
                 continue
-            if message is None or WHOLE_LOGGED.fullmatch(message.strip()):
+            if message is None or WHOLE_LOGGED.fullmatch(message.strip()) or WHOLE_HEADERS.search(message):
                 what = (
                     "has no message, so it writes the whole message" if message is None else f"writes {message.strip()}"
                 )

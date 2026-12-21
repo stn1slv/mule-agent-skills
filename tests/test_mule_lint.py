@@ -1223,6 +1223,13 @@ def test_a_schema_file_is_not_judged_with_an_api_specification_dependency(projec
         pytest.param('<logger level="DEBUG" message="#[attributes]"/>', None, id="attributes at debug"),
         pytest.param('<logger level="DEBUG"/>', None, id="no message at debug"),
         pytest.param('<logger message="#[attributes.method]"/>', None, id="one field"),
+        pytest.param(
+            "<logger message=\"#['h ' ++ write(attributes.headers, 'application/json')]\"/>",
+            "logger-attributes",
+            id="headers written",
+        ),
+        pytest.param("<logger message=\"#[attributes.headers.'x-request-id']\"/>", None, id="one header"),
+        pytest.param('<logger message="key ${secure::api.key}"/>', "logger-secret", id="secure placeholder"),
         pytest.param('<logger message="order #[vars.orderId] received"/>', None, id="plain message"),
     ],
 )

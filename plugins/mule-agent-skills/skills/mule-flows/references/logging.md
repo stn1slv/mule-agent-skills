@@ -18,7 +18,7 @@ This page covers the core `<logger>` element and log4j2. A team that uses anothe
 - **Whole attributes, headers or query parameters.** Measured with an HTTP listener request: the text of `#[attributes]`, and of a logger without a message, showed `authorization`, `proxy-authorization` and `client_secret` as `****`. It showed an `x-api-key` header, a cookie and an `apiKey` query parameter in clear text. `write(attributes.headers, 'application/json')` showed the `Authorization` token too. Log the fields you need, such as the method, the path and the correlation ID.
 - **Secrets.** Never put a secure property, a password, a token or an API key in a logger. The log gets the value as it is.
 - **Whole payloads at `INFO` or above.** They can hold personal data and can be large. Log identifiers and counts. A payload logger at `DEBUG` writes everything as soon as someone sets the category to `DEBUG` in production, so keep even those to fields where you can.
-- `mule_lint.py` warns about a logger that reads a `secure::` property (`logger-secret`), and about a logger at `INFO` or above without a message, or whose message is only `#[message]`, `#[attributes]`, `#[attributes.headers]` or `#[attributes.queryParams]` (`logger-attributes`).
+- `mule_lint.py` warns about a logger that reads a `secure::` property (`logger-secret`), and about a logger at `INFO` or above without a message, or whose message is only `#[message]`, `#[attributes]`, `#[attributes.headers]` or `#[attributes.queryParams]`, or writes the headers or query parameters as a whole (`logger-attributes`).
 
 ## What to log
 
@@ -28,10 +28,10 @@ This page covers the core `<logger>` element and log4j2. A team that uses anothe
 ## log4j2 configuration
 
 - The application's configuration is `src/main/resources/log4j2.xml`. MUnit uses `src/test/resources/log4j2-test.xml` when it exists. Measured: with both files, only the test file's appenders wrote; the file of the main configuration was never created.
-- **JSON lines.** Measured in MUnit: `JsonTemplateLayout` failed with "invalid element", and `JsonLayout` failed with `NoClassDefFoundError` for a Jackson class, also with `log4j-layout-template-json` added to `pom.xml`. log4j logged an `ERROR` at start, the application started, and both appenders wrote only the bare message. Whether a deployed runtime behaves the same was not measured. A `PatternLayout` that encodes each value worked: every line was valid JSON, also for messages with line breaks:
+- **JSON lines.** Measured in MUnit: `JsonTemplateLayout` failed with "invalid element", and `JsonLayout` failed with `NoClassDefFoundError` for a Jackson class, also with `log4j-layout-template-json` added to `pom.xml`. log4j logged an `ERROR` at start, the application started, and both appenders wrote only the bare message. Whether a deployed runtime behaves the same was not measured. A `PatternLayout` that encodes each value worked: every line was valid JSON, also for messages with line breaks. Encode every value with `%enc{...}{JSON}`, also the correlation ID, which can come from a caller's `x-correlation-id` header. Keep `%throwable` inside a field: per the log4j documentation, a pattern without it gets the stack trace appended after the line, which breaks the JSON (not measured here):
 
 ```xml
-<PatternLayout pattern="{&quot;time&quot;:&quot;%d{ISO8601}&quot;,&quot;level&quot;:&quot;%p&quot;,&quot;logger&quot;:&quot;%enc{%c}{JSON}&quot;,&quot;correlationId&quot;:&quot;%X{correlationId}&quot;,&quot;processorPath&quot;:&quot;%X{processorPath}&quot;,&quot;message&quot;:&quot;%enc{%m}{JSON}&quot;}%n"/>
+<PatternLayout pattern="{&quot;time&quot;:&quot;%d{ISO8601}&quot;,&quot;level&quot;:&quot;%p&quot;,&quot;logger&quot;:&quot;%enc{%c}{JSON}&quot;,&quot;correlationId&quot;:&quot;%enc{%X{correlationId}}{JSON}&quot;,&quot;processorPath&quot;:&quot;%enc{%X{processorPath}}{JSON}&quot;,&quot;message&quot;:&quot;%enc{%m}{JSON}&quot;,&quot;error&quot;:&quot;%enc{%throwable}{JSON}&quot;}%n"/>
 ```
 
 - Where the platform keeps the log (CloudHub, CloudHub 2.0, Runtime Fabric), log forwarding, and asynchronous loggers were not measured here. Check the platform documentation before you change the appenders of a deployed application.
