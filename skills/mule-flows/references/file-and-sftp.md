@@ -12,10 +12,10 @@ Notes in other references also apply here:
 
 Decide what happens to each file after the flow, and test it with the listener running (`munit:enable-flow-sources`).
 
-- **Without a post action the same file comes back on every poll.** Measured: with no `autoDelete`, `moveToDirectory`, `renameTo` or watermark, a listener that polled every 200 ms received the same file at least 5 times in 3 seconds (15 times in most runs). Set a post action, or delete or move the file in the flow, or set `watermarkEnabled="true"` to pick only new or changed files.
+- **Without a post action the same file comes back on every poll.** Measured: with no `autoDelete`, `moveToDirectory`, `renameTo` or watermark, a listener that polled every 200 ms received the same file again on every poll, 15 times in 3 seconds in one run. Set a post action, or delete or move the file in the flow, or set `watermarkEnabled="true"` to pick only new or changed files.
 - **`moveToDirectory` inside the listened folder brings the file back.** `recursive` is `true` by default (read from the connector). Measured: with `directory="in"` and `moveToDirectory="in/done"`, the listener received the moved file from `in/done` again and again. Move files to a folder outside the listened one, or set `recursive="false"`.
-- **A post action also runs when the flow fails.** `applyPostActionWhenFailed` is `true` by default (read from the connector). Measured: with `autoDelete="true"`, a flow that raised an error received the file once, and the file was deleted, so it was not processed and is gone. To keep a failed file for another attempt or for a person to check, set `applyPostActionWhenFailed="false"`, or move the file to an error folder in the error handler.
-- **A move onto a name that is already taken fails, and the file stays.** Measured: with `moveToDirectory="done"` and `done/f.txt` already there, the move failed, `in/f.txt` stayed, and the listener received it again on every poll. Make the target name unique, for example with `renameTo` and a timestamp, or set `overwrite="true"` when replacing the old file is right.
+- **A post action also runs when the flow fails.** `applyPostActionWhenFailed` is `true` by default (read from the connector). Measured: with `autoDelete="true"`, a flow that raised an error received the file once, and the file was deleted, so it was not processed and is gone. To keep a failed file for another attempt or for a person to check, set `applyPostActionWhenFailed="false"` and also move the file to an error folder in the error handler. With the setting alone, the failed file stays in the listened folder and, without a watermark, fails again on every poll.
+- **A move onto a name that is already taken fails, and the file stays.** Measured: with `moveToDirectory="done"` and `done/f.txt` already there, the move failed, `in/f.txt` stayed, and the listener received it again on every poll. Make the target name unique, for example with `renameTo` and a timestamp, or set `overwrite="true"` when replacing the old file is right (the listener has this setting, read from the connector; `overwrite` was measured on `sftp:move` only).
 - **The folder must exist when the listener starts.** In the probe, a test that started a listener on a folder that did not exist ended with "Path '/l1' doesn't exist".
 - **Files that are still being written.** The listener, `sftp:read` and `sftp:list` have `timeBetweenSizeCheck` and `timeBetweenSizeCheckUnit` (read from the connector). Not measured: see the connector documentation before you rely on them for files that another system writes slowly.
 
@@ -32,7 +32,7 @@ Decide what happens to each file after the flow, and test it with the listener r
 
 **Moving.**
 
-- `sftp:move` takes a target folder. `overwrite` is `false` by default.
+- `sftp:move` moves `sourcePath` into the folder `targetPath`: give a folder there, not a file name. `renameTo` sets a new file name. `overwrite` is `false` by default.
 - A move onto a name that exists failed with `SFTP:FILE_ALREADY_EXISTS`, with the description `'/e/m.txt' cannot be renamed because '/e/t/m.txt' already exists`.
 - With `overwrite="true"` it replaced the old file.
 - A move into a folder that did not exist created the folder.
@@ -41,13 +41,13 @@ Decide what happens to each file after the flow, and test it with the listener r
 
 - A `.txt` file was read as `text/plain`.
 - A file with an extension the runtime does not know, such as `.dat`, was read as `application/octet-stream`. Set `outputMimeType`, such as `application/json`, when a script reads its fields. Measured: with `outputMimeType="application/json"`, `payload.id` gave the value.
-- **Read the content before you delete or move the file.** The payload of `sftp:read` is a stream that is read later, when a processor uses it. Measured: `sftp:read`, then `sftp:delete` or `sftp:move` of the same file, then `payload as String`, failed with `MULE:EXPRESSION` ("File on path ... was read but does not exist anymore"). Use the content first, or read it into a variable (an `ee:transform` that writes it), and then delete or move the file.
+- **Read the content before you delete or move the file.** The payload of `sftp:read` is a stream that is read later, when a processor uses it. Measured: `sftp:read`, then `sftp:delete` or `sftp:move` of the same file, then `payload as String`, failed with `MULE:EXPRESSION` ("File on path ... was read but does not exist anymore"). Consume the stream first, by transforming it or by saving the value you need in a variable, and then delete or move the file.
 
 **Listing.**
 
 - **`sftp:list` gives paths, not content.** The payload of each entry is the file's path, such as `/in/a.txt`. Folders are entries too. Measured: a folder with `a.txt`, `b.dat` and the folder `sub` gave three entries.
 - `recursive="true"` also listed the files inside `sub`.
-- To process each file, loop over the entries, skip folders (`attributes.directory`), and call `sftp:read` with `attributes.path`.
+- To process each file, loop over the entries with `foreach`. Inside `foreach`, `attributes` are the entry's attributes: skip folders (`attributes.directory`) and call `sftp:read` with `attributes.path`. In a DataWeave script before the loop, each entry is a message: read `$.attributes.path`.
 
 ## Error types
 
@@ -63,12 +63,12 @@ The connector also defines `SFTP:CONNECTIVITY`, `SFTP:CONNECTION_TIMEOUT`, `SFTP
 ## Connection
 
 - Keep the password, the private key (`identityFile`) and its `passphrase` out of the repository: use secure or secret-manager properties, as the `mule-project` skill describes.
-- The connection takes a `knownHostsFile`. Whether the server's host key is checked without it was not measured: check the connector documentation and agree the setting with the team.
+- Without `knownHostsFile` the server's host key is not checked. Measured: the probe connected to a server whose key the connector had never seen. Set `knownHostsFile` to a file with the server's key, and agree it with the team. Whether a wrong key is then refused was not measured.
 
 ## Testing flows that use files
 
-In MUnit tests of an application, mock the SFTP operations (`mock-when` with the processor and its `path`), and set the payload and attributes the flow reads, such as `attributes.path`. The local SFTP server of the `sftp` probe is for measuring the connector, not for application tests. To check a listener's post action, start the listener with `munit:enable-flow-sources` against a test server that the team provides, and wait for the result instead of a fixed time where you can.
+In MUnit tests of an application, mock the SFTP operations with `mock-when`, matched as the `mule-munit` skill says (on `doc:name` by default, not on a path, which is usually an expression), and set the payload and attributes the flow reads, such as `attributes.path`. The local SFTP server of the `sftp` probe is for measuring the connector, not for application tests. To check a listener's post action, start the listener with `munit:enable-flow-sources` against a test server that the team provides, and wait for the result instead of a fixed time where you can.
 
 ## File connector
 
-The File connector has the same listener settings and operations for a local or mounted folder. The notes above were measured with SFTP only. The `file:read` stream note in [flows-and-properties.md](flows-and-properties.md) was measured with File connector 1.5.7. Measure a File behaviour your flow depends on before you rely on it.
+The File connector has the same listener settings for a local or mounted folder. The notes above were measured with SFTP 2.x only. Do not assume that `file:list`, or `sftp:list` of SFTP connector 1.x, also gives paths instead of content: check what it returns. The `file:read` stream note in [flows-and-properties.md](flows-and-properties.md) was measured with File connector 1.5.7. Measure a File behaviour your flow depends on before you rely on it.

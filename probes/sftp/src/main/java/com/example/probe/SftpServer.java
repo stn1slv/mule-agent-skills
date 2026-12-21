@@ -26,6 +26,7 @@ public class SftpServer {
       }
     }
     Files.createDirectories(root);
+    seen.clear();
     SshServer s = SshServer.setUpDefaultServer();
     s.setHost("127.0.0.1");
     s.setPort(Integer.parseInt(port));
@@ -60,4 +61,17 @@ public class SftpServer {
   public static int count(String what) { int n = 0; for (String s : seen) if (s.equals(what)) n++; return n; }
 
   public static List<String> seen() { return seen; }
+
+  /** Wait up to timeoutMs until each listener has done what the test checks; true when all did in time. */
+  public static boolean waitForListeners(String timeoutMs) throws InterruptedException {
+    long end = System.currentTimeMillis() + Long.parseLong(timeoutMs);
+    while (System.currentTimeMillis() < end) {
+      if (count("/l1/f.txt") >= 2 && count("/l2/done/f.txt") >= 2 && count("/l3/f.txt") >= 1
+          && !exists("l3/f.txt") && count("/l4/f.txt") >= 2) {
+        return true;
+      }
+      Thread.sleep(50);
+    }
+    return false;
+  }
 }

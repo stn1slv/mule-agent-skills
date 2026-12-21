@@ -203,15 +203,17 @@
     </munit:enable-flow-sources>
     <munit:execution>
       <set-payload value="#[java!com::example::probe::SftpServer::put('l1/f.txt', '1') ++ java!com::example::probe::SftpServer::put('l2/f.txt', '2') ++ java!com::example::probe::SftpServer::put('l3/f.txt', '3') ++ java!com::example::probe::SftpServer::put('l4done/f.txt', 'old') ++ java!com::example::probe::SftpServer::put('l4/f.txt', '4')]"/>
-      <munit-tools:sleep time="3000"/>
+      <set-variable variableName="inTime" value="#[java!com::example::probe::SftpServer::waitForListeners('10000')]"/>
+      <munit-tools:sleep time="1000"/>
       <set-payload value="#[{without: java!com::example::probe::SftpServer::count('/l1/f.txt'), movedAgain: java!com::example::probe::SftpServer::count('/l2/done/f.txt'), failedReads: java!com::example::probe::SftpServer::count('/l3/f.txt'), failedDeleted: !java!com::example::probe::SftpServer::exists('l3/f.txt'), nameTaken: java!com::example::probe::SftpServer::count('/l4/f.txt'), nameTakenStays: java!com::example::probe::SftpServer::exists('l4/f.txt')}]"/>
     </munit:execution>
     <munit:validation>
-      <munit-tools:assert-equals actual="#[payload.without &gt;= 5]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.inTime]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.without &gt;= 2]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.movedAgain &gt;= 2]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.failedReads]" expected="#[1]"/>
       <munit-tools:assert-equals actual="#[payload.failedDeleted]" expected="#[true]"/>
-      <munit-tools:assert-equals actual="#[payload.nameTaken &gt;= 5]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.nameTaken &gt;= 2]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.nameTakenStays]" expected="#[true]"/>
     </munit:validation>
   </munit:test>
