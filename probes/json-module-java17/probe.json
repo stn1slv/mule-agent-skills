@@ -1,0 +1,7 @@
+{
+  "description": "mule-json-module 2.4.2 does not support Java 17, so mule-maven-plugin 4.10.3 stops the build of a Mule 4.9.22 application; mule_validate.py must name the module and point to pom.xml.",
+  "claims": ["skills/mule-flows/references/validation.md", "shared/scripts/mule_validate.py"],
+  "check": "validate",
+  "status": "errors",
+  "findings": ["'JSON' connector or module", "pom.xml"]
+}

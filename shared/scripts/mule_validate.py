@@ -125,6 +125,13 @@ UNKNOWN_JAVA_VERSION = re.compile(
     r"EnumConstantNotPresentException: org\.mule\.sdk\.api\.meta\.JavaVersion\.(?P<java>JAVA_\d+)"
 )
 PLUGIN_GOAL = re.compile(r"org\.mule\.tools\.maven:mule-maven-plugin:(?:jar:)?(?P<version>\d[^:\s]*):")
+# A connector or module in pom.xml is too old for the Java of the runtime. Measured with mule-maven-plugin 4.10.3
+# and Mule 4.9.22: mule-json-module 2.1.5 and 2.4.2 stopped the build with "Extension 'JSON' does not support
+# Java 17. Supported versions are: [1.8, 11]"; 2.5.4 and 2.5.11 built.
+EXTENSION_JAVA = re.compile(
+    r"Extension '(?P<name>[^']+)' does not support Java (?P<java>[\d.]+)\. "
+    r"Supported versions are: \[(?P<supported>[^\]]*)\]"
+)
 # A numeric attribute holds text. Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather with
 # plugins 4.3.0, 4.5.3, 4.6.1 and 4.10.3: an expression failed with 4.3.0, 4.6.1 and 4.10.3; a property placeholder
 # failed with 4.3.0 only.
@@ -425,6 +432,16 @@ def classify_failure(output: str, version: str | None, project: Path | None = No
             "the user first. If you added or raised the failing dependency in this task, you may instead go back to "
             "the release that the project or its sibling applications already use, except MUnit on Mule 4.9.12 or "
             "later, where 3.4.0 did not run (3.7.5 ran on 4.9.22)."
+        )
+        return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
+    extension = EXTENSION_JAVA.search(output)
+    if extension:
+        message = (
+            f"The '{extension['name']}' connector or module in pom.xml supports Java {extension['supported']}, not "
+            f"Java {extension['java']}, which the runtime uses, so the build failed. This is the version of that "
+            "dependency, not the installed JDK. Fix: raise the dependency to a release that supports Java "
+            f"{extension['java']} (its release notes say which). Measured: mule-json-module 2.1.5 and 2.4.2 failed on "
+            "Mule 4.9; 2.5.4 and 2.5.11 built. In an existing project, propose the upgrade to the user first."
         )
         return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
