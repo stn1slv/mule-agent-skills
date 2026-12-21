@@ -1230,6 +1230,9 @@ def test_a_schema_file_is_not_judged_with_an_api_specification_dependency(projec
         ),
         pytest.param("<logger message=\"#[attributes.headers.'x-request-id']\"/>", None, id="one header"),
         pytest.param('<logger message="key ${secure::api.key}"/>', "logger-secret", id="secure placeholder"),
+        pytest.param('<logger message="Missing secure::api.key"/>', None, id="key named in text"),
+        pytest.param("<logger message=\"#['set: ' ++ (p('secure::api.key') != null)]\"/>", None, id="presence check"),
+        pytest.param("<logger message=\"#[isEmpty(Mule::p('secure::api.key'))]\"/>", None, id="isEmpty check"),
         pytest.param('<logger message="order #[vars.orderId] received"/>', None, id="plain message"),
     ],
 )

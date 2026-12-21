@@ -177,7 +177,9 @@ cheap to find before Maven runs:
   GMT (read from the runtime; the Java values measured with JDK 17).
 
 - ``logger-secret``: a core ``logger`` whose message reads a ``secure::``
-  property. Warning: the log gets the value in clear text.
+  property (``${secure::...}`` or ``p('secure::...')``). Warning: the log
+  gets the value in clear text. A check whether the value is set, such as
+  ``p('secure::key') != null``, is not reported.
 
 - ``logger-attributes``: a core ``logger`` at INFO or above (the default
   level) without a message, or whose message is only ``#[message]``,
@@ -2338,6 +2340,12 @@ WHOLE_LOGGED = re.compile(r"#\[\s*(?:message|attributes|attributes\.headers|attr
 # Inside a longer expression: the headers or query parameters as a whole, not one field of them.
 WHOLE_HEADERS = re.compile(r"\battributes\.(?:headers|queryParams)\b(?!\s*[.\[])")
 QUIET_LEVELS = {"DEBUG", "TRACE"}
+# A secure property read into the message: a placeholder, or p() / Mule::p() in an expression.
+SECRET_READ = re.compile(r"\$\{\s*secure::|\bp\s*\(\s*['\"]secure::")
+# Only whether the value is set: p('secure::x') == null, != null, or isEmpty(p('secure::x')).
+SECRET_PRESENCE = re.compile(
+    r"\bp\s*\(\s*['\"]secure::[^'\"]*['\"]\s*\)\s*(?:==|!=)\s*null|isEmpty\s*\(\s*(?:Mule::)?p\s*\(\s*['\"]secure::"
+)
 
 
 def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
@@ -2347,7 +2355,7 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
         if "!/" in config.path:
             continue  # a file from a dependency jar
         for message, level, line in config.loggers:
-            if message is not None and "secure::" in message:
+            if message is not None and SECRET_READ.search(message) and not SECRET_PRESENCE.search(message):
                 text = (
                     "This logger writes a secure property: the log gets its value in clear text. Log that the value "
                     "is set, never the value."
