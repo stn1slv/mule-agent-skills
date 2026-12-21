@@ -59,6 +59,7 @@ Load only the reference you need:
 | SQL text and values on a database: input parameters, a table name from an expression | [database.md](references/database.md) |
 | Kafka listener, batch listener, publish, consume: ack modes and redelivery, retry and dead-letter publish, defaults that can lose records, binary headers | [kafka.md](references/kafka.md) |
 | Validating a message, a file or a reply against a JSON or XML schema (`json:validate-schema`, `xml-module:validate-schema`), DTD entities, single values with the Validation module (`validation:is-not-null`, `validation:all`), the error types they raise and what a handler can read | [validation.md](references/validation.md) |
+| SFTP and File: listeners and their post actions (`autoDelete`, `moveToDirectory`, `renameTo`, a file read again on every poll), `sftp:read`, `sftp:write`, `sftp:move`, `sftp:list`, paths and `workingDir`, media types of files, error types | [file-and-sftp.md](references/file-and-sftp.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 
 Keep the change small. Put every element in the order its schema requires: the references list the orders that are easy to get wrong.
