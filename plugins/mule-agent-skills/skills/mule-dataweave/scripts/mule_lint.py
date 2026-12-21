@@ -183,8 +183,9 @@ cheap to find before Maven runs:
   also with every flow initialised, and the operation raises
   ``JSON:SCHEMA_NOT_FOUND`` or ``XML-MODULE:INVALID_SCHEMA`` when it runs
   (measured on Mule 4.9.22 with JSON module 2.5.11 and XML module 1.4.10). Not
-  reported when the project depends on an API specification archive, whose
-  files the check does not read.
+  reported (except a ``classpath:`` prefix) when the POM or a parent declares
+  an API specification archive, whose files the check does not read, or a
+  parent POM is not in the local repository.
 
 - ``cache-invalidate-strategy``: an ``ee:invalidate-cache`` or
   ``ee:invalidate-key`` whose ``cachingStrategy-ref`` no ``ee:cache`` of the
@@ -311,9 +312,9 @@ JSON = "http://www.mulesoft.org/schema/mule/json"
 XML_MODULE = "http://www.mulesoft.org/schema/mule/xml-module"
 # The attribute that names the schema file of a validate-schema operation. The XML module takes a comma-separated list.
 SCHEMA_ATTRIBUTES = {(JSON, "validate-schema"): "schema", (XML_MODULE, "validate-schema"): "schemas"}
-# Dependency classifiers of an API specification or fragment: an archive, not a jar, whose files this check does
-# not read.
-SPEC_CLASSIFIER = re.compile(r"<classifier>\s*(?:raml|raml-fragment|oas|oas3|json-schema|evented-api)\s*</classifier>")
+# Dependency classifiers of an API specification, fragment or Exchange asset: an archive, not a jar, whose files
+# this check does not read.
+SPEC_CLASSIFIERS = {"raml", "raml-fragment", "oas", "oas3", "json-schema", "evented-api", "wsdl", "xsd", "asyncapi"}
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -2254,14 +2255,23 @@ def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> 
     return findings
 
 
+def _has_spec_dependency(project: Path) -> bool:
+    """Whether the POM or a local parent declares a dependency with an API specification classifier."""
+    for root in _pom_chain(project / "pom.xml", _local_repository()):
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        for dependency in root.iter(f"{ns}dependency"):
+            if (dependency.findtext(f"{ns}classifier") or "").strip().lower() in SPEC_CLASSIFIERS:
+                return True
+    return False
+
+
 def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[str, set[str]]) -> list[Finding]:
     """A validate-schema operation that names a schema file the application does not hold."""
     resources = project / "src" / "main" / "resources"
     entries: set[str] | None = None  # entry names of the dependency jars, read once when needed
-    try:
-        spec = bool(SPEC_CLASSIFIER.search((project / "pom.xml").read_text(encoding="utf-8", errors="replace")))
-    except OSError:
-        spec = False
+    # A specification archive (in the POM or a parent) or a parent POM that is not local can hold the schema, so
+    # a file that is not found is reported only when neither is the case. A classpath: prefix is always reported.
+    unknown_source = missing_parent(project) is not None or _has_spec_dependency(project)
     findings = []
     for config in configs:
         if "!/" in config.path:
@@ -2276,9 +2286,10 @@ def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[st
                 shown = f"{value} ({candidate})" if key else value
                 names = [n.strip() for n in candidate.split(",")] if element.startswith("xml-module:") else [candidate]
                 for name in names:
-                    if not name or "${" in name or re.match(r"(?:https?|file):", name):
+                    name = name.replace("\\", "/")  # a Windows separator: looked up as "/" (not measured for schemas)
+                    if not name or "${" in name or re.match(r"(?:https?|file):", name, re.IGNORECASE):
                         continue
-                    if name.startswith("classpath:"):
+                    if name.lower().startswith("classpath:"):
                         problem = (
                             "starts with classpath:, which the module does not read as a class path: measured, "
                             f"the operation raised {error}. Write the path relative to src/main/resources, such as "
@@ -2293,7 +2304,7 @@ def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[st
                             for jar in dependency_jars(project):
                                 with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
                                     entries.update(archive.namelist())
-                        if relative in entries or spec:
+                        if relative in entries or unknown_source:
                             continue  # in a dependency jar, or perhaps in an API specification archive
                         problem = (
                             "is not in src/main/resources or in a dependency jar. The application "

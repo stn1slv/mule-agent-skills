@@ -139,7 +139,7 @@
       <flow-ref name="check"/>
       <set-variable variableName="one" value="#[payload]"/>
       <set-variable variableName="check" value="all"/>
-      <set-variable variableName="v" value="#[{a: 1, b: 'y', c: null}]"/>
+      <set-variable variableName="v" value="#[{a: null, b: '', c: null}]"/>
       <flow-ref name="check"/>
       <set-variable variableName="nullNumber" value="#[payload]"/>
     </munit:execution>
@@ -150,6 +150,7 @@
       <munit-tools:assert-equals actual="#[vars.one.errorType]" expected="#['VALIDATION:MULTIPLE']"/>
       <munit-tools:assert-equals actual="#[vars.one.children]" expected="#[['NULL']]"/>
       <munit-tools:assert-equals actual="#[vars.nullNumber.errorType]" expected="#['MULE:INVALID_INPUT_PARAM']"/>
+      <munit-tools:assert-equals actual="#[vars.nullNumber.children]" expected="#[[]]"/>
     </munit:validation>
   </munit:test>
 </mule>

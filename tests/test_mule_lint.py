@@ -1140,6 +1140,8 @@ def test_a_cron_time_zone_that_misleads_is_a_warning(project, zone, reported):
         pytest.param("json", "${schema.unknown}", None, id="json unknown property"),
         pytest.param("json", "#[vars.schema]", None, id="json expression"),
         pytest.param("json", "https://example.com/order.json", None, id="json url"),
+        pytest.param("json", "schemas\\order.json", None, id="json windows separator"),
+        pytest.param("json", "CLASSPATH:schemas/order.json", "starts with classpath:", id="json classpath upper case"),
         pytest.param("xml", "schemas/order.xsd, schemas/gone.xsd", "file schemas/gone.xsd", id="xml list"),
         pytest.param("xml", "schemas/order.xsd", None, id="xml found"),
     ],
@@ -1160,6 +1162,32 @@ def test_a_schema_file_the_application_does_not_hold_is_a_warning(project, eleme
     assert [f["line"] for f in found] == ([4] if reported else [])
     if reported:
         assert reported in found[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("dependency", "reported"),
+    [
+        pytest.param("<classifier>raml</classifier><type>zip</type>", False, id="raml archive"),
+        pytest.param("<classifier>wsdl</classifier><type>zip</type>", False, id="wsdl archive"),
+        pytest.param("<!-- <classifier>raml</classifier> -->", True, id="commented out"),
+    ],
+)
+def test_a_schema_file_is_not_judged_with_a_specification_archive(project, dependency, reported):
+    pom = (project / "pom.xml").read_text(encoding="utf-8")
+    write(
+        project,
+        "pom.xml",
+        pom.replace(
+            "</dependencies>",
+            "<dependency><groupId>com.example</groupId><artifactId>orders-api</artifactId>"
+            f"<version>1.0.0</version>{dependency}</dependency></dependencies>",
+        ),
+    )
+    operation = (
+        '<json:validate-schema xmlns:json="http://www.mulesoft.org/schema/mule/json" schema="schemas/missing.json"/>'
+    )
+    config(project, f'<flow name="f">\n{operation}\n</flow>')
+    assert len(findings(project, "schema-file")) == (1 if reported else 0)
 
 
 def test_a_schema_file_is_not_judged_with_an_api_specification_dependency(project):

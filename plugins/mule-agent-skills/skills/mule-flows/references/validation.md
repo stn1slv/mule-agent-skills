@@ -9,7 +9,9 @@
 
 Each check raises its own error types, listed below. The error handler that APIkit generates catches only `APIKIT:*` types. Map the schema and validation errors to the status the specification asks for, such as 400, in your own handler, and test the answer.
 
-The measurements below ran on Mule 4.9.22 with JSON module 2.5.11, XML module 1.4.10 and Validation module 2.0.14, with every flow initialised. The probes `json-schema`, `xml-schema`, `validation-module` and `json-module-java17` repeat them.
+The measurements below ran on Mule 4.9.22 with JSON module 2.5.11, XML module 1.4.10 and Validation module 2.0.14, with every flow initialised. The probes `json-schema`, `xml-schema`, `validation-module` and `json-module-java17` repeat them. Results for JSON module 2.1.5 and 2.5.4 come from one run outside the probes.
+
+The attribute that names the input differs: `json:validate-schema` takes `schema` (one file), `xml-module:validate-schema` takes `schemas` (a comma-separated list), `validation:is-true` takes `expression`, `validation:is-not-empty-collection` takes `values`, and the other operations below take `value` (`validation:is-email` takes `email`).
 
 ## JSON Schema: json:validate-schema
 
@@ -68,7 +70,7 @@ Defaults, read from the module classes of 2.5.11: `dereferencing="CANONICAL"`, `
 - `NEVER`, the default, refuses every DOCTYPE with `XML-MODULE:INVALID_INPUT_XML` ("DOCTYPE is disallowed").
 - `INTERNAL` expands entities defined in the document and leaves external entities empty.
 - `ALL` also reads the file that an external entity names. Measured: `<!ENTITY n SYSTEM "file://...">` read a local file, and its content appeared in the problem text. This is the XML external entity (XXE) attack: never use `ALL` on input from outside the application.
-- Even when the operation allows an entity, DataWeave does not expand it. Measured: reading the same document in a script failed with `MULE:EXPRESSION` ("Undeclared general entity"). So `INTERNAL` helps only when no script reads the document.
+- Even when the operation allows an entity, DataWeave does not expand it. Measured: reading the same document in a script failed with `MULE:EXPRESSION` ("Undeclared general entity"). So `INTERNAL` helps only when no DataWeave script reads the document as XML with the default reader settings, which is what was measured.
 
 ## Validation module
 
@@ -89,8 +91,8 @@ So to require a value, use `is-not-blank-string` for text and `is-not-empty-coll
 
 **Some failures are not `VALIDATION` errors,** so a handler for `VALIDATION` types misses them:
 
-- `is-true` with text that is not a Boolean, such as `'yes'`, raised `MULE:EXPRESSION`.
-- `is-number` with `null` raised `MULE:INVALID_INPUT_PARAM`. Inside `validation:all` it ended the whole scope with that type, and the results of the other checks were lost.
+- `is-true` with text that is not a Boolean, such as `'yes'`, raised `MULE:EXPRESSION`. The text `'true'` passed: the value is converted to a Boolean first.
+- `is-number` with `null` raised `MULE:INVALID_INPUT_PARAM`. Inside `validation:all` it ended the whole scope with that type. Measured: with two other checks failing too, the error had no child errors, so their messages were lost.
 
 Check for `null` first, or give the value a default.
 

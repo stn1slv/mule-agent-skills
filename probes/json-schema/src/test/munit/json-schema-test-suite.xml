@@ -134,8 +134,9 @@
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-equals actual="#[vars.d]" expected="#['Json content is not compliant with schema.\n']"/>
-      <munit-tools:assert-equals actual="#[payload map $.keyword]" expected="#[['required','minimum']]"/>
-      <munit-tools:assert-equals actual="#[payload map $.fileUri]" expected="#[[true,true]]"/>
+      <munit-tools:assert-equals actual="#[payload.errors map $.keyword]" expected="#[['required','minimum']]"/>
+      <munit-tools:assert-equals actual="#[payload.errors map $.fileUri]" expected="#[[true,true]]"/>
+      <munit-tools:assert-equals actual="#[payload.ignored orderBy $]" expected="#[['const','contains']]"/>
     </munit:validation>
   </munit:test>
   <munit:test name="malformed-input">
