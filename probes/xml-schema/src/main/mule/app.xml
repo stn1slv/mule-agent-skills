@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xml-module="http://www.mulesoft.org/schema/mule/xml-module"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/xml-module http://www.mulesoft.org/schema/mule/xml-module/current/mule-xml-module.xsd">
+
+  <!-- Each flow returns {ok: true} or what its handler saw: the error type, the number of problems
+       in the error message's payload and the first problem's text. -->
+  <sub-flow name="report">
+    <set-payload value="#[{
+      errorType: error.errorType.namespace ++ ':' ++ error.errorType.identifier,
+      description: error.description,
+      problems: sizeOf(error.errorMessage.payload default []),
+      first: (error.errorMessage.payload default [])[0].description default null,
+      fields: keysOf((error.errorMessage.payload default [{}])[0]) map ($ as String)
+    }]"/>
+  </sub-flow>
+
+  <flow name="validate-default">
+    <try>
+      <xml-module:validate-schema schemas="schemas/order.xsd"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-internal">
+    <try>
+      <xml-module:validate-schema schemas="schemas/order.xsd" expandEntities="INTERNAL"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-all">
+    <try>
+      <xml-module:validate-schema schemas="schemas/order.xsd" expandEntities="ALL"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-classpath-prefix">
+    <try>
+      <xml-module:validate-schema schemas="classpath://schemas/order.xsd"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <!-- Started with every flow initialised: a schema file that does not exist does not stop the start. -->
+  <flow name="validate-missing-file">
+    <try>
+      <xml-module:validate-schema schemas="schemas/missing.xsd"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-all-then-read">
+    <xml-module:validate-schema schemas="schemas/order.xsd" expandEntities="INTERNAL"/>
+    <set-payload value="#[payload.order.amount]"/>
+  </flow>
+</mule>

@@ -176,6 +176,17 @@ cheap to find before Maven runs:
   ``java.util.TimeZone`` and, for an unknown ID, logs a warning and runs in
   GMT (read from the runtime; the Java values measured with JDK 17).
 
+- ``schema-file``: the ``schema`` of a ``json:validate-schema`` or a file in
+  the ``schemas`` of an ``xml-module:validate-schema`` (also one that a
+  property file gives) that starts with ``classpath:`` or is not in
+  src/main/resources or a dependency jar. Warning: the application starts,
+  also with every flow initialised, and the operation raises
+  ``JSON:SCHEMA_NOT_FOUND`` or ``XML-MODULE:INVALID_SCHEMA`` when it runs
+  (measured on Mule 4.9.22 with JSON module 2.5.11 and XML module 1.4.10). Not
+  reported (except a ``classpath:`` prefix) when the POM or a parent declares
+  an API specification archive, whose files the check does not read, or a
+  parent POM is not in the local repository.
+
 - ``cache-invalidate-strategy``: an ``ee:invalidate-cache`` or
   ``ee:invalidate-key`` whose ``cachingStrategy-ref`` no ``ee:cache`` of the
   project uses. Warning: it removes nothing from the cache that the flows read
@@ -297,6 +308,13 @@ GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
 OAUTH = "http://www.mulesoft.org/schema/mule/oauth"
 DB = "http://www.mulesoft.org/schema/mule/db"
 DOC = "http://www.mulesoft.org/schema/mule/documentation"
+JSON = "http://www.mulesoft.org/schema/mule/json"
+XML_MODULE = "http://www.mulesoft.org/schema/mule/xml-module"
+# The attribute that names the schema file of a validate-schema operation. The XML module takes a comma-separated list.
+SCHEMA_ATTRIBUTES = {(JSON, "validate-schema"): "schema", (XML_MODULE, "validate-schema"): "schemas"}
+# Dependency classifiers of an API specification, fragment or Exchange asset: an archive, not a jar, whose files
+# this check does not read.
+SPEC_CLASSIFIERS = {"raml", "raml-fragment", "oas", "oas3", "json-schema", "evented-api", "wsdl", "xsd", "asyncapi"}
 # Kafka connection attributes that Mule reads as the name of another element, and the child element to use instead
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
@@ -442,6 +460,8 @@ class ConfigFile:
     refresh_rules: list[tuple[str, int]] = field(default_factory=list)  # (refreshTokenWhen, line) per OAuth grant
     sql_texts: list[tuple[str, int]] = field(default_factory=list)  # (text, first line) per db:sql
     cron_zones: list[tuple[str, int]] = field(default_factory=list)  # (timeZone, line) per cron scheduling strategy
+    # (element, schema value, line) per json:validate-schema and xml-module:validate-schema
+    schema_files: list[tuple[str, str, int]] = field(default_factory=list)
     cache_strategies: set[str] = field(default_factory=set)  # cachingStrategy-ref of every ee:cache
     # (element, cachingStrategy-ref, line) per ee:invalidate-cache and ee:invalidate-key
     cache_invalidations: list[tuple[str, str, int]] = field(default_factory=list)
@@ -653,6 +673,9 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.cache_invalidations.append((f"ee:{local}", attributes["cachingStrategy-ref"], line))
         if uri == CORE and local == "cron" and attributes.get("timeZone", "").strip():
             config.cron_zones.append((attributes["timeZone"].strip(), line))
+        if (uri, local) in SCHEMA_ATTRIBUTES and attributes.get(SCHEMA_ATTRIBUTES[(uri, local)], "").strip():
+            element = ("json:" if uri == JSON else "xml-module:") + local
+            config.schema_files.append((element, attributes[SCHEMA_ATTRIBUTES[(uri, local)]].strip(), line))
         if uri == OAUTH and "refreshTokenWhen" in attributes:
             config.refresh_rules.append((attributes["refreshTokenWhen"], line))
         variable_name = attributes.get("variableName", "").strip()
@@ -2232,6 +2255,68 @@ def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> 
     return findings
 
 
+def _has_spec_dependency(project: Path) -> bool:
+    """Whether the POM or a local parent declares a dependency with an API specification classifier."""
+    for root in _pom_chain(project / "pom.xml", _local_repository()):
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        for dependency in root.iter(f"{ns}dependency"):
+            if (dependency.findtext(f"{ns}classifier") or "").strip().lower() in SPEC_CLASSIFIERS:
+                return True
+    return False
+
+
+def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[str, set[str]]) -> list[Finding]:
+    """A validate-schema operation that names a schema file the application does not hold."""
+    resources = project / "src" / "main" / "resources"
+    entries: set[str] | None = None  # entry names of the dependency jars, read once when needed
+    # A specification archive (in the POM or a parent) or a parent POM that is not local can hold the schema, so
+    # a file that is not found is reported only when neither is the case. A classpath: prefix is always reported.
+    unknown_source = missing_parent(project) is not None or _has_spec_dependency(project)
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for element, value, line in config.schema_files:
+            if value.startswith("#["):
+                continue
+            key = PLACEHOLDER.fullmatch(value)
+            candidates = sorted(values.get(key.group(1), set())) if key else [value]
+            error = "JSON:SCHEMA_NOT_FOUND" if element.startswith("json:") else "XML-MODULE:INVALID_SCHEMA"
+            for candidate in candidates:
+                shown = f"{value} ({candidate})" if key else value
+                names = [n.strip() for n in candidate.split(",")] if element.startswith("xml-module:") else [candidate]
+                for name in names:
+                    name = name.replace("\\", "/")  # a Windows separator: looked up as "/" (not measured for schemas)
+                    if not name or "${" in name or re.match(r"(?:https?|file):", name, re.IGNORECASE):
+                        continue
+                    if name.lower().startswith("classpath:"):
+                        problem = (
+                            "starts with classpath:, which the module does not read as a class path: measured, "
+                            f"the operation raised {error}. Write the path relative to src/main/resources, such as "
+                            f"{name.split(':', 1)[1].lstrip('/')}"
+                        )
+                    else:
+                        relative = name.lstrip("/")
+                        if (resources / relative).is_file():
+                            continue
+                        if entries is None:
+                            entries = set()
+                            for jar in dependency_jars(project):
+                                with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
+                                    entries.update(archive.namelist())
+                        if relative in entries or unknown_source:
+                            continue  # in a dependency jar, or perhaps in an API specification archive
+                        problem = (
+                            "is not in src/main/resources or in a dependency jar. The application "
+                            f"still starts, also with every flow initialised; the operation raises {error} when it "
+                            "runs (measured)"
+                        )
+                    label = f"{shown}, file {name}," if name != candidate else shown
+                    message = f"The {element} schema {label} {problem}."
+                    findings.append(Finding(CHECK, "warning", message, config.path, line, rule="schema-file"))
+    return findings
+
+
 def check_cache_invalidations(configs: list[ConfigFile], external: list[str]) -> list[Finding]:
     """An ee:invalidate-cache or ee:invalidate-key whose caching strategy no ee:cache of the project uses."""
     if external:
@@ -2708,6 +2793,7 @@ RULE_REFERENCES = {
     "oauth-refresh-condition": ("mule-flows", "http-and-apikit.md"),
     "sql-from-values": ("mule-flows", "database.md"),
     "cron-time-zone": ("mule-flows", "flows-and-properties.md"),
+    "schema-file": ("mule-flows", "validation.md"),
     "cache-invalidate-strategy": ("mule-flows", "object-store-and-batch.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
@@ -2784,6 +2870,7 @@ def lint(project: Path) -> dict[str, Any]:
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_cron_zones(configs, values)
+    findings += check_schema_files(configs, project, values)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)

@@ -1,0 +1,28 @@
+{
+ "type": "object",
+ "required": [
+  "id"
+ ],
+ "properties": {
+  "id": {
+   "type": "string"
+  },
+  "amount": {
+   "type": "number",
+   "minimum": 0
+  },
+  "kind": {
+   "const": "order"
+  },
+  "createdAt": {
+   "type": "string",
+   "format": "date-time"
+  },
+  "tags": {
+   "type": "array",
+   "contains": {
+    "type": "number"
+   }
+  }
+ }
+}

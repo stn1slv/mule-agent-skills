@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+
+  <!-- vars.check names the validator, vars.v holds the value. The flow returns {ok: true} or what the handler saw. -->
+  <flow name="check">
+    <try>
+      <choice>
+        <when expression="#[vars.check == 'is-null']"><validation:is-null value="#[vars.v]"/></when>
+        <when expression="#[vars.check == 'is-not-null']"><validation:is-not-null value="#[vars.v]"/></when>
+        <when expression="#[vars.check == 'is-not-empty-collection']"><validation:is-not-empty-collection values="#[vars.v]"/></when>
+        <when expression="#[vars.check == 'is-true']"><validation:is-true expression="#[vars.v]"/></when>
+        <when expression="#[vars.check == 'is-not-blank-string']"><validation:is-not-blank-string value="#[vars.v]"/></when>
+        <when expression="#[vars.check == 'is-number']"><validation:is-number value="#[vars.v]" numberType="INTEGER" minValue="1" maxValue="10"/></when>
+        <when expression="#[vars.check == 'all']">
+          <validation:all>
+            <validation:is-not-null value="#[vars.v.a]" message="a is required"/>
+            <validation:is-not-blank-string value="#[vars.v.b]" message="b is required"/>
+            <validation:is-number value="#[vars.v.c]" numberType="INTEGER" message="c must be a whole number"/>
+          </validation:all>
+        </when>
+      </choice>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler>
+        <on-error-continue>
+          <set-payload value="#[{
+            errorType: error.errorType.namespace ++ ':' ++ error.errorType.identifier,
+            description: error.description,
+            children: (error.childErrors default []) map ($.errorType.identifier)
+          }]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+</mule>

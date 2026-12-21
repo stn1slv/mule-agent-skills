@@ -599,6 +599,16 @@ def test_a_java_version_without_a_plugin_goal_still_points_to_pom(project, monke
     assert "which the mule-maven-plugin version in pom.xml does not know" in finding["message"]
 
 
+def test_a_module_without_support_for_the_runtime_java_points_to_pom(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("extension-java-unsupported"), 1)
+    result = validate(project)
+    assert result["status"] == "errors"
+    [finding] = result["findings"]
+    assert finding["file"] == "pom.xml"
+    assert "The 'JSON' connector or module in pom.xml supports Java 1.8, 11, not Java 17" in finding["message"]
+    assert "not the installed JDK" in finding["message"]
+
+
 def test_a_java_version_the_plugin_does_not_know_wins_over_an_offline_text(project, monkeypatch):
     offline = "[ERROR] Cannot access central (https://repo.maven.apache.org/maven2/) in offline mode\n"
     fake_maven(monkeypatch, offline + fixture("java-enum-unknown"), 1)

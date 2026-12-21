@@ -1,0 +1,7 @@
+{
+  "description": "JSON module 2.5.11 on Mule 4.9.22: a schema without $schema or with draft-04 ignores const and contains and checks format; draft-07, 2019-09 and 2020-12 check all three. With draft-07 error.description lists every problem and the error message's payload is marked application/json but cannot be read; with draft-04 the description is a fixed sentence and the payload is a JSON report that names the schema file on the server and lists const and contains as ignored warnings. Malformed input, a Java value and a duplicate key with allowDuplicateKeys=false raise JSON:INVALID_INPUT_JSON; by default the last duplicate key wins. classpath:// and a missing schema file raise JSON:SCHEMA_NOT_FOUND only when the operation runs; a leading slash, a property and a relative $ref work.",
+  "claims": ["skills/mule-flows/references/validation.md"],
+  "check": "munit",
+  "options": ["--check-all-flows"],
+  "status": "passed"
+}
