@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="validation-module-test-suite"/>
+  <munit:test name="is-null-raises-not-null">
+    <munit:execution>
+      <set-variable variableName="check" value="is-null"/>
+      <set-variable variableName="v" value="#['x']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="text" value="#[payload]"/>
+      <set-variable variableName="check" value="is-null"/>
+      <set-variable variableName="v" value="#['']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="empty" value="#[payload]"/>
+      <set-variable variableName="check" value="is-null"/>
+      <set-variable variableName="v" value="#[[]]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="list" value="#[payload]"/>
+      <set-variable variableName="check" value="is-null"/>
+      <set-variable variableName="v" value="#[null]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="nothing" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.text.errorType]" expected="#['VALIDATION:NOT_NULL']"/>
+      <munit-tools:assert-equals actual="#[vars.text.description]" expected="#['value was expected to be null']"/>
+      <munit-tools:assert-equals actual="#[vars.empty.errorType]" expected="#['VALIDATION:NOT_NULL']"/>
+      <munit-tools:assert-equals actual="#[vars.list.errorType]" expected="#['VALIDATION:NOT_NULL']"/>
+      <munit-tools:assert-equals actual="#[vars.nothing.ok]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="is-not-null-raises-null">
+    <munit:execution>
+      <set-variable variableName="check" value="is-not-null"/>
+      <set-variable variableName="v" value="#[null]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="nothing" value="#[payload]"/>
+      <set-variable variableName="check" value="is-not-null"/>
+      <set-variable variableName="v" value="#['']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="empty" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.nothing.errorType]" expected="#['VALIDATION:NULL']"/>
+      <munit-tools:assert-equals actual="#[vars.empty.ok]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="is-not-blank-string">
+    <munit:execution>
+      <set-variable variableName="check" value="is-not-blank-string"/>
+      <set-variable variableName="v" value="#['  ']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="blank" value="#[payload]"/>
+      <set-variable variableName="check" value="is-not-blank-string"/>
+      <set-variable variableName="v" value="#[null]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="nothing" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.blank.errorType]" expected="#['VALIDATION:BLANK_STRING']"/>
+      <munit-tools:assert-equals actual="#[vars.nothing.errorType]" expected="#['VALIDATION:BLANK_STRING']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="is-not-empty-collection">
+    <munit:execution>
+      <set-variable variableName="check" value="is-not-empty-collection"/>
+      <set-variable variableName="v" value="#[[]]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="empty" value="#[payload]"/>
+      <set-variable variableName="check" value="is-not-empty-collection"/>
+      <set-variable variableName="v" value="#[null]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="nothing" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.empty.errorType]" expected="#['VALIDATION:EMPTY_COLLECTION']"/>
+      <munit-tools:assert-equals actual="#[vars.nothing.errorType]" expected="#['VALIDATION:EMPTY_COLLECTION']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="is-true-with-text">
+    <munit:execution>
+      <set-variable variableName="check" value="is-true"/>
+      <set-variable variableName="v" value="#[false]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="no" value="#[payload]"/>
+      <set-variable variableName="check" value="is-true"/>
+      <set-variable variableName="v" value="#['true']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="textTrue" value="#[payload]"/>
+      <set-variable variableName="check" value="is-true"/>
+      <set-variable variableName="v" value="#['yes']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="yes" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.no.errorType]" expected="#['VALIDATION:INVALID_BOOLEAN']"/>
+      <munit-tools:assert-equals actual="#[vars.textTrue.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.yes.errorType]" expected="#['MULE:EXPRESSION']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="is-number-text-and-null">
+    <munit:execution>
+      <set-variable variableName="check" value="is-number"/>
+      <set-variable variableName="v" value="#['5']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="text" value="#[payload]"/>
+      <set-variable variableName="check" value="is-number"/>
+      <set-variable variableName="v" value="#['5.5']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="decimal" value="#[payload]"/>
+      <set-variable variableName="check" value="is-number"/>
+      <set-variable variableName="v" value="#['11']"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="tooBig" value="#[payload]"/>
+      <set-variable variableName="check" value="is-number"/>
+      <set-variable variableName="v" value="#[null]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="nothing" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.text.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.decimal.errorType]" expected="#['VALIDATION:INVALID_NUMBER']"/>
+      <munit-tools:assert-equals actual="#[vars.tooBig.description]" expected="#['11 is greater that 10']"/>
+      <munit-tools:assert-equals actual="#[vars.nothing.errorType]" expected="#['MULE:INVALID_INPUT_PARAM']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="all-collects-every-failure">
+    <munit:execution>
+      <set-variable variableName="check" value="all"/>
+      <set-variable variableName="v" value="#[{a: null, b: '', c: 'x'}]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="three" value="#[payload]"/>
+      <set-variable variableName="check" value="all"/>
+      <set-variable variableName="v" value="#[{a: null, b: 'y', c: '2'}]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="one" value="#[payload]"/>
+      <set-variable variableName="check" value="all"/>
+      <set-variable variableName="v" value="#[{a: 1, b: 'y', c: null}]"/>
+      <flow-ref name="check"/>
+      <set-variable variableName="nullNumber" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.three.errorType]" expected="#['VALIDATION:MULTIPLE']"/>
+      <munit-tools:assert-equals actual="#[vars.three.description]" expected="#['a is required\nb is required\nc must be a whole number']"/>
+      <munit-tools:assert-equals actual="#[vars.three.children]" expected="#[['NULL','BLANK_STRING','INVALID_NUMBER']]"/>
+      <munit-tools:assert-equals actual="#[vars.one.errorType]" expected="#['VALIDATION:MULTIPLE']"/>
+      <munit-tools:assert-equals actual="#[vars.one.children]" expected="#[['NULL']]"/>
+      <munit-tools:assert-equals actual="#[vars.nullNumber.errorType]" expected="#['MULE:INVALID_INPUT_PARAM']"/>
+    </munit:validation>
+  </munit:test>
+</mule>

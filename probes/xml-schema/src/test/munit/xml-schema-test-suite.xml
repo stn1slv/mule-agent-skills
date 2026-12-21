@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="xml-schema-test-suite"/>
+  <munit:test name="schema-with-include">
+    <munit:execution>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;5&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+      <set-variable variableName="valid" value="#[payload]"/>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;amount&gt;5&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.valid.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['XML-MODULE:SCHEMA_NOT_HONOURED']"/>
+      <munit-tools:assert-equals actual="#[payload.problems]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[payload.fields]" expected="#[['description','columnNumber','lineNumber']]"/>
+      <munit-tools:assert-equals actual="#[payload.description contains &quot;Check this error's Mule message for the list of problems&quot;]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="every-problem-listed">
+    <munit:execution>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;-1&lt;/amount&gt;&lt;extra/&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.problems]" expected="#[3]"/>
+      <munit-tools:assert-equals actual="#[payload.first]" expected="#[&quot;cvc-minInclusive-valid: Value '-1' is not facet-valid with respect to minInclusive '0.0' for type 'Amount'.&quot;]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="namespace-mismatch">
+    <munit:execution>
+      <set-payload value="&lt;order&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;5&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.first]" expected="#[&quot;cvc-elt.1.a: Cannot find the declaration of element 'order'.&quot;]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="malformed-input">
+    <munit:execution>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['XML-MODULE:INVALID_INPUT_XML']"/>
+      <munit-tools:assert-equals actual="#[payload.problems]" expected="#[0]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="doctype-refused-by-default">
+    <munit:execution>
+      <set-payload value="&lt;!DOCTYPE order [&lt;!ENTITY n &quot;-3&quot;&gt;]&gt;&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;&amp;n;&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+      <set-variable variableName="internal" value="#[payload]"/>
+      <set-payload value="#['&lt;!DOCTYPE order [&lt;!ENTITY n SYSTEM &quot;file://' ++ p('app.home') ++ '/entity-value.txt&quot;&gt;]&gt;&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;&amp;n;&lt;/amount&gt;&lt;/order&gt;']" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.internal.errorType]" expected="#['XML-MODULE:INVALID_INPUT_XML']"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['XML-MODULE:INVALID_INPUT_XML']"/>
+      <munit-tools:assert-equals actual="#[payload.description]" expected="#['Cannot parse input XML because it is invalid. DOCTYPE is disallowed when the feature &quot;http://apache.org/xml/features/disallow-doctype-decl&quot; set to true.']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="internal-expands-internal-entity-only">
+    <munit:execution>
+      <set-payload value="&lt;!DOCTYPE order [&lt;!ENTITY n &quot;-3&quot;&gt;]&gt;&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;&amp;n;&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-internal"/>
+      <set-variable variableName="internal" value="#[payload]"/>
+      <set-payload value="#['&lt;!DOCTYPE order [&lt;!ENTITY n SYSTEM &quot;file://' ++ p('app.home') ++ '/entity-value.txt&quot;&gt;]&gt;&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;&amp;n;&lt;/amount&gt;&lt;/order&gt;']" mimeType="application/xml"/>
+      <flow-ref name="validate-internal"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.internal.first]" expected="#[&quot;cvc-minInclusive-valid: Value '-3' is not facet-valid with respect to minInclusive '0.0' for type 'Amount'.&quot;]"/>
+      <munit-tools:assert-equals actual="#[payload.first]" expected="#[&quot;cvc-datatype-valid.1.2.1: '' is not a valid value for 'decimal'.&quot;]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="all-reads-a-local-file">
+    <munit:execution>
+      <set-payload value="#['&lt;!DOCTYPE order [&lt;!ENTITY n SYSTEM &quot;file://' ++ p('app.home') ++ '/entity-value.txt&quot;&gt;]&gt;&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;&amp;n;&lt;/amount&gt;&lt;/order&gt;']" mimeType="application/xml"/>
+      <flow-ref name="validate-all"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.first]" expected="#[&quot;cvc-minInclusive-valid: Value '-7' is not facet-valid with respect to minInclusive '0.0' for type 'Amount'.&quot;]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="dataweave-does-not-expand-entities">
+    <munit:execution>
+      <set-payload value="&lt;!DOCTYPE order [&lt;!ENTITY n &quot;3&quot;&gt;]&gt;&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;&amp;n;&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <try>
+        <flow-ref name="validate-all-then-read"/>
+        <error-handler><on-error-continue><set-payload value="#[error.errorType.identifier]"/></on-error-continue></error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload]" expected="#['EXPRESSION']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="schema-path-forms">
+    <munit:execution>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;5&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-classpath-prefix"/>
+      <set-variable variableName="classpath" value="#[payload]"/>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;id&gt;1&lt;/id&gt;&lt;amount&gt;5&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-missing-file"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.classpath.errorType]" expected="#['XML-MODULE:INVALID_SCHEMA']"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['XML-MODULE:INVALID_SCHEMA']"/>
+      <munit-tools:assert-equals actual="#[payload.description]" expected="#[&quot;Failed to load schema 'schemas/missing.xsd'. Schema 'schemas/missing.xsd' could not be found&quot;]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

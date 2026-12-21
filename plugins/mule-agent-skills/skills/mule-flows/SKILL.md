@@ -58,6 +58,7 @@ Load only the reference you need:
 | Transactions on a database, VM or JMS: `transactionalAction`, a `try` that begins one, which error handler commits or rolls back, nested transactions, a second resource, XA; a transactional listener with `redelivery-policy` and `REDELIVERY_EXHAUSTED`; what an object store, a persistent VM queue or a redelivery count keeps after a restart or redeploy | [transactions-and-restarts.md](references/transactions-and-restarts.md) |
 | SQL text and values on a database: input parameters, a table name from an expression | [database.md](references/database.md) |
 | Kafka listener, batch listener, publish, consume: ack modes and redelivery, retry and dead-letter publish, defaults that can lose records, binary headers | [kafka.md](references/kafka.md) |
+| Validating a message, a file or a reply against a JSON or XML schema (`json:validate-schema`, `xml-module:validate-schema`), DTD entities, single values with the Validation module (`validation:is-not-null`, `validation:all`), the error types they raise and what a handler can read | [validation.md](references/validation.md) |
 | A check result you do not understand | [check-ladder.md](references/check-ladder.md) |
 
 Keep the change small. Put every element in the order its schema requires: the references list the orders that are easy to get wrong.

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="json-schema-test-suite"/>
+  <munit:test name="s-none-ignores-const-and-contains-checks-format">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-none"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;kind&quot;:&quot;x&quot;,&quot;tags&quot;:[&quot;a&quot;]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="ignored" value="#[payload]"/>
+      <set-variable variableName="schemaName" value="s-none"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;createdAt&quot;:&quot;yesterday&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.ignored.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['JSON:SCHEMA_NOT_HONOURED']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="s-04-ignores-const-and-contains-checks-format">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-04"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;kind&quot;:&quot;x&quot;,&quot;tags&quot;:[&quot;a&quot;]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="ignored" value="#[payload]"/>
+      <set-variable variableName="schemaName" value="s-04"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;createdAt&quot;:&quot;yesterday&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.ignored.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['JSON:SCHEMA_NOT_HONOURED']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="s-07-enforces-const-contains-format">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;kind&quot;:&quot;x&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="const" value="#[payload.description]"/>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;tags&quot;:[&quot;a&quot;]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="contains" value="#[payload.errorType]"/>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;createdAt&quot;:&quot;yesterday&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="format" value="#[payload.description]"/>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;amount&quot;:1,&quot;kind&quot;:&quot;order&quot;,&quot;createdAt&quot;:&quot;2026-01-01T00:00:00Z&quot;,&quot;tags&quot;:[1]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.const]" expected="#['[\$.kind: must be a constant value order]']"/>
+      <munit-tools:assert-equals actual="#[vars.contains]" expected="#['JSON:SCHEMA_NOT_HONOURED']"/>
+      <munit-tools:assert-equals actual="#[vars.format]" expected="#['[\$.createdAt: yesterday is an invalid date-time]']"/>
+      <munit-tools:assert-equals actual="#[payload.ok]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="s-2020-enforces-const-contains-format">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-2020"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;kind&quot;:&quot;x&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="const" value="#[payload.description]"/>
+      <set-variable variableName="schemaName" value="s-2020"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;tags&quot;:[&quot;a&quot;]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="contains" value="#[payload.errorType]"/>
+      <set-variable variableName="schemaName" value="s-2020"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;createdAt&quot;:&quot;yesterday&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="format" value="#[payload.description]"/>
+      <set-variable variableName="schemaName" value="s-2020"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;amount&quot;:1,&quot;kind&quot;:&quot;order&quot;,&quot;createdAt&quot;:&quot;2026-01-01T00:00:00Z&quot;,&quot;tags&quot;:[1]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.const]" expected="#['[\$.kind: must be a constant value order]']"/>
+      <munit-tools:assert-equals actual="#[vars.contains]" expected="#['JSON:SCHEMA_NOT_HONOURED']"/>
+      <munit-tools:assert-equals actual="#[vars.format]" expected="#['[\$.createdAt: yesterday is an invalid date-time]']"/>
+      <munit-tools:assert-equals actual="#[payload.ok]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="s-2019-enforces-const-contains-format">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-2019"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;kind&quot;:&quot;x&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="const" value="#[payload.description]"/>
+      <set-variable variableName="schemaName" value="s-2019"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;tags&quot;:[&quot;a&quot;]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="contains" value="#[payload.errorType]"/>
+      <set-variable variableName="schemaName" value="s-2019"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;createdAt&quot;:&quot;yesterday&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="format" value="#[payload.description]"/>
+      <set-variable variableName="schemaName" value="s-2019"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;amount&quot;:1,&quot;kind&quot;:&quot;order&quot;,&quot;createdAt&quot;:&quot;2026-01-01T00:00:00Z&quot;,&quot;tags&quot;:[1]}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.const]" expected="#['[\$.kind: must be a constant value order]']"/>
+      <munit-tools:assert-equals actual="#[vars.contains]" expected="#['JSON:SCHEMA_NOT_HONOURED']"/>
+      <munit-tools:assert-equals actual="#[vars.format]" expected="#['[\$.createdAt: yesterday is an invalid date-time]']"/>
+      <munit-tools:assert-equals actual="#[payload.ok]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="s-07-description-lists-problems-payload-unreadable">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;amount&quot;:-1}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.description]" expected="#['[\$.id: is missing but it is required, \$.amount: must have a minimum value of 0]']"/>
+      <munit-tools:assert-equals actual="#[payload.payloadType]" expected="#['application/json']"/>
+      <munit-tools:assert-equals actual="#[payload.payloadReadable]" expected="#[false]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="s-none-report-in-error-message">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-none"/>
+      <set-payload value="{&quot;amount&quot;:-1}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="d" value="#[payload.description]"/>
+      <set-payload value="{&quot;amount&quot;:-1}" mimeType="application/json"/>
+      <flow-ref name="validate-draft04-report"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.d]" expected="#['Json content is not compliant with schema.\n']"/>
+      <munit-tools:assert-equals actual="#[payload map $.keyword]" expected="#[['required','minimum']]"/>
+      <munit-tools:assert-equals actual="#[payload map $.fileUri]" expected="#[[true,true]]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="malformed-input">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['JSON:INVALID_INPUT_JSON']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="duplicate-keys-last-wins">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;id&quot;:2}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="lastNumber" value="#[payload.errorType]"/>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="{&quot;id&quot;:2,&quot;id&quot;:&quot;1&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="lastText" value="#[payload]"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;,&quot;id&quot;:&quot;2&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-no-duplicates"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.lastNumber]" expected="#['JSON:SCHEMA_NOT_HONOURED']"/>
+      <munit-tools:assert-equals actual="#[vars.lastText.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['JSON:INVALID_INPUT_JSON']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="java-value-is-not-json">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-07"/>
+      <set-payload value="#[output application/java --- {id: '1'}]"/>
+      <flow-ref name="validate-by-name"/>
+      <set-variable variableName="javaValue" value="#[payload.errorType]"/>
+      <set-payload value="#[output application/json --- {id: '1'}]"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.javaValue]" expected="#['JSON:INVALID_INPUT_JSON']"/>
+      <munit-tools:assert-equals actual="#[payload.ok]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="schema-path-forms">
+    <munit:execution>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-classpath-prefix"/>
+      <set-variable variableName="classpath" value="#[payload]"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-leading-slash"/>
+      <set-variable variableName="slash" value="#[payload]"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-property-path"/>
+      <set-variable variableName="property" value="#[payload]"/>
+      <set-payload value="{&quot;id&quot;:&quot;1&quot;}" mimeType="application/json"/>
+      <flow-ref name="validate-missing-file"/>
+      <set-variable variableName="missing" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.classpath.errorType]" expected="#['JSON:SCHEMA_NOT_FOUND']"/>
+      <munit-tools:assert-equals actual="#[vars.slash.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.property.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.missing.errorType]" expected="#['JSON:SCHEMA_NOT_FOUND']"/>
+      <munit-tools:assert-equals actual="#[vars.missing.description]" expected="#['Cannot find schema [schemas/missing.json]']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="relative-ref">
+    <munit:execution>
+      <set-variable variableName="schemaName" value="s-ref"/>
+      <set-payload value="{&quot;item&quot;:{}}" mimeType="application/json"/>
+      <flow-ref name="validate-by-name"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.description]" expected="#['[\$.item.sku: is missing but it is required]']"/>
+    </munit:validation>
+  </munit:test>
+</mule>

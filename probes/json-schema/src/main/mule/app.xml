@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:json="http://www.mulesoft.org/schema/mule/json"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/json http://www.mulesoft.org/schema/mule/json/current/mule-json.xsd">
+
+  <configuration-properties file="config.yaml"/>
+
+  <!-- Each flow returns {ok: true} or what its handler saw: the error type, the description,
+       the media type of the error message's payload and whether that payload can be read. -->
+  <sub-flow name="report">
+    <set-payload value="#[{
+      errorType: error.errorType.namespace ++ ':' ++ error.errorType.identifier,
+      description: error.description,
+      payloadType: error.errorMessage.payload.^mimeType default 'none',
+      payloadReadable: dw::Runtime::try(() -> sizeOf(error.errorMessage.payload default [])).success
+    }]"/>
+  </sub-flow>
+
+  <flow name="validate-by-name">
+    <try>
+      <json:validate-schema schema="#['schemas/' ++ vars.schemaName ++ '.json']"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-draft04-report">
+    <try>
+      <json:validate-schema schema="schemas/s-none.json"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler>
+        <on-error-continue>
+          <set-payload value="#[(error.errorMessage.payload filter ($.level == 'error')) map {keyword: $.keyword, fileUri: ($.schema.loadingURI startsWith 'file:')}]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-no-duplicates">
+    <try>
+      <json:validate-schema schema="schemas/s-07.json" allowDuplicateKeys="false"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-classpath-prefix">
+    <try>
+      <json:validate-schema schema="classpath://schemas/s-07.json"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-leading-slash">
+    <try>
+      <json:validate-schema schema="/schemas/s-07.json"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <flow name="validate-property-path">
+    <try>
+      <json:validate-schema schema="${schema.orders}"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+
+  <!-- Started with every flow initialised: a schema file that does not exist does not stop the start. -->
+  <flow name="validate-missing-file">
+    <try>
+      <json:validate-schema schema="schemas/missing.json"/>
+      <set-payload value="#[{ok: true}]"/>
+      <error-handler><on-error-continue><flow-ref name="report"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+</mule>
