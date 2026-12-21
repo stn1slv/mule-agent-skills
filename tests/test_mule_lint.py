@@ -1128,6 +1128,58 @@ def test_a_cron_time_zone_that_misleads_is_a_warning(project, zone, reported):
         assert reported in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("element", "value", "reported"),
+    [
+        pytest.param("json", "schemas/order.json", None, id="json found"),
+        pytest.param("json", "/schemas/order.json", None, id="json leading slash"),
+        pytest.param("json", "schemas/missing.json", "JSON:SCHEMA_NOT_FOUND when it runs", id="json missing"),
+        pytest.param("json", "classpath://schemas/order.json", "starts with classpath:", id="json classpath"),
+        pytest.param("json", "${schema.ok}", None, id="json property found"),
+        pytest.param("json", "${schema.missing}", "(schemas/gone.json) is not in", id="json property missing"),
+        pytest.param("json", "${schema.unknown}", None, id="json unknown property"),
+        pytest.param("json", "#[vars.schema]", None, id="json expression"),
+        pytest.param("json", "https://example.com/order.json", None, id="json url"),
+        pytest.param("xml", "schemas/order.xsd, schemas/gone.xsd", "file schemas/gone.xsd", id="xml list"),
+        pytest.param("xml", "schemas/order.xsd", None, id="xml found"),
+    ],
+)
+def test_a_schema_file_the_application_does_not_hold_is_a_warning(project, element, value, reported):
+    write(project, "src/main/resources/schemas/order.json", "{}\n")
+    write(project, "src/main/resources/schemas/order.xsd", "<xs:schema/>\n")
+    properties = "schema:\n  ok: schemas/order.json\n  missing: schemas/gone.json\n"
+    write(project, "src/main/resources/config.yaml", properties)
+    operation = (
+        f'<json:validate-schema xmlns:json="http://www.mulesoft.org/schema/mule/json" schema="{value}"/>'
+        if element == "json"
+        else '<xml-module:validate-schema xmlns:xml-module="http://www.mulesoft.org/schema/mule/xml-module" '
+        f'schemas="{value}"/>'
+    )
+    config(project, f'<configuration-properties file="config.yaml"/>\n<flow name="f">\n{operation}\n</flow>')
+    found = findings(project, "schema-file")
+    assert [f["line"] for f in found] == ([4] if reported else [])
+    if reported:
+        assert reported in found[0]["message"]
+
+
+def test_a_schema_file_is_not_judged_with_an_api_specification_dependency(project):
+    pom = (project / "pom.xml").read_text(encoding="utf-8")
+    write(
+        project,
+        "pom.xml",
+        pom.replace(
+            "</dependencies>",
+            "<dependency><groupId>com.example</groupId><artifactId>orders-api</artifactId><version>1.0.0</version>"
+            "<classifier>raml</classifier><type>zip</type></dependency></dependencies>",
+        ),
+    )
+    operation = (
+        '<json:validate-schema xmlns:json="http://www.mulesoft.org/schema/mule/json" schema="schemas/missing.json"/>'
+    )
+    config(project, f'<flow name="f">\n{operation}\n</flow>')
+    assert findings(project, "schema-file") == []
+
+
 @pytest.mark.parametrize(("invalidated", "reported"), [("other", True), ("tokens", False), ("${strategy}", False)])
 def test_invalidating_a_strategy_no_cache_uses_is_a_warning(project, invalidated, reported):
     body = (
