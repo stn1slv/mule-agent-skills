@@ -1208,6 +1208,30 @@ def test_a_schema_file_is_not_judged_with_an_api_specification_dependency(projec
     assert findings(project, "schema-file") == []
 
 
+@pytest.mark.parametrize(
+    ("logger", "rule"),
+    [
+        pytest.param("<logger message=\"#[p('secure::db.password')]\"/>", "logger-secret", id="secure property"),
+        pytest.param(
+            '<logger level="DEBUG" message="#[p(\'secure::db.password\')]"/>', "logger-secret", id="secure at debug"
+        ),
+        pytest.param("<logger/>", "logger-attributes", id="no message"),
+        pytest.param('<logger level="WARN"/>', "logger-attributes", id="no message at warn"),
+        pytest.param('<logger message="#[attributes]"/>', "logger-attributes", id="attributes"),
+        pytest.param('<logger message=" #[ attributes.headers ] "/>', "logger-attributes", id="headers"),
+        pytest.param('<logger message="#[message]"/>', "logger-attributes", id="message"),
+        pytest.param('<logger level="DEBUG" message="#[attributes]"/>', None, id="attributes at debug"),
+        pytest.param('<logger level="DEBUG"/>', None, id="no message at debug"),
+        pytest.param('<logger message="#[attributes.method]"/>', None, id="one field"),
+        pytest.param('<logger message="order #[vars.orderId] received"/>', None, id="plain message"),
+    ],
+)
+def test_loggers_that_write_secrets_or_whole_attributes_are_warnings(project, logger, rule):
+    config(project, f'<flow name="f">\n{logger}\n</flow>')
+    found = findings(project, "logger-secret") + findings(project, "logger-attributes")
+    assert [(f["rule"], f["line"]) for f in found] == ([(rule, 3)] if rule else [])
+
+
 @pytest.mark.parametrize(("invalidated", "reported"), [("other", True), ("tokens", False), ("${strategy}", False)])
 def test_invalidating_a_strategy_no_cache_uses_is_a_warning(project, invalidated, reported):
     body = (
