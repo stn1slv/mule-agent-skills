@@ -46,6 +46,8 @@ Repeat for `mule-munit`, `mule-dataweave`, `mule-project` and `mule-interface` (
 
 ## Update
 
+These commands update a plugin that is already installed. If it is not, they fail with "not found" for the marketplace or the plugin: use the commands in [Install](#install).
+
 Claude Code (restart it afterwards):
 
 ```
