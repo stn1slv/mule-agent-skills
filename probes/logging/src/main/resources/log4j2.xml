@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The application's own logging configuration. The probe checks that MUnit does not use it. -->
+<Configuration>
+  <Appenders>
+    <File name="main" fileName="${sys:user.dir}/probe-logs/main.log" append="false">
+      <PatternLayout pattern="%m%n"/>
+    </File>
+  </Appenders>
+  <Loggers>
+    <Root level="INFO"><AppenderRef ref="main"/></Root>
+  </Loggers>
+</Configuration>

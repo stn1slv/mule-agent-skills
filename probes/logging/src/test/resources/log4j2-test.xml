@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Used by MUnit instead of src/main/resources/log4j2.xml. Synchronous loggers, so a test can read the files. -->
+<Configuration>
+  <Appenders>
+    <!-- One JSON object per line: PatternLayout with %enc{...}{JSON} for the values. -->
+    <File name="json" fileName="${sys:user.dir}/probe-logs/json-pattern.log" append="false" immediateFlush="true">
+      <PatternLayout pattern="{&quot;level&quot;:&quot;%p&quot;,&quot;logger&quot;:&quot;%enc{%c}{JSON}&quot;,&quot;correlationId&quot;:&quot;%X{correlationId}&quot;,&quot;processorPath&quot;:&quot;%X{processorPath}&quot;,&quot;message&quot;:&quot;%enc{%m}{JSON}&quot;}%n"/>
+    </File>
+    <!-- The two log4j JSON layouts, to show what they write on Mule 4.9. -->
+    <File name="template" fileName="${sys:user.dir}/probe-logs/json-template.log" append="false" immediateFlush="true">
+      <JsonTemplateLayout eventTemplateUri="classpath:EcsLayout.json"/>
+    </File>
+    <File name="jsonLayout" fileName="${sys:user.dir}/probe-logs/json-layout.log" append="false" immediateFlush="true">
+      <JsonLayout compact="true" eventEol="true" properties="true"/>
+    </File>
+  </Appenders>
+  <Loggers>
+    <Logger name="com.example" level="DEBUG"/>
+    <Root level="INFO">
+      <AppenderRef ref="json"/>
+      <AppenderRef ref="template"/>
+      <AppenderRef ref="jsonLayout"/>
+    </Root>
+  </Loggers>
+</Configuration>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <http:listener-config name="Listener"><http:listener-connection host="127.0.0.1" port="${http.port}"/></http:listener-config>
+  <http:request-config name="Request"><http:request-connection host="127.0.0.1" port="${http.port}"/></http:request-config>
+
+  <flow name="levels">
+    <logger message="default-level"/>
+    <logger level="DEBUG" message="debug-without-category"/>
+    <logger level="DEBUG" category="com.example.orders" message="debug-in-child-category"/>
+    <set-payload value="#[output application/java --- {id: 'O-1', amount: 5}]"/>
+    <logger message="#[payload]"/>
+    <logger message="#['as-json ' ++ write(payload, 'application/json', {indent: false})]"/>
+  </flow>
+
+  <flow name="null-in-concatenation">
+    <logger message="#['concatenated ' ++ vars.missing]"/>
+  </flow>
+
+  <flow name="null-in-template">
+    <logger message="template #[vars.missing] end"/>
+  </flow>
+
+  <flow name="api">
+    <http:listener config-ref="Listener" path="/orders"/>
+    <logger message="#[attributes]"/>
+    <logger level="INFO"/>
+    <logger message="#['headers ' ++ write(attributes.headers, 'application/json', {indent: false})]"/>
+    <set-payload value="ok"/>
+  </flow>
+
+  <flow name="call-api">
+    <http:request config-ref="Request" method="GET" path="/orders">
+      <http:headers><![CDATA[#[{'Authorization': 'Bearer TOKEN-1', 'Proxy-Authorization': 'Basic PROXY-2', 'client_secret': 'SECRET-3', 'X-Api-Key': 'HEADER-KEY-4', 'Cookie': 'session=COOKIE-5'}]]]></http:headers>
+      <http:query-params><![CDATA[#[{'apiKey': 'QUERY-KEY-6'}]]]></http:query-params>
+    </http:request>
+  </flow>
+
+  <!-- Reads a log file of the run as text, or 'NO FILE'. -->
+  <sub-flow name="read-log">
+    <set-payload value="#[dw::Runtime::try(() -> readUrl('file://' ++ p('user.dir') ++ '/probe-logs/' ++ vars.logFile, 'text/plain')).result default 'NO FILE']"/>
+  </sub-flow>
+
+  <!-- The events of json-pattern.log written by one flow, as objects. -->
+  <sub-flow name="events-of">
+    <set-variable variableName="logFile" value="json-pattern.log"/>
+    <flow-ref name="read-log"/>
+    <set-payload value="#[output application/java --- ((payload splitBy '\n') filter !isEmpty($) map read($, 'application/json')) filter ($.processorPath startsWith (vars.flow ++ '/'))]"/>
+  </sub-flow>
+</mule>

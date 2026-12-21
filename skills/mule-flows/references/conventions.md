@@ -24,7 +24,7 @@ The user's request wins over all three when it asks for something specific. A te
 | `errors.custom-namespace` | `APP` | Your own error types are `APP:SOMETHING` (or the team's namespace). A team can name one namespace or a list, such as `[APP, BUSINESS]`. When the team file sets it, `mule_lint.py` reports a `raise-error` or an `error-mapping` target in another namespace (`error-namespace`). The default `APP` only names the namespace for new types: the lint does not check it. |
 | `errors.strategy` | `propagate-in-sub-flows` | Sub-flows do not handle errors. Errors go up to the entry flow, which builds the response (rule ERR-01). |
 | `errors.response-body` | `problem-details` | Error responses carry `type`, `title`, `status`, `detail` and `correlationId` (rule ERR-02). |
-| `logging.component` | `core-logger` | Log with the core `<logger>` element. |
+| `logging.component` | `core-logger` | Log with the core `<logger>` element ([logging.md](logging.md)). |
 | `logging.correlation-id-outbound` | `always` | Outbound calls pass the correlation ID on. |
 | `resilience.http-timeout` | `from-properties` | Every HTTP request has an explicit response timeout, read from a property (rule RES-01). With `literal` a written value is enough; `default` allows the 10-second default. `mule_lint.py` reports a request that breaks it (`http-timeout`). |
 | `messaging.vm-queues` | `false` | Do not add VM queues. |

@@ -1,0 +1,37 @@
+# Logging with the core logger and log4j2
+
+This page covers the core `<logger>` element and log4j2. A team that uses another logger module names it in `mule-conventions.yaml` (`logging.component`); follow the team's own rules for it.
+
+"Measured" below means Mule 4.9.22 with HTTP connector 1.11.1 and MUnit 3.7.5. The probe `logging` repeats it.
+
+## The logger element
+
+- **Always set `message`.** A logger without one writes the whole message: the payload (a stream shows only as an object reference) and all attributes. Measured.
+- **Set `category`.** The default level is `INFO`, and the default category is `org.mule.runtime.core.internal.processor.LoggerMessageProcessor`, the same for every logger of every application. With a category such as `com.example.orders`, log4j2 can change the level of one application or one flow. A level on a parent category applies to its children. Measured: with `com.example` at `DEBUG`, a `DEBUG` logger with `category="com.example.orders"` wrote its line, and a `DEBUG` logger without a category wrote nothing.
+- **Write optional values with the template form.** `message="order #[vars.orderId] received"` wrote `order null received` when the variable was missing. `message="#['order ' ++ vars.orderId]"` failed with `MULE:EXPRESSION`, so a logger stopped a flow that would otherwise have worked. Measured.
+- **Write Java values as JSON.** A logger of an `application/java` value wrote its Java text, such as `{id=O-1, amount=5}`. Use `#[write(payload, 'application/json', {indent: false})]` or select the fields you need. Measured.
+- A logger whose level is off does not evaluate its message, and a logger of `#[payload]` at an enabled level reads a stream that can be read once: [flows-and-properties.md](flows-and-properties.md).
+- Loggers cannot be mocked in MUnit, and a `verify-call` on a logger proves little: see the `mule-munit` skill.
+
+## What not to log
+
+- **Whole attributes, headers or query parameters.** Measured with an HTTP listener request: the text of `#[attributes]`, and of a logger without a message, showed `authorization`, `proxy-authorization` and `client_secret` as `****`. It showed an `x-api-key` header, a cookie and an `apiKey` query parameter in clear text. `write(attributes.headers, 'application/json')` showed the `Authorization` token too. Log the fields you need, such as the method, the path and the correlation ID.
+- **Secrets.** Never put a secure property, a password, a token or an API key in a logger. The log gets the value as it is.
+- **Whole payloads at `INFO` or above.** They can hold personal data and can be large. Log identifiers and counts. A payload logger at `DEBUG` writes everything as soon as someone sets the category to `DEBUG` in production, so keep even those to fields where you can.
+- `mule_lint.py` warns about a logger that reads a `secure::` property (`logger-secret`), and about a logger at `INFO` or above without a message, or whose message is only `#[message]`, `#[attributes]`, `#[attributes.headers]` or `#[attributes.queryParams]` (`logger-attributes`).
+
+## What to log
+
+- One line when a flow starts work on an input, with its identifier; one line when it ends, with the result in a few fields; one line in each error handler, with `error.errorType`, `error.description` and the identifier.
+- The correlation ID in every line. log4j2 gets it from the logging context: `%X{correlationId}` in a pattern wrote the event's correlation ID, and `%X{processorPath}` the place of the logger, such as `get-order-flow/processors/2`. Measured. A pattern you write yourself needs these keys, or the lines cannot be joined to one request. How the ID travels to other applications: [http-and-apikit.md](http-and-apikit.md).
+
+## log4j2 configuration
+
+- The application's configuration is `src/main/resources/log4j2.xml`. MUnit uses `src/test/resources/log4j2-test.xml` when it exists. Measured: with both files, only the test file's appenders wrote; the file of the main configuration was never created.
+- **JSON lines.** Measured in MUnit: `JsonTemplateLayout` failed with "invalid element", and `JsonLayout` failed with `NoClassDefFoundError` for a Jackson class, also with `log4j-layout-template-json` added to `pom.xml`. log4j logged an `ERROR` at start, the application started, and both appenders wrote only the bare message. Whether a deployed runtime behaves the same was not measured. A `PatternLayout` that encodes each value worked: every line was valid JSON, also for messages with line breaks:
+
+```xml
+<PatternLayout pattern="{&quot;time&quot;:&quot;%d{ISO8601}&quot;,&quot;level&quot;:&quot;%p&quot;,&quot;logger&quot;:&quot;%enc{%c}{JSON}&quot;,&quot;correlationId&quot;:&quot;%X{correlationId}&quot;,&quot;processorPath&quot;:&quot;%X{processorPath}&quot;,&quot;message&quot;:&quot;%enc{%m}{JSON}&quot;}%n"/>
+```
+
+- Where the platform keeps the log (CloudHub, CloudHub 2.0, Runtime Fabric), log forwarding, and asynchronous loggers were not measured here. Check the platform documentation before you change the appenders of a deployed application.
