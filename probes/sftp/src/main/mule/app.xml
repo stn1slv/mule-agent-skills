@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+
+  <!-- The tests start a local SFTP server (Apache SSHD, see src/main/java) on the port that Maven reserved. -->
+  <sftp:config name="Sftp">
+    <sftp:connection host="127.0.0.1" port="${sftp.port}" username="probe" password="probe" workingDir="/"/>
+  </sftp:config>
+  <sftp:config name="SftpWork">
+    <sftp:connection host="127.0.0.1" port="${sftp.port}" username="probe" password="probe" workingDir="/work"/>
+  </sftp:config>
+  <sftp:config name="SftpWrongPassword">
+    <sftp:connection host="127.0.0.1" port="${sftp.port}" username="probe" password="wrong" workingDir="/"/>
+  </sftp:config>
+
+  <!-- vars.op names the operation; vars.path, vars.target and vars.content are its values. The flow returns
+       what the operation gave, or the error type and description that the handler saw. -->
+  <flow name="op">
+    <try>
+      <choice>
+        <when expression="#[vars.op == 'read']">
+          <sftp:read config-ref="Sftp" path="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {content: payload as String, mime: payload.^mimeType}]"/>
+        </when>
+        <when expression="#[vars.op == 'read-as-json']">
+          <sftp:read config-ref="Sftp" path="#[vars.path]" outputMimeType="application/json"/>
+          <set-payload value="#[output application/java --- {id: payload.id, mime: payload.^mimeType}]"/>
+        </when>
+        <when expression="#[vars.op == 'read-in-work']">
+          <sftp:read config-ref="SftpWork" path="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {content: payload as String}]"/>
+        </when>
+        <when expression="#[vars.op == 'write']">
+          <sftp:write config-ref="Sftp" path="#[vars.path]"><sftp:content>#[vars.content]</sftp:content></sftp:write>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'write-no-parents']">
+          <sftp:write config-ref="Sftp" path="#[vars.path]" createParentDirectories="false"><sftp:content>#[vars.content]</sftp:content></sftp:write>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'write-append']">
+          <sftp:write config-ref="Sftp" path="#[vars.path]" mode="APPEND"><sftp:content>#[vars.content]</sftp:content></sftp:write>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'write-create-new']">
+          <sftp:write config-ref="Sftp" path="#[vars.path]" mode="CREATE_NEW"><sftp:content>#[vars.content]</sftp:content></sftp:write>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'move']">
+          <sftp:move config-ref="Sftp" sourcePath="#[vars.path]" targetPath="#[vars.target]"/>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'move-overwrite']">
+          <sftp:move config-ref="Sftp" sourcePath="#[vars.path]" targetPath="#[vars.target]" overwrite="true"/>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'delete']">
+          <sftp:delete config-ref="Sftp" path="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'list']">
+          <sftp:list config-ref="Sftp" directoryPath="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {payloads: (payload map ($.payload as String)) orderBy $, directories: (payload filter $.attributes.directory) map $.attributes.path}]"/>
+        </when>
+        <when expression="#[vars.op == 'list-recursive']">
+          <sftp:list config-ref="Sftp" directoryPath="#[vars.path]" recursive="true"/>
+          <set-payload value="#[output application/java --- {paths: (payload map $.attributes.path) orderBy $}]"/>
+        </when>
+        <when expression="#[vars.op == 'read-wrong-password']">
+          <sftp:read config-ref="SftpWrongPassword" path="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {ok: true}]"/>
+        </when>
+        <when expression="#[vars.op == 'read-then-delete']">
+          <sftp:read config-ref="Sftp" path="#[vars.path]"/>
+          <sftp:delete config-ref="Sftp" path="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {content: payload as String}]"/>
+        </when>
+        <when expression="#[vars.op == 'read-then-move']">
+          <sftp:read config-ref="Sftp" path="#[vars.path]"/>
+          <sftp:move config-ref="Sftp" sourcePath="#[vars.path]" targetPath="#[vars.target]"/>
+          <set-payload value="#[output application/java --- {content: payload as String}]"/>
+        </when>
+      </choice>
+      <error-handler>
+        <on-error-continue>
+          <set-payload value="#[output application/java --- {errorType: error.errorType.namespace ++ ':' ++ error.errorType.identifier, description: error.description}]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <!-- Listeners, started only by the listener test. Each records the path of every file it receives. -->
+  <flow name="listen-without-post-action">
+    <sftp:listener config-ref="Sftp" directory="l1"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+  <flow name="listen-move-inside">
+    <sftp:listener config-ref="Sftp" directory="l2" moveToDirectory="l2/done"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+  <flow name="listen-fails-auto-delete">
+    <sftp:listener config-ref="Sftp" directory="l3" autoDelete="true"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+    <raise-error type="APP:FAILED"/>
+  </flow>
+  <flow name="listen-move-name-taken">
+    <sftp:listener config-ref="Sftp" directory="l4" moveToDirectory="l4done"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+</mule>

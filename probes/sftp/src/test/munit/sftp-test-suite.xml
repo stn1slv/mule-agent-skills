@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="sftp-test-suite"/>
+  <!-- A listener stops the test when its folder does not exist, so the folders are made first. -->
+  <munit:before-suite name="start-server">
+    <set-payload value="#[java!com::example::probe::SftpServer::start(p('sftp.root'), p('sftp.port')) ++ java!com::example::probe::SftpServer::mkdir('l1') ++ java!com::example::probe::SftpServer::mkdir('l2') ++ java!com::example::probe::SftpServer::mkdir('l3') ++ java!com::example::probe::SftpServer::mkdir('l4')]"/>
+  </munit:before-suite>
+  <munit:after-suite name="stop-server">
+    <set-payload value="#[java!com::example::probe::SftpServer::stop()]"/>
+  </munit:after-suite>
+  <munit:test name="error-types">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('e/a.txt', 'A') ++ java!com::example::probe::SftpServer::put('e/m.txt', 'M') ++ java!com::example::probe::SftpServer::put('e/t/m.txt', 'old')]"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="e/nope.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="readMissing" value="#[payload]"/>
+      <set-variable variableName="op" value="list"/>
+      <set-variable variableName="path" value="e/nodir"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="listMissing" value="#[payload]"/>
+      <set-variable variableName="op" value="delete"/>
+      <set-variable variableName="path" value="e/nope.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="deleteMissing" value="#[payload]"/>
+      <set-variable variableName="op" value="write-no-parents"/>
+      <set-variable variableName="path" value="e/newdir/f.txt"/>
+      <set-variable variableName="content" value="x"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="noParents" value="#[payload]"/>
+      <set-variable variableName="op" value="write-create-new"/>
+      <set-variable variableName="path" value="e/a.txt"/>
+      <set-variable variableName="content" value="x"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="createNew" value="#[payload]"/>
+      <set-variable variableName="op" value="move"/>
+      <set-variable variableName="path" value="e/m.txt"/>
+      <set-variable variableName="target" value="e/t"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="moveNameTaken" value="#[payload]"/>
+      <set-variable variableName="op" value="read-wrong-password"/>
+      <set-variable variableName="path" value="e/a.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="wrongPassword" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.readMissing.errorType]" expected="#['SFTP:ILLEGAL_PATH']"/>
+      <munit-tools:assert-equals actual="#[vars.readMissing.description]" expected="#['Path \'/e/nope.txt\' doesn\'t exist']"/>
+      <munit-tools:assert-equals actual="#[vars.listMissing.errorType]" expected="#['SFTP:ILLEGAL_PATH']"/>
+      <munit-tools:assert-equals actual="#[vars.deleteMissing.errorType]" expected="#['SFTP:ILLEGAL_PATH']"/>
+      <munit-tools:assert-equals actual="#[vars.noParents.errorType]" expected="#['SFTP:ILLEGAL_PATH']"/>
+      <munit-tools:assert-equals actual="#[vars.createNew.errorType]" expected="#['SFTP:FILE_ALREADY_EXISTS']"/>
+      <munit-tools:assert-equals actual="#[vars.moveNameTaken.errorType]" expected="#['SFTP:FILE_ALREADY_EXISTS']"/>
+      <munit-tools:assert-equals actual="#[vars.moveNameTaken.description]" expected="#[&quot;'/e/m.txt' cannot be renamed because '/e/t/m.txt' already exists&quot;]"/>
+      <munit-tools:assert-equals actual="#[vars.wrongPassword.errorType]" expected="#['SFTP:INVALID_CREDENTIALS']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="write-defaults">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('w/a.txt', 'A') ++ java!com::example::probe::SftpServer::put('w/m.txt', 'new') ++ java!com::example::probe::SftpServer::put('w/t/m.txt', 'old')]"/>
+      <set-variable variableName="op" value="write"/>
+      <set-variable variableName="path" value="w/a.txt"/>
+      <set-variable variableName="content" value="A2"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="w/a.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="overwritten" value="#[payload]"/>
+      <set-variable variableName="op" value="write-append"/>
+      <set-variable variableName="path" value="w/a.txt"/>
+      <set-variable variableName="content" value="+"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="w/a.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="appended" value="#[payload]"/>
+      <set-variable variableName="op" value="write"/>
+      <set-variable variableName="path" value="w/new/sub/f.txt"/>
+      <set-variable variableName="content" value="x"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="w/new/sub/f.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="parents" value="#[payload]"/>
+      <set-variable variableName="op" value="move-overwrite"/>
+      <set-variable variableName="path" value="w/m.txt"/>
+      <set-variable variableName="target" value="w/t"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="w/t/m.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="moved" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.overwritten.content]" expected="#['A2']"/>
+      <munit-tools:assert-equals actual="#[vars.appended.content]" expected="#['A2+']"/>
+      <munit-tools:assert-equals actual="#[vars.parents.content]" expected="#['x']"/>
+      <munit-tools:assert-equals actual="#[vars.moved.content]" expected="#['new']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="media-types">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('mt/a.txt', 'A') ++ java!com::example::probe::SftpServer::put('mt/b.dat', '{&quot;id&quot;:7}')]"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="mt/a.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="txt" value="#[payload]"/>
+      <set-variable variableName="op" value="read"/>
+      <set-variable variableName="path" value="mt/b.dat"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="dat" value="#[payload]"/>
+      <set-variable variableName="op" value="read-as-json"/>
+      <set-variable variableName="path" value="mt/b.dat"/>
+      <flow-ref name="op"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.txt.mime]" expected="#['text/plain']"/>
+      <munit-tools:assert-equals actual="#[vars.dat.mime]" expected="#['application/octet-stream']"/>
+      <munit-tools:assert-equals actual="#[payload.id]" expected="#[7]"/>
+      <munit-tools:assert-equals actual="#[payload.mime]" expected="#['application/json']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="working-directory">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('work/r.txt', 'R')]"/>
+      <set-variable variableName="op" value="read-in-work"/>
+      <set-variable variableName="path" value="r.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="relative" value="#[payload]"/>
+      <set-variable variableName="op" value="read-in-work"/>
+      <set-variable variableName="path" value="/work/r.txt"/>
+      <flow-ref name="op"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.relative.content]" expected="#['R']"/>
+      <munit-tools:assert-equals actual="#[payload.content]" expected="#['R']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="list-gives-paths">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('ls/a.txt', 'A') ++ java!com::example::probe::SftpServer::put('ls/b.dat', 'B') ++ java!com::example::probe::SftpServer::put('ls/sub/c.txt', 'C')]"/>
+      <set-variable variableName="op" value="list"/>
+      <set-variable variableName="path" value="ls"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="flat" value="#[payload]"/>
+      <set-variable variableName="op" value="list-recursive"/>
+      <set-variable variableName="path" value="ls"/>
+      <flow-ref name="op"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.flat.payloads]" expected="#[['/ls/a.txt', '/ls/b.dat', '/ls/sub']]"/>
+      <munit-tools:assert-equals actual="#[vars.flat.directories]" expected="#[['/ls/sub']]"/>
+      <munit-tools:assert-equals actual="#[payload.paths]" expected="#[['/ls/a.txt', '/ls/b.dat', '/ls/sub', '/ls/sub/c.txt']]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="stream-read-after-delete-or-move">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('rd/r.txt', 'R') ++ java!com::example::probe::SftpServer::put('rm/r.txt', 'R')]"/>
+      <set-payload value="#[java!com::example::probe::SftpServer::mkdir('rmdone')]"/>
+      <set-variable variableName="op" value="read-then-delete"/>
+      <set-variable variableName="path" value="rd/r.txt"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="deleted" value="#[payload]"/>
+      <set-variable variableName="op" value="read-then-move"/>
+      <set-variable variableName="path" value="rm/r.txt"/>
+      <set-variable variableName="target" value="rmdone"/>
+      <flow-ref name="op"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.deleted.errorType]" expected="#['MULE:EXPRESSION']"/>
+      <munit-tools:assert-equals actual="#[vars.deleted.description contains 'was read but does not exist anymore']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.errorType]" expected="#['MULE:EXPRESSION']"/>
+      <munit-tools:assert-equals actual="#[payload.description contains 'was read but does not exist anymore']" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="move-into-missing-folder">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('mm/y.txt', 'Y')]"/>
+      <set-variable variableName="op" value="move"/>
+      <set-variable variableName="path" value="mm/y.txt"/>
+      <set-variable variableName="target" value="mm-new"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="moved" value="#[payload]"/>
+      <set-payload value="#[{sourceStays: java!com::example::probe::SftpServer::exists('mm/y.txt'), copyInTarget: java!com::example::probe::SftpServer::exists('mm-new/y.txt')}]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.moved.ok]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.sourceStays]" expected="#[false]"/>
+      <munit-tools:assert-equals actual="#[payload.copyInTarget]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="listener-post-actions">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="listen-without-post-action"/>
+      <munit:enable-flow-source value="listen-move-inside"/>
+      <munit:enable-flow-source value="listen-fails-auto-delete"/>
+      <munit:enable-flow-source value="listen-move-name-taken"/>
+    </munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('l1/f.txt', '1') ++ java!com::example::probe::SftpServer::put('l2/f.txt', '2') ++ java!com::example::probe::SftpServer::put('l3/f.txt', '3') ++ java!com::example::probe::SftpServer::put('l4done/f.txt', 'old') ++ java!com::example::probe::SftpServer::put('l4/f.txt', '4')]"/>
+      <munit-tools:sleep time="3000"/>
+      <set-payload value="#[{without: java!com::example::probe::SftpServer::count('/l1/f.txt'), movedAgain: java!com::example::probe::SftpServer::count('/l2/done/f.txt'), failedReads: java!com::example::probe::SftpServer::count('/l3/f.txt'), failedDeleted: !java!com::example::probe::SftpServer::exists('l3/f.txt'), nameTaken: java!com::example::probe::SftpServer::count('/l4/f.txt'), nameTakenStays: java!com::example::probe::SftpServer::exists('l4/f.txt')}]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.without &gt;= 5]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.movedAgain &gt;= 2]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.failedReads]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[payload.failedDeleted]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.nameTaken &gt;= 5]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[payload.nameTakenStays]" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
