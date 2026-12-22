@@ -1,0 +1,8 @@
+{
+  "description": "The output type of ee:set-variable scripts and inline expressions without an output directive, with an XML and a JSON payload, on Mule 4.9.22.",
+  "claims": [
+    "skills/mule-flows/references/flows-and-properties.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

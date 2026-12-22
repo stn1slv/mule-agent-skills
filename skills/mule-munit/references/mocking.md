@@ -62,6 +62,8 @@ Give the mock the attributes that the flow reads after the call. Measured on Mul
 
 So a flow that branches on `attributes.statusCode` or reads a response header gets `null` from a mock without attributes. After a `then-call` mock whose flow sets only the payload, it reads the attributes of the incoming request instead. When the flow under test reads response attributes after the call, use `then-return` with `attributes`, or a stub flow when each call needs a different answer and response attributes.
 
+It works the other way too: `then-return` with `attributes` and no `payload` set the payload to `null`, so give both. With `variables` only, the payload stayed as it was (Mule 4.9.22, MUnit 3.7.5).
+
 ### A flow-ref or operation with target
 
 When the processor you mock writes its result to a variable (`target="order"`), the mock must return that variable. A mocked payload never reaches it. Measured on `<flow-ref name="fetch-order" target="order"/>`:
@@ -73,7 +75,7 @@ When the processor you mock writes its result to a variable (`target="order"`), 
   </munit-tools:with-attributes>
   <munit-tools:then-return>
     <munit-tools:variables>
-      <munit-tools:variable key="order" value="#[readUrl('classpath://testdata/get-order/order-open.json')]"/>
+      <munit-tools:variable key="order" value="#[readUrl('classpath://testdata/get-order/order-open.json', 'application/json')]"/>
     </munit-tools:variables>
   </munit-tools:then-return>
 </munit-tools:mock-when>
@@ -103,7 +105,7 @@ The `mock-when` goes in `munit:behavior` as usual; the answer flow is a normal f
 An answer flow cannot end a sequence with a typed error. Measured on Mule 4.9.9 with MUnit 3.4.0, in a loop that must get a record and then an empty `kafka:consume` poll (`KAFKA:NOT_FOUND`):
 
 - `raise-error type="KAFKA:NOT_FOUND"` in the answer flow stops the application start: "Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists". `raise-error` refuses a connector namespace; an application namespace such as `APP` works, and so does a core `MULE` type such as `MULE:RETRY_EXHAUSTED` (measured).
-- Any error that leaves the answer flow reaches the flow under test as `MULE:UNKNOWN`. This was measured for `raise-error type="APP:TOPIC_EMPTY"` and for a mocked `kafka:consume` with `typeId="KAFKA:NOT_FOUND"` inside the answer flow.
+- A typed error of the answer flow loses its type: `raise-error type="APP:TOPIC_EMPTY"` and a mocked `kafka:consume` with `typeId="KAFKA:NOT_FOUND"` both reached the flow under test as `MULE:UNKNOWN`. A DataWeave error in the answer flow arrived as `MULE:EXPRESSION` (Mule 4.9.22, MUnit 3.7.5), so check the answer flow before you look for that error in the application.
 
 So test each answer in its own test: one test where the mock returns a record, and one where `then-return` gives the error (see "Errors" below). Do not change the application, for example with an `error-mapping`, only to make a sequence test possible.
 
@@ -115,18 +117,20 @@ So test each answer in its own test: one test where the mock returns a record, a
 </munit-tools:then-return>
 ```
 
-Return the error the connector raises, not the application's own type. The processor's `error-mapping` still applies to a mocked error. Measured: with `<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>` on the request, the test received `APP:ORDER_NOT_FOUND`. A test that expected `HTTP:NOT_FOUND` failed (`expected:<[HTTP:]NOT_FOUND> but was:<[APP:ORDER_]NOT_FOUND>`). So a mocked error also tests the mapping.
+For an `http:request`, return the error the connector raises, not the application's own type. The `error-mapping` of an `http:request` still applies to a mocked error. Measured: with `<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>` on the request, the test received `APP:ORDER_NOT_FOUND`. A test that expected `HTTP:NOT_FOUND` failed (`expected:<[HTTP:]NOT_FOUND> but was:<[APP:ORDER_]NOT_FOUND>`). So a mocked error also tests the mapping of an `http:request`.
+
+This did not hold for `os:retrieve`. Measured on Mule 4.9.22 with MUnit 3.7.5: with `<error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:MAPPED"/>` on an `os:retrieve`, a mock with `typeId="OS:KEY_NOT_FOUND"` gave `OS:KEY_NOT_FOUND`, and the real operation gave `APP:MAPPED`. MUnit's code (3.7.5) names only `http:request` for this, so expect the same for every other connector (not measured). For another connector, let the mock return the mapped type, and do not change the application. Such a test does not check the mapping itself: compare its `sourceType` with the connector's error types.
 
 Two limits, measured:
 
 - **A type the connector does not declare is not a mock of it.** The HTTP connector has no `HTTP:CONFLICT` (see the mule-flows error-handling reference). A mock with `typeId="HTTP:CONFLICT"` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause. Do not change the application to handle what such a mock raises.
-- **A mocked error has no `errorMessage`.** With `typeId="HTTP:NOT_FOUND"`, `error.errorMessage` was empty, also when the `then-return` had `<munit-tools:attributes value="#[{statusCode: 409}]"/>`. A handler that reads `error.errorMessage.attributes.statusCode` or the error body cannot be reached this way. Test it with a stub that answers with that status (see "One test without a mock" below), or make the flow branch on the status code, so that a normal mocked response with `statusCode` in its attributes reaches the branch.
+- **An error mocked with `typeId` has no `errorMessage`.** With `typeId="HTTP:NOT_FOUND"`, `error.errorMessage` was empty, also when the `then-return` had `<munit-tools:attributes value="#[{statusCode: 409}]"/>`. A handler that reads `error.errorMessage.attributes.statusCode` or the error body cannot be reached this way. Test it with a stub that answers with that status (see "One test without a mock" below), or make the flow branch on the status code, so that a normal mocked response with `statusCode` in its attributes reaches the branch.
 
 Do not mock `apikit:router`. The test then skips the routing, the request validation of the specification and the status the router sets, such as 204, and the mocked answer can show a response shape that the API never sends.
 
 ### Calls whose response is not used
 
-When the flow ignores the response, as with a notification, mock without `then-return`. The event goes on unchanged. Measured: the payload before and after the mocked request was the same.
+A mock without `then-return` leaves the event unchanged. A real `http:request` without `target` replaces the payload and the attributes with the response. Measured on Mule 4.9.22 with MUnit 3.7.5: after a notification call, the next step read `ack` from the real request and the old payload with the mock, so a flow that loses its data there passes the test. Use a mock without `then-return` only when the request has a `target`, or when nothing after it reads the payload or the attributes. Otherwise return a payload that differs from the one before the call.
 
 ## spy
 
@@ -143,7 +147,7 @@ A spy runs assertions right before or after a processor, without changing it. Us
 </munit-tools:spy>
 ```
 
-`munit-tools:after-call` checks the state after the processor ran.
+`munit-tools:after-call` checks the state after the processor ran without an error. When the processor failed, MUnit skipped the assertions in `after-call`, and the test passed (Mule 4.9.22, MUnit 3.7.5).
 
 A spy sees the event, not the parameters of the processor. In the `before-call` of an `http:request`, it cannot see the headers or the body that the request builds in `http:headers` and `http:body`. Check those with a stub (see "One test without a mock").
 
@@ -190,7 +194,7 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
 - Point the application's request configuration at the stub in the test environment's property file: host `localhost`, the stub's port, and protocol `HTTP` (the stub listener has no TLS, so a request configuration that uses `HTTPS` must read its protocol from a property). Add the stub's port to the dynamic ports in `pom.xml` (`<dynamicPort>orders.sys.port</dynamicPort>`).
 - Enable the stub flow in the test with `munit:enable-flow-source`, next to the flows under test.
 - One stub flow can serve several operations: route on the path or on the header that selects the operation. Header names arrive in lower case, such as `attributes.headers.soapaction` (measured; `attributes.headers.SOAPAction` matched too).
-- To fail one operation while the others succeed, let the stub answer an error status for that operation only. Measured: two operations went through one shared `http:request` in a sub-flow, and the stub answered 500 only for the second one. The first operation succeeded. The second one, inside `until-successful` with `maxRetries="1"`, ended with `MULE:RETRY_EXHAUSTED` after 2 attempts (`verify-call` counted 3 calls). A mock cannot do this: every call of the shared `http:request` matches the same `mock-when`, and an error from a `then-call` flow arrives as `MULE:UNKNOWN`. The other way is to call the flow that holds that one call, or its retry scope, directly with `flow-ref`, with the shared request mocked to return the error. Calling only the shared sub-flow skips the retry scope of the caller.
+- To fail one operation while the others succeed, let the stub answer an error status for that operation only. Measured: two operations went through one shared `http:request` in a sub-flow, and the stub answered 500 only for the second one. The first operation succeeded. The second one, inside `until-successful` with `maxRetries="1"`, ended with `MULE:RETRY_EXHAUSTED` after 2 attempts (`verify-call` counted 3 calls). One `mock-when` on `doc:name` matches every call of the shared `http:request`. When the request takes its `path` from an expression, a mock can separate the calls: measured on Mule 4.9.22 with MUnit 3.7.5, two mocks that also matched `attributeName="path"` with `/a` and with `/b` gave the first call a payload and the second one an error. When the calls differ only in a header or the body, use the stub. The other way is to call the flow that holds that one call, or its retry scope, directly with `flow-ref`, with the shared request mocked to return the error. Calling only the shared sub-flow skips the retry scope of the caller.
 - The status expression starts with `output application/java ---`, as above. Without it, an expression that reads `attributes` and a JSON body fails with "Unable to infer a output media type", so the stub does not answer as planned.
 - Compute the stub's status in its own step, as above. Inside one `ee:transform`, a variable script reads the incoming payload, not the payload the transform builds.
 - As for any test you are not sure about, you can check that it fails for a wrong request: in a copy of the project outside it, change one value the stub expects and run the test alone there with `--project` set to the copy. Never make that change in the project itself (see the skill's step on tests that can fail).

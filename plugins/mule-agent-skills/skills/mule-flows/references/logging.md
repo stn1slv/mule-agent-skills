@@ -23,7 +23,7 @@ This page covers the core `<logger>` element and log4j2. A team that uses anothe
 
 ## What to log
 
-- One line when a flow starts work on an input, with its identifier; one line when it ends, with the result in a few fields; one line in each error handler, with `error.errorType`, `error.description` and the identifier.
+- One line when a flow starts work on an input, with its identifier; one line when it ends, with the result in a few fields; one line in each error handler, with `error.errorType`, `error.description` and the identifier. The description of a DataWeave error can hold the value that failed (measured with `dw_run.py`: "Cannot coerce String (<the value>) to Number"), so where payloads hold personal data, leave the description out or log it at `DEBUG`.
 - The correlation ID in every line. log4j2 gets it from the logging context: `%X{correlationId}` in a pattern wrote the event's correlation ID, and `%X{processorPath}` the place of the logger, such as `get-order-flow/processors/2`. Measured. A pattern you write yourself needs these keys, or the lines cannot be joined to one request. How the ID travels to other applications: [http-and-apikit.md](http-and-apikit.md).
 
 ## log4j2 configuration

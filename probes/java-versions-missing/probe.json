@@ -1,0 +1,12 @@
+{
+  "description": "mule-maven-plugin 4.10.3 fails the build when mule-artifact.json has minMuleVersion 4.9.0 and no javaSpecificationVersions; the finding holds the plugin's message.",
+  "claims": [
+    "skills/mule-project/references/pom-and-artifact.md",
+    "skills/mule-project/scripts/project_check.py"
+  ],
+  "check": "validate",
+  "status": "errors",
+  "findings": [
+    "does not support the Java version(s)"
+  ]
+}

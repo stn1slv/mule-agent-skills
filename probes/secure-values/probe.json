@@ -1,0 +1,8 @@
+{
+  "description": "Secure configuration properties 1.3.0: a value encrypted from printf and from echo (line feed stays), a plain value, p() without the prefix, and a value with a fixed vector read with useRandomIVs=\"true\", which loses its first 16 bytes.",
+  "claims": [
+    "skills/mule-project/references/secure-properties.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

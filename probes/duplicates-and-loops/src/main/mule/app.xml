@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:json="http://www.mulesoft.org/schema/mule/json"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/json http://www.mulesoft.org/schema/mule/json/current/mule-json.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <os:object-store name="ids" persistent="false"/>
+  <flow name="bad-id-expression"><try><idempotent-message-validator idExpression="#[vars.text as Number]"/><set-payload value="#['passed']"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="stored-value"><idempotent-message-validator idExpression="#[vars.id]" objectStore="ids"/><os:retrieve key="#[vars.id]" objectStore="ids"/></flow>
+  <flow name="after-stop"><os:store key="A9" objectStore="ids"><os:value>#['x']</os:value></os:store><try><idempotent-message-validator idExpression="#['A9']" objectStore="ids"/><set-payload value="#['processed']"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="map-payload"><set-variable variableName="n" value="#[0]"/><try><foreach><set-variable variableName="n" value="#[vars.n + 1]"/></foreach><set-payload value="#['no error']"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="map-expression"><set-variable variableName="n" value="#[0]"/><foreach collection="#[vars.m]"><set-variable variableName="n" value="#[vars.n + 1]"/></foreach></flow>
+  <flow name="trailing-text"><try><json:validate-schema schema="schemas/a.json"/><set-payload value="#['valid']"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+</mule>

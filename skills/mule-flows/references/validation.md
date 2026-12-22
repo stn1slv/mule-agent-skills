@@ -27,7 +27,7 @@ The attribute that names the input differs: `json:validate-schema` takes `schema
 | Type | When |
 |---|---|
 | `JSON:SCHEMA_NOT_HONOURED` | The document is JSON but breaks the schema. |
-| `JSON:INVALID_INPUT_JSON` | The payload is not JSON, or it has a duplicate key while `allowDuplicateKeys="false"`. A Java value counts too: measured, `{id: '1'}` written with `output application/java` failed even when it matched the schema. Validate JSON text, for example from `output application/json`. |
+| `JSON:INVALID_INPUT_JSON` | The payload is not JSON, or it has a duplicate key while `allowDuplicateKeys="false"`. A Java value counts too: measured, `{id: '1'}` written with `output application/java` failed even when it matched the schema. Validate JSON text, for example from `output application/json`. Text after a complete document is not checked: measured on Mule 4.9.22 with JSON module 2.5.11, `{"a": 1} oops` and `{"a": 1}{"b": 2}` passed. |
 | `JSON:SCHEMA_NOT_FOUND` | The schema file cannot be found (see "The schema path" below). |
 
 **What the handler can read.** Use `error.description`. With draft-07 or later it lists every problem. Measured on 2.5.11: `[$.id: is missing but it is required, $.amount: must have a minimum value of 0]`. On 2.5.4 the same problem read `[$: required property 'id' not found, ...]`, so do not parse the text: it changes between module versions.

@@ -54,6 +54,19 @@ public class SftpServer {
 
   public static String mkdir(String path) throws Exception { Files.createDirectories(root.resolve(path)); return path; }
 
+  /** Creates a file whose modified time is one hour back. */
+  public static String putOld(String path, String content) throws Exception {
+    Path temp = Files.createTempFile("probe", ".tmp");
+    Files.write(temp, content.getBytes("UTF-8"));
+    Files.setLastModifiedTime(temp, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 3600000L));
+    Path target = root.resolve(path);
+    Files.createDirectories(target.getParent());
+    Files.move(temp, target);
+    return path;
+  }
+
+  public static int countPrefix(String prefix) { int n = 0; for (String s : seen) if (s.startsWith(prefix)) n++; return n; }
+
   public static boolean exists(String path) { return Files.exists(root.resolve(path)); }
 
   public static String record(String what) { seen.add(what); return what; }

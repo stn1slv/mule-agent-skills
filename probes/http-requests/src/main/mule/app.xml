@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="0.0.0.0" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <http:request-config name="basic"><http:request-connection host="localhost" port="${http.port}"><http:authentication><http:basic-authentication username="user" password="test" preemptive="true"/></http:authentication></http:request-connection><http:default-headers><http:default-header key="x-api-key" value="k"/></http:default-headers></http:request-config>
+  <apikit:config name="api" api="api/items.json" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+  <flow name="api-main"><http:listener config-ref="listener" path="/api/*"><http:response statusCode="#[vars.httpStatus default 299]"/></http:listener><apikit:router config-ref="api"/></flow>
+  <flow name="post:\only201:api"><set-payload value="#[output application/json --- {}]"/></flow>
+  <flow name="post:\d201:api"><set-payload value="#[output application/json --- {}]"/></flow>
+  <flow name="post:\d204:api"><set-payload value="#[output application/json --- {}]"/></flow>
+  <flow name="post:\c201first:api"><set-payload value="#[output application/json --- {}]"/></flow>
+  <flow name="post:\c200first:api"><set-payload value="#[output application/json --- {}]"/></flow>
+  <flow name="echo-main"><http:listener config-ref="listener" path="/echo/*"/>
+    <set-payload value="#[output application/json --- {method: attributes.method, uri: attributes.rawRequestUri, size: sizeOf(payload as String default ''), auth: attributes.headers.authorization, key: attributes.headers.'x-api-key'}]"/></flow>
+  <flow name="redirect-main"><http:listener config-ref="listener" path="/redirect/{code}"><http:response statusCode="#[attributes.uriParams.code]"><http:headers>#[{Location: 'http://127.0.0.1:' ++ p('http.port') ++ '/echo/target'}]</http:headers></http:response></http:listener><set-payload value="#['']"/></flow>
+  <flow name="empty-200"><http:listener config-ref="listener" path="/empty200"/><set-payload value="#['']"/></flow>
+  <flow name="empty-204"><http:listener config-ref="listener" path="/empty204"><http:response statusCode="204"/></http:listener><set-payload value="#['']"/></flow>
+</mule>

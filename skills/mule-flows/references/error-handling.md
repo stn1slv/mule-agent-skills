@@ -25,7 +25,7 @@ Use the namespace from the conventions (`APP` by default), never a connector nam
   ```xml
   <http:request method="GET" config-ref="customers-sys-config" path="/customers/{customerId}">
     <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:CUSTOMER_NOT_FOUND"/>
-    <http:uri-params><![CDATA[#[{customerId: vars.customerId}]]]></http:uri-params>
+    <http:uri-params><![CDATA[#[import encodeURIComponent from dw::core::URL --- {customerId: encodeURIComponent(vars.customerId)}]]]></http:uri-params>
   </http:request>
   ```
 
@@ -47,7 +47,7 @@ When a backend's statuses carry meaning for the flow, accept every status and br
 
 ```xml
 <http:request method="POST" config-ref="vendor-config" path="/orders/{orderId}/cancel">
-  <http:uri-params><![CDATA[#[{ orderId: vars.orderId }]]]></http:uri-params>
+  <http:uri-params><![CDATA[#[import encodeURIComponent from dw::core::URL --- {orderId: encodeURIComponent(vars.orderId)}]]]></http:uri-params>
   <http:response-validator>
     <http:success-status-code-validator values="100..599"/>
   </http:response-validator>
@@ -65,13 +65,15 @@ When a backend's statuses carry meaning for the flow, accept every status and br
 </choice>
 ```
 
-With the default validator, select such a status in a handler with `when="#[(error.errorMessage.attributes.statusCode default 0) == 410]"`. Do not select it by a Java exception class: in MUnit, a mocked `HTTP:CONFLICT` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause, so a handler for that class matches a test artefact and, in production, unrelated errors.
+With the default validator, select such a status in a handler that has only a `when` and no `type`: `when="#[(error.errorMessage.attributes.statusCode default 0) == 410]"`. `MULE:UNKNOWN` cannot be named in `type`: measured, the build stops with "Could not find error 'MULE:UNKNOWN'". Do not select it by a Java exception class: in MUnit, a mocked `HTTP:CONFLICT` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause, so a handler for that class matches a test artefact and, in production, unrelated errors.
 
 ## Retries with until-successful
 
 Without `millisBetweenRetries`, the scope waits 60000 ms (one minute) between tries (MuleSoft documentation), so `maxRetries="5"` can hold the event for five minutes. Set it.
 
-`until-successful` retries on every error, also on one that a retry cannot fix. Measured on Mule 4.9.9 with `maxRetries="2"` around an `http:request` whose mock raised `HTTP:BAD_REQUEST`: the request ran 3 times, and the scope then raised `MULE:RETRY_EXHAUSTED`. That error type no longer says that the cause was a 400.
+`until-successful` retries on every error, also on one that a retry cannot fix. Measured on Mule 4.9.9 with `maxRetries="2"` around an `http:request` whose mock raised `HTTP:BAD_REQUEST`: the request ran 3 times, and the scope then raised `MULE:RETRY_EXHAUSTED`. `error.errorType` no longer says that the cause was a 400.
+
+A handler outside the scope can still match the original type, because Mule keeps the original error as a suppressed error. Measured on Mule 4.9.22 with MUnit 3.7.5: for an `APP:X` raised in the scope, `on-error-continue type="APP:X"` above `type="MULE:RETRY_EXHAUSTED"` took the error, although `error.errorType` was `MULE:RETRY_EXHAUSTED`. So put the `MULE:RETRY_EXHAUSTED` handler first when exhausted retries need their own treatment.
 
 To retry only the errors that can pass on a later try, catch the others inside the scope and raise them after it:
 
@@ -94,20 +96,28 @@ To retry only the errors that can pass on a later try, catch the others inside t
 </choice>
 ```
 
-Measured with the same mock: the request ran once, and the flow raised `APP:REJECTED`. Name in `type` every error that a retry cannot fix, for example `HTTP:BAD_REQUEST, HTTP:UNAUTHORIZED, HTTP:FORBIDDEN`.
+Measured with the same mock: the request ran once, and the flow raised `APP:REJECTED`. Name in `type` every error that a retry cannot fix, for example `HTTP:BAD_REQUEST, HTTP:UNAUTHORIZED, HTTP:FORBIDDEN, HTTP:NOT_FOUND`.
+
+Statuses without an error type, such as 409 and 422, cannot be named in `type`. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: with a handler that named only types, a request that got a 422 ran 3 times and ended with `MULE:RETRY_EXHAUSTED`. With a second handler that selects the status, it ran once, and a 503 was still retried:
+
+```xml
+<on-error-continue when="#[[409, 410, 412, 422] contains (error.errorMessage.attributes.statusCode default 0)]">
+  <set-variable variableName="rejected" value="#[true]"/>
+</on-error-continue>
+```
 
 Which errors are worth a retry is a choice by error class, and by what the call does:
 
-- Usually worth a retry: `HTTP:CONNECTIVITY` (no connection), `HTTP:TIMEOUT`, `HTTP:SERVICE_UNAVAILABLE`, `HTTP:BAD_GATEWAY`, `HTTP:GATEWAY_TIMEOUT` and `HTTP:TOO_MANY_REQUESTS` (wait at least as long as the `Retry-After` header asks, when the system sends one). These error types are listed in the HTTP connector documentation.
+- Usually worth a retry: `HTTP:CONNECTIVITY` (no connection, or a connection that broke before the answer came), `HTTP:TIMEOUT`, `HTTP:SERVICE_UNAVAILABLE`, `HTTP:BAD_GATEWAY`, `HTTP:GATEWAY_TIMEOUT` and `HTTP:TOO_MANY_REQUESTS` (wait at least as long as the `Retry-After` header asks, when the system sends one). These error types are listed in the HTTP connector documentation.
 - Not worth a retry: the other 4xx errors, such as `HTTP:BAD_REQUEST`, `HTTP:UNAUTHORIZED`, `HTTP:FORBIDDEN` and `HTTP:NOT_FOUND`. The same request fails the same way.
-- A call that changes data, such as a `POST` or a `PATCH`, can have been applied even when it ended with `HTTP:TIMEOUT` or a 5xx error. A retry can then create a duplicate. Retry it only when the target ignores a repeated request, for example through an idempotency key or a check for an ID it already has; otherwise report the error instead of retrying. A `GET`, `PUT` or `DELETE` is safe to repeat by the HTTP specification, as long as the target follows it.
+- A call that changes data, such as a `POST` or a `PATCH`, can have been applied even when it ended with `HTTP:CONNECTIVITY`, `HTTP:TIMEOUT` or a 5xx error. Measured with HTTP connector 1.11.1: a server read a whole `POST` and closed the connection without an answer, and the flow got `HTTP:CONNECTIVITY`. A retry can then create a duplicate. Retry it only when the target ignores a repeated request, for example through an idempotency key or a check for an ID it already has; otherwise report the error instead of retrying. A `GET`, `PUT` or `DELETE` is safe to repeat by the HTTP specification, as long as the target follows it.
 - Retrying only `CONNECTIVITY` is too narrow: a timeout or a 503 then fails at once, often the very errors that pass on a later try. Choose the list with the same care in both directions. In the pattern above, `on-error-continue` takes the errors that a retry cannot fix, so it stops the retry for them: name those types in full there, such as `HTTP:BAD_REQUEST`, and leave out the ones worth a retry.
 
-`mule_lint.py` reports an `until-successful` that holds an `http:request` but no `try` as `retry-unfiltered`: it retries every error.
+`mule_lint.py` reports an `until-successful` that holds an `http:request` but no `try` as `retry-unfiltered`: it retries every error. It does not judge a request that has its own `http:response-validator`.
 
 An error raised inside the scope is retried in the same way. Measured with `maxRetries="2"`: a `raise-error`, a `flow-ref` to a flow that raises the error, and a `try` whose `on-error-propagate` handles it each ran 3 times and ended with `MULE:RETRY_EXHAUSTED`; a `try` whose `on-error-continue` handles it ran once. So raise an error inside the scope on purpose only to poll, for example while a status is still pending. Raise an error that a retry cannot fix after the scope, as above.
 
-A DataWeave error inside the scope is retried in the same way, and its type is lost too. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: an `ee:transform` inside the scope whose script failed (`vars.missing as Date`) ran 3 times, and the flow raised `MULE:RETRY_EXHAUSTED`; the same transform after the scope ran once, and the flow raised `MULE:EXPRESSION`. So keep only the outbound call and its status check inside `until-successful`, and map the response after the scope.
+A DataWeave error inside the scope is retried in the same way, and `error.errorType` does not show it either. Measured on Mule 4.9.22 with MUnit 3.7.5 and `maxRetries="2"`: an `ee:transform` inside the scope whose script failed (`vars.missing as Date`) ran 3 times, and the flow raised `MULE:RETRY_EXHAUSTED`; the same transform after the scope ran once, and the flow raised `MULE:EXPRESSION`. So keep only the outbound call and its status check inside `until-successful`, and map the response after the scope.
 
 A handler inside the scope must not take every error. Measured on Mule 4.9.22: with a `try` inside `until-successful` whose `on-error-continue` had no `type` (or `type="ANY"`) and no `when`, the try ended without an error and the body ran once, without a retry. With a handler for another type, or one that raised an error again, the scope retried until `MULE:RETRY_EXHAUSTED`. `mule_lint.py` warns about such a handler (`retry-catch-all`).
 
@@ -133,7 +143,23 @@ if (reply.success) reply.result else { unreadable: true }]]></ee:set-payload>
 </choice>
 ```
 
-`as Object` accepts a JSON object; when the system answers with a JSON array, use `as Array` instead.
+This script is for a reply in JSON. `as Object` accepts a JSON object; when the system answers with a JSON array, use `as Array` instead. An empty body fails too: measured, a 204 gave `unreadable: true`, so leave the check out for a call that may answer without a body.
+
+Do not use it for a reply in XML. The Java output keeps only the last of repeated elements and loses attributes, without an error (measured: `<order id="7"><line>a</line><line>b</line></order>` became `{order: {line: "b"}}`). Leave the XML payload as it is and set only a flag:
+
+```xml
+<ee:transform doc:name="Check reply">
+  <ee:variables>
+    <ee:set-variable variableName="readable"><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/java
+---
+try(() -> write(payload, "application/xml")).success]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+```
+
+Measured on Mule 4.9.22 with MUnit 3.7.5: `vars.readable` was `true` for that order, whose payload stayed complete, and `false` for XML that was cut off. A well-formed HTML page sent as XML is readable too, so also check that the root element you expect is there.
 
 ## A reply or an input without the fields you need
 

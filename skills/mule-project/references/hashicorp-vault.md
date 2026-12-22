@@ -80,8 +80,8 @@ Measured, each stops the start at once when a `${...}` read needs Vault:
 | Cause | Message |
 |---|---|
 | no server at the address | "Vault endpoint is unavailable: <url>" |
-| a token that Vault does not accept | "Vault denied the request to <url>" |
-| no secret at the path, or the policy does not allow it | "Vault secret was not found or is not visible at <url>" |
+| a token that Vault does not accept; also expected for a policy without `read` on the path (the provider gives this message for HTTP 403, read from its code) | "Vault denied the request to <url>" |
+| no secret at the path (HTTP 404) | "Vault secret was not found or is not visible at <url>" |
 | no such field | "Vault field was not found at <url>: <field>" |
 
 A server that does not answer at all waits for the connection timeout first (10 seconds by default, documentation; not measured). A start without any read of Vault does not contact the server (measured): this is what makes tests without Vault possible.

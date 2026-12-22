@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd">
+  <secure-properties:config name="secure" file="secure.yaml" key="example-key-16ch"><secure-properties:encrypt algorithm="AES" mode="CBC"/></secure-properties:config>
+  <secure-properties:config name="random" file="random.yaml" key="example-key-16ch"><secure-properties:encrypt algorithm="AES" mode="CBC" useRandomIVs="true"/></secure-properties:config>
+  <flow name="placeholder"><set-payload value="${secure::a.printf}"/></flow>
+</mule>

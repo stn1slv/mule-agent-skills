@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <flow name="ack-main"><http:listener config-ref="listener" path="/ack"/><set-payload value="#['ack']"/></flow>
+  <flow name="notify"><set-payload value="#['original']"/><http:request config-ref="self" method="GET" path="/ack" doc:name="Notify"/><set-variable variableName="after" value="#[output application/java --- payload as String]"/></flow>
+  <flow name="os-mapped"><try><os:retrieve key="k" doc:name="Read"><error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:MAPPED"/></os:retrieve><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="http-mapped"><try><http:request config-ref="self" method="GET" path="/x" doc:name="Call"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:MAPPED"/></http:request><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <sub-flow name="shared"><http:request config-ref="self" method="GET" path="#[vars.path]" doc:name="Shared"/></sub-flow>
+  <flow name="two-calls"><set-variable variableName="path" value="/a"/><flow-ref name="shared"/><set-variable variableName="first" value="#[payload]"/>
+    <try><set-variable variableName="path" value="/b"/><flow-ref name="shared"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="call"><set-payload value="#['before']"/><http:request config-ref="self" method="GET" path="/x" doc:name="Call"/></flow>
+  <flow name="call-handled"><try><http:request config-ref="self" method="GET" path="/x" doc:name="Call"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="failing-step"><try><set-payload value="#[1 / 0]" doc:name="Fails"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="handled-by-flow"><raise-error type="APP:X" description="x"/><error-handler><on-error-propagate type="APP:X"><set-payload value="#['from handler']"/><set-variable variableName="status" value="#[409]"/></on-error-propagate></error-handler></flow>
+</mule>

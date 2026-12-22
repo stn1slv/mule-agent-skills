@@ -109,4 +109,42 @@
     <sftp:listener config-ref="Sftp" directory="l4" moveToDirectory="l4done"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
     <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
   </flow>
+  <flow name="listen-rename-only">
+    <sftp:listener config-ref="Sftp" directory="m1" renameTo="#['x' ++ (now() as Number {unit: 'milliseconds'}) ++ '.txt']"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+  <flow name="listen-keep-failed-propagate">
+    <sftp:listener config-ref="Sftp" directory="m2" autoDelete="true" applyPostActionWhenFailed="false"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+    <raise-error type="APP:FAILED"/>
+    <error-handler><on-error-propagate><logger level="DEBUG" message="failed"/></on-error-propagate></error-handler>
+  </flow>
+  <flow name="listen-keep-failed-continue">
+    <sftp:listener config-ref="Sftp" directory="m3" autoDelete="true" applyPostActionWhenFailed="false"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+    <raise-error type="APP:FAILED"/>
+    <error-handler><on-error-continue><logger level="DEBUG" message="failed"/></on-error-continue></error-handler>
+  </flow>
+  <flow name="listen-watermark">
+    <sftp:listener config-ref="Sftp" directory="m4" watermarkEnabled="true"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+  <flow name="listen-watermark-fails">
+    <sftp:listener config-ref="Sftp" directory="m5" watermarkEnabled="true"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+    <raise-error type="APP:FAILED"/>
+  </flow>
+  <flow name="listen-move-inside-flat">
+    <sftp:listener config-ref="Sftp" directory="m6" moveToDirectory="m6/done" recursive="false"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+  <flow name="listen-move-overwrite">
+    <sftp:listener config-ref="Sftp" directory="m7" moveToDirectory="m7done" overwrite="true"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
+  <sftp:matcher name="TextFiles" filenamePattern="glob:*.txt"/>
+  <flow name="listen-rename-with-matcher">
+    <sftp:listener config-ref="Sftp" directory="m8" renameTo="#[attributes.name ++ '.done']" matcher="TextFiles"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
 </mule>

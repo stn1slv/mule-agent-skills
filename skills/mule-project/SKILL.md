@@ -54,7 +54,7 @@ Load only the reference you need:
 
 The rules that break most often:
 
-- Write every YAML value in double quotes: `port: "443"`, `enabled: "true"`, `timeout: "20000"`. Mule does not start with a value that YAML reads as a number, boolean, null or date.
+- Write every YAML value in double quotes: `port: "443"`, `enabled: "true"`, `timeout: "20000"`. Use single quotes for a value with a backslash: `pattern: '\d+'`. Mule does not start with a value that YAML reads as a number, boolean, null or date.
 - When you add or rename a key, do it in every environment's file. Keep one block per top-level key: a second `carrier:` block replaces the first one.
 - When a common file and an environment file define the same key, the file declared first wins: declare `${mule.env}.yaml` before the common file.
 - With Secure Configuration Properties, read a secure value as `${secure::key}` or `p('secure::key')`. Without the prefix, `${key}` stops the start and `p('key')` returns `null` without an error.

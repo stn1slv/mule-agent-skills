@@ -1,0 +1,4 @@
+double: "a\tb"
+single: 'a\tb'
+regex: '\d+'
+time: "08:00"

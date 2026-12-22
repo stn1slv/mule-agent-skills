@@ -49,7 +49,7 @@ B,3
 - With a header row (the default), each row becomes an object, and every value is a string: `payload[0]` is `{"sku": "A", "qty": "2"}`.
 - Arithmetic converts numeric strings (`sum(payload.qty)` is `5`), but a value copied to the output stays a string: `{qty: payload[0].qty}` writes `"qty": "2"`. Convert each field that must be a number: `$.qty as Number`.
 - For a file without a header row, use `application/csv; header=false`; the columns are then `column_0`, `column_1` and so on.
-- `output application/csv` needs an array of flat objects; the keys of the first object become the header.
+- `output application/csv` takes an array of flat objects. The keys of the first object become the header, and every later row is written by position, not by key. Measured: `[{a: 1, b: 2}, {b: 3, a: 4}]` wrote `3,4` under `a,b`, and a row without `a` put `b` under `a`, both without an error. Build every row with the same keys in the same order, with an empty text for a missing value.
 
 ## Java output
 
@@ -57,4 +57,4 @@ B,3
 
 Do not put an XML value into Java output. It becomes Java maps: a repeated element keeps only its last occurrence, and attributes are lost, without an error (measured on Mule 4.9.22 with an `http:request` `targetValue` and an `ee:set-variable`). Select the plain values and attributes you need from the XML in the script, not an XML subtree, keep the XML as the payload or in a `target` without `targetValue`, or keep its text with `write(payload, "application/xml")`.
 
-`skipNullOn` is a JSON and XML writer option. Measured with `dw_run.py` on Mule 4.9.9: `output application/java skipNullOn="everywhere"` failed at run time with "Option `skipNullOn` is not valid". To leave out a null field in Java output, write the key conditionally: `(middleName: payload.middleName) if (payload.middleName != null)`.
+`skipNullOn` works for JSON, XML, YAML and NDJSON output, not for Java or CSV (measured). Measured with `dw_run.py` on Mule 4.9.9: `output application/java skipNullOn="everywhere"` failed at run time with "Option `skipNullOn` is not valid". To leave out a null field in Java output, write the key conditionally: `(middleName: payload.middleName) if (payload.middleName != null)`.

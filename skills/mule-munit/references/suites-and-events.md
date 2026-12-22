@@ -23,7 +23,7 @@ Measured on Mule 4.9.9 with MUnit 3.4.0, and again with MUnit 3.7.5 on Mule 4.9.
 <sub-flow name="fetch-order">
   <http:request method="GET" config-ref="orders-sys-config" path="/orders/{orderId}" doc:name="Get order from system">
     <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
-    <http:uri-params><![CDATA[#[{orderId: vars.orderId}]]]></http:uri-params>
+    <http:uri-params><![CDATA[#[import encodeURIComponent from dw::core::URL --- {orderId: encodeURIComponent(vars.orderId)}]]]></http:uri-params>
   </http:request>
 </sub-flow>
 ```
@@ -74,7 +74,7 @@ Give the global elements of a suite, such as an HTTP request configuration for t
 </munit:config>
 ```
 
-A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a mock and `#[MunitTools::equalTo(${expectedStatus} as Number)]` in an assertion. Inside `munit:test`, `munit:parameterizations` is a schema error that stops the whole run (`cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":parameterizations}'`). Put the tests that need parameters in their own suite.
+A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a mock and `#[MunitTools::equalTo(${expectedStatus} as Number)]` in an assertion. This example fits a flow that reads `attributes.statusCode` itself. A mock with only a `statusCode` of 404 raises no error, while a real request with the default response validator raises `HTTP:NOT_FOUND`: measured, the `error-mapping` of the flow above did not run with such a mock, and it ran with `<munit-tools:error typeId="HTTP:NOT_FOUND"/>`. Inside `munit:test`, `munit:parameterizations` is a schema error that stops the whole run (`cvc-complex-type.2.4.a: Invalid content was found starting with element '{"http://www.mulesoft.org/schema/mule/munit":parameterizations}'`). Put the tests that need parameters in their own suite.
 
 ## The test
 
@@ -116,7 +116,7 @@ A test then uses, for example, `#[{statusCode: ${systemStatus} as Number}]` in a
 
 ```xml
 <munit:set-event>
-  <munit:payload value="#[readUrl('classpath://testdata/get-order/request.json')]"/>
+  <munit:payload value="#[readUrl('classpath://testdata/get-order/request.json', 'application/json')]"/>
   <munit:attributes value="#[{uriParams: {orderId: 'A1'}, queryParams: {expand: 'lines'}}]"/>
   <munit:variables>
     <munit:variable key="correlationId" value="#['test-correlation-id']"/>
@@ -132,10 +132,12 @@ Keep payloads in files under the conventions' `testdata-dir` (by default `src/te
 
 | You need | Write |
 |---|---|
-| The parsed value (object, array) for the event, a variable or an expected value | `#[readUrl('classpath://testdata/get-order/order-open.json')]` with **no** `mediaType` |
+| The parsed value (object, array) for the event, a variable or an expected value | `#[readUrl('classpath://testdata/get-order/order-open.json', 'application/json')]` with **no** `mediaType` attribute on the element |
 | The payload of a mock: the file as text with a media type, as a connector returns it | `#[MunitTools::getResourceAsString('testdata/get-order/order-open.json')]` with `mediaType="application/json"` |
 
-Measured: `readUrl(...)` together with `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` without a `mediaType` is plain text, so `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`). In a mock payload, `readUrl(...)` without `mediaType` also fails when the payload before the mocked call is JSON or text, because the mock keeps that media type ([mocking.md](mocking.md)).
+Always give `readUrl` the content type as its second argument (`application/json`, `application/xml`, `application/csv`). Without it, DataWeave reads the file as a DataWeave script. Measured on Mule 4.9.22 with MUnit 3.7.5: plain JSON worked, but `"$5"` in a JSON file failed, `"x $(1+1) y"` became `"x 2 y"` without an error, and XML and CSV files failed.
+
+Measured: `readUrl(...)` together with the attribute `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` returns a String, so in a variable without a `mediaType`, `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`). A mock payload without `mediaType` takes the media type of the payload before the call, so the same mock can pass in one test and fail in another ([mocking.md](mocking.md)).
 
 ## Tests through HTTP
 
@@ -174,11 +176,11 @@ Test through the listener when the behaviour is in the listener or the router: s
 </munit:test>
 ```
 
-- The listener port must be a dynamic port in `pom.xml` (`<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration), so tests never clash with a port in use.
+- The listener port must be a dynamic port, so tests never clash with a port in use: `<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration of `pom.xml`, or `<munit:dynamic-port propertyName="http.port"/>` in the suite (both measured). Keep the form the project uses.
 - The mock matches the request by `doc:name`, so the test's own `http:request` (no `doc:name`) is not mocked.
-- With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answered `APIKIT:NOT_IMPLEMENTED` when the implementation flow was in another file; in the same file as the router, the call worked. Enable both either way.
-- Keep the response validator: it accepts every status, so the validation can read error responses.
+- With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answered `APIKIT:NOT_IMPLEMENTED` when the implementation flow was in another file and no other test of the suite used that flow; in the same file as the router, the call worked. Enable both either way.
+- Keep the response validator: it accepts every status, so the validation can read error responses. To check a redirect, also set `followRedirects="false"` on the test's request: without it, the test got the 200 of the new location instead of the 302 (measured).
 - Send a JSON body as JSON: `<http:body><![CDATA[#[output application/json --- {id: 'A1'}]]]></http:body>`. Without `output application/json`, the body is a Java object, and APIkit answered 415 (`APIKIT:UNSUPPORTED_MEDIA_TYPE`) in the measurement. The same holds for a body loaded with `readUrl(...)`.
-- The test's request sends escapes in a literal `path` as written. Measured with HTTP connector 1.11.1: `path="/plain/products/ABCD%0A/price"` arrived with `attributes.rawRequestPath` `/plain/products/ABCD%0A/price`, not encoded again. So a test can send a line feed (`%0A`) or an encoded slash (`%2F`). Values passed in `http:uri-params` were not measured.
+- The test's request sends escapes in a literal `path` as written. Measured with HTTP connector 1.11.1: `path="/plain/products/ABCD%0A/price"` arrived with `attributes.rawRequestPath` `/plain/products/ABCD%0A/price`, not encoded again. So a test can send a line feed (`%0A`) or an encoded slash (`%2F`). An escaped value in `http:uri-params` is sent unchanged too, and encoded again when you wrap it in `encodeURIComponent` (measured).
 - Test input that the API must reject at the boundary, such as an identifier with a trailing `%0A` or with `%2F`, besides the cases the specification names. For each case, assert the status and the exact body, and add `verify-call` with `times="0"` on the outbound call (see the mocking reference). Add a valid case with `times="1"` on the same call, so that the zero means the request was rejected, not that the call is never reached. What the listener and APIkit do with these characters is in the `mule-flows` HTTP reference.
 - An `http:request-config` sends its own `x-correlation-id` by default (`sendCorrelationId="AUTO"`). Measured: the application received the test event's ID, a random UUID, as `x-correlation-id`. When a test checks how the application reads or creates the correlation ID, set `sendCorrelationId="NEVER"` on the test's request configuration and send the headers the test needs yourself.

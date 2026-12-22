@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="system"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <apikit:config name="api" api="api/items.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+  <flow name="api-main">
+    <http:listener config-ref="listener" path="/api/*">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"><http:body>#[payload]</http:body></http:error-response>
+    </http:listener>
+    <apikit:router config-ref="api"/>
+    <error-handler>
+      <on-error-propagate type="ANY">
+        <set-variable variableName="httpStatus" value="#[if (error.errorType.identifier == 'UNSUPPORTED_MEDIA_TYPE') 415 else 500]"/>
+        <set-payload value="#[output application/json --- {errorName: error.errorType.namespace ++ ':' ++ error.errorType.identifier}]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="post:\same:application\json:api"><set-payload value="#[output application/json --- {}]"/></flow>
+  <flow name="echo-main">
+    <http:listener config-ref="listener" path="/echo/*"/>
+    <set-payload value="#[output application/json --- {raw: attributes.rawRequestPath, correlationIds: attributes.headers.*'x-correlation-id' default []}]"/>
+  </flow>
+  <flow name="redirect-main">
+    <http:listener config-ref="listener" path="/redirect"><http:response statusCode="302"><http:headers>#[{Location: '/echo/target'}]</http:headers></http:response></http:listener>
+    <set-payload value="#['']"/>
+  </flow>
+  <flow name="get-order-flow">
+    <flow-ref name="fetch-order"/>
+    <set-payload value="#[output application/json --- {id: payload.id}]"/>
+  </flow>
+  <sub-flow name="fetch-order">
+    <http:request method="GET" config-ref="system" path="/orders/A1" doc:name="Get order">
+      <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
+    </http:request>
+  </sub-flow>
+</mule>

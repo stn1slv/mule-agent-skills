@@ -24,7 +24,7 @@ fun lineTotal(line) = line.qty * line.price
 
 Output: `{"customer": "Ada", "total": 6, "vat": 1.26}` (with the writer's default indentation).
 
-The header holds the version, imports, the `output` directive, `var` and `fun`; the body follows `---`. `if` always needs `else`: `if (x) "a"` alone does not compile ("Missing Else").
+The header holds the version, imports, the `output` directive, `var` and `fun`; the body follows `---`. An `if` expression needs `else`: `if (x) "a"` alone does not compile ("Missing Else"). A conditional field or list item does not: `{a: 1, (b: 2) if (x)}`.
 
 ## Selectors
 
@@ -78,14 +78,15 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
 - `map`, `filter`, `reduce`, `flatMap`, `distinctBy`, `orderBy`, `groupBy`, `joinBy`, `sum`, `max`, `min`, `sizeOf` are core functions: no import.
 - `sum([])` is `0`; `max([])` is `null`.
 - `orderBy` sorts in ascending order; for descending numbers, negate: `payload.lines orderBy -$.qty`.
-- `groupBy` returns an object whose keys are strings, also when the grouping value is a number: `payload.lines groupBy $.qty` has the keys `"2"` and `"1"`.
+- `groupBy` returns an object. Select a group with a string, also when the grouping value is a number: `(payload.lines groupBy $.qty)["2"]`.
+- An object key (`$$`, `keysOf`) has the type `Key` and never equals a string with `==`. Measured: `filterObject ($$ == "2")` gave `{}` without an error, and `filterObject (($$ as String) == "2")` gave the group.
 - `null filter (...)` and `null map (...)` are `null`.
-- A range slice that would be empty is `null`, not `[]`. Measured: `["x", "y"][0 to -2]` is `["x"]`, but `["x"][0 to -2]` is `null`. A `reduce` that rebuilds its list with such a slice loses the list; keep the parts in an accumulator object instead.
+- A range slice that reaches outside the list or the text is `null`, not a shorter slice: `["x", "y"][0 to 5]` and `"abc"[0 to 5]` are `null`, so "take the first 5" loses a shorter list. Measured: `["x", "y"][0 to -2]` is `["x"]`, but `["x"][0 to -2]` is `null`. A `reduce` that rebuilds its list with such a slice loses the list; keep the parts in an accumulator object instead.
 - `skipNullOn="everywhere"` removes null entries from arrays, but it does not renumber values computed before. Measured: `["a", null, "c"] map ((v, i) -> if (v == null) null else {seq: i, v: v})` wrote `seq` 0 and 2. When sequence numbers must have no gaps, remove the entries first, then number them.
 
 ## Functions that need an import
 
-Only the functions of `dw::Core` are available without an import. Others must be imported from their module, or the script fails with "Unable to resolve reference of: `capitalize`" (or `countBy`, and so on):
+Only the functions of `dw::Core` are available without an import. Import the others from their module, or write the full name (`dw::core::Strings::capitalize("ada")`). The short name alone fails with "Unable to resolve reference of: `capitalize`" (or `countBy`, and so on):
 
 | Module | Examples |
 |---|---|
@@ -128,7 +129,7 @@ output application/json
 
 Output: `{"total": "6.00"}`.
 
-`p()` cannot be called inside a module. Measured: a module function that called `p('routing.providers')` failed when the script ran, with "Unable to resolve reference of: `p`", reported against the importing script; `mule_validate.py` and `--check-all-flows` did not find it. Pass the values, or pass `p` itself as a function argument:
+Plain `p()` cannot be called inside a module; `Mule::p('key')` can (both measured). A module function that called `p('routing.providers')` failed when the script ran, with "Unable to resolve reference of: `p`", reported against the importing script; `mule_validate.py` and `--check-all-flows` did not find it. Use `Mule::p`, or keep the module free of properties, so that it can be tested alone: pass the values, or pass `p` itself as a function argument:
 
 ```dataweave
 %dw 2.0

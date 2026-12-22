@@ -4,7 +4,9 @@ Measured on Mule 4.9.9 with MUnit 3.4.0 and Maven 3.9.16, and again with MUnit 3
 
 ## Where coverage comes from
 
-MUnit measures coverage only when `pom.xml` switches it on in the `munit-maven-plugin` configuration. It cannot be switched on from the command line.
+MUnit measures coverage only when `pom.xml` switches it on in the `munit-maven-plugin` configuration. It cannot be switched on from the command line: measured with MUnit 3.7.5, `-Dmunit.coverage.runCoverage=true`, a name that occurs in the plugin's code, changed nothing.
+
+Coverage needs the Enterprise Edition. The build runs an application without an `ee:` element on the Mule Kernel (see `pom-and-artifact.md` of the `mule-project` skill). Measured on Mule 4.9.22 with MUnit 3.7.5: such an application with `failBuild` and `requiredApplicationCoverage` 100 passed the build, with no coverage and only the warning "Coverage is a EE only feature and you've selected to run over CE".
 
 ```xml
 <coverage>
@@ -24,10 +26,10 @@ The coverage limit in the conventions (`coverage-application`, `coverage-fail-bu
 
 `coverage` in the output of `munit_run.py`:
 
-- `null`: coverage is not switched on in `pom.xml`, or MUnit did not get far enough to measure it.
+- `null`: coverage is not switched on in `pom.xml`, MUnit did not get far enough to measure it, or the tests ran on the Mule Kernel (see above).
 - `application_percent`: the application coverage MUnit printed.
 - `below_limit`: each limit that failed, as MUnit printed it, for example `Flow: orders.xml -> notify-flow coverage is below defined limit. Required: 90.0% - Current: 00.00%`.
-- `uncovered`: each flow with processors no test ran: the file, the flow, the number of processors, how many did not run, and their line numbers. A global `error-handler` with a name counts as a flow here; a handler inside a flow is listed under that flow. `null` when the details could not be read; the other fields still hold.
+- `uncovered`: the flows with processors no test ran, at most 25 (`uncovered_truncated` is `true` when there are more): the file, the flow, the number of processors, how many did not run, and at most 20 line numbers. A global `error-handler` with a name counts as a flow here; a handler inside a flow is listed under that flow. `null` when the details could not be read; the other fields still hold.
 - `selected_tests_only`: true when `--test` ran only some suites. The numbers then count only those tests, so run all suites before you report coverage.
 
 ## Raising coverage
