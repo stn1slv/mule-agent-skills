@@ -83,7 +83,7 @@ Measured with two records per topic, for each mode, a flow that ends normally, o
 
   - **The error must leave the flow.** With a catch-all `on-error-continue` below the `REDELIVERY_EXHAUSTED` handler, the failing record was committed after 1 attempt. Handle only `REDELIVERY_EXHAUSTED` with `on-error-continue`, and let the errors worth a retry propagate.
   - **The handler must exist.** Without one, the record was tried 3 times, was never committed, and the next record did not come.
-  - **With `MANUAL`, that handler must run `kafka:commit`.** Without it, the handler ran 43,821 times in 14 seconds for one record (`maximumPollingInterval` 5 seconds), so a dead-letter topic would get that many copies.
+  - **With `MANUAL`, that handler must run `kafka:commit`.** Without it, the handler ran 43,821 times for one record before `maximumPollingInterval` (5 seconds) ended, so a dead-letter topic would get that many copies.
   - **Use `AUTO` or `MANUAL`.** With `IMMEDIATE` the failing record was committed after 1 attempt, and the handler never ran; `DUPS_OK` commits before the flow in the same way.
   - **After the last attempt the counter stays.** When `kafka:seek` moved the listener back to the record a few seconds later, the flow did not run for it again: the record went straight to the `REDELIVERY_EXHAUSTED` handler. The counter is in memory by default (see [transactions-and-restarts.md](transactions-and-restarts.md)), so after a restart, or on another replica, the attempts start again (concluded, not measured).
 
