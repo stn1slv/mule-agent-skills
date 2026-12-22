@@ -1945,6 +1945,13 @@ def test_a_kafka_producer_without_ack_all_is_a_warning(project, attributes, repo
     assert [(f["line"], f["severity"]) for f in result] == ([(3, "warning")] if reported else [])
 
 
+def test_the_message_names_the_loss_of_the_value_in_use(project):
+    kafka_producer(project, ' producerAck="LEADER_ONLY"')
+    [finding] = findings(project, "kafka-producer-ack")
+    assert "With LEADER_ONLY, a record is lost when the leader fails" in finding["message"]
+    assert "With NONE" not in finding["message"]
+
+
 @pytest.mark.parametrize(
     ("required", "attributes", "reported"),
     [

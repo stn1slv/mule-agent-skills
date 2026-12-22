@@ -45,13 +45,13 @@ Give the bootstrap servers and the topics of a consumer as child elements. Measu
 ```
 
 - The schema also accepts a `bootstrapServers` attribute, but Mule reads its value as the name of another element. Measured: `bootstrapServers="localhost:1"` passed `mule_validate.py` and the default (lazy) MUnit run, and the application did not start with `--check-all-flows` ("Element 'localhost:1' is not defined in the Mule Registry"). A `topicPatterns` attribute fails in the same way ("Element 'probe.in' is not defined in the Mule Registry"). An expression such as `bootstrapServers="#[['localhost:1']]"` or `topicPatterns="#[['probe.in']]"` fails even in the default MUnit run ("An expression value was given for parameter ... but it doesn't support expressions"). Use the child elements for both. `mule_lint.py` reports both attributes (`kafka-attribute`).
-- Each `kafka:topic-pattern` is a regular expression. Measured on Mule 4.9.22: the pattern `x.a` also received the records of the topic `x-a`. Write `orders\.v1` to name one topic exactly.
+- Each `kafka:topic-pattern` is a regular expression. Measured on Mule 4.9.22: the pattern `x.a` also received the records of the topic `x-a`. Write `orders\.v1` to name one topic exactly, in a YAML property file in single quotes.
 - `topic` and `topics` attributes on the connection or on a listener fail schema validation (`cvc-complex-type.3.2.2`).
 
 ## Connection defaults that can lose records
 
 - `producerAck` is `NONE`, `LEADER_ONLY` or `ALL`, and defaults to `NONE` (acks=0): `kafka:publish` returns before the broker stores the record, and a record the broker rejects is lost without an error. Measured: a publish of 600 bytes to a topic that accepts at most 200 bytes returned normally with `NONE`, and the topic stayed empty; with `producerAck="ALL"` the same publish raised `KAFKA:INPUT_TOO_LARGE`. When a publish must not be lost, for example a copy to a retry or dead-letter topic, set `producerAck="ALL"`, and `idempotence="true"` so a resent record is not stored twice.
-- Read from the schema: a SASL connection (`consumer-sasl-plain-connection`, `producer-sasl-plain-connection`) has an optional `tls:context`. A managed cluster such as Confluent Cloud needs TLS, so configure one. Read from the classes, not measured: without a `tls:context` the connection uses `SASL_PLAINTEXT`, so the user name and the password travel unencrypted; with one it uses `SASL_SSL`. A `tls:context` needs a child element; `<tls:trust-store insecure="false"/>` without a path is accepted by the schema. Never use `insecure="true"` toward a real host.
+- Read from the schema: a SASL connection (`consumer-sasl-plain-connection`, `producer-sasl-plain-connection`) has an optional `tls:context`. A managed cluster such as Confluent Cloud needs TLS, so configure one. Measured on Mule 4.9.22: without a `tls:context` the connector sent plain Kafka requests, so the user name and the password travel unencrypted (`SASL_PLAINTEXT` in its classes); with one it started with a TLS handshake. A `tls:context` needs a child element; `<tls:trust-store insecure="false"/>` without a path is accepted by the schema. Never use `insecure="true"` toward a real host.
 - Read from the schema: `autoOffsetReset` defaults to `LATEST`: a new consumer group starts after the records already in the topic. A consumer that must read records written before it first runs, such as a retry consumer, needs `EARLIEST`.
 - `isolationLevel` defaults to `READ_UNCOMMITTED`. Measured on Mule 4.9.22 with a transactional producer: a listener with the default also received the record of an aborted transaction, and with `READ_COMMITTED` only the committed one. Set `READ_COMMITTED` (rule MSG-03 of the conventions).
 - `ackMode` on the consumer configuration defaults to `AUTO`; a listener can override it with its own `ackMode`. `kafka:consume` ignores it: measured with `ackMode="MANUAL"` on the configuration, `kafka:consume` still committed.
@@ -69,11 +69,29 @@ Measured with two records per topic, for each mode, a flow that ends normally, o
 | `DUPS_OK` | committed | committed | committed, as `IMMEDIATE` |
 
 - A propagated error under `AUTO` blocks the partition: the listener retried the same record for the whole 77 seconds of the measurement. To move on, handle the error (`on-error-continue`), for example by publishing the record to a dead-letter topic first.
-- To try a failing record a few times before you give it up, put a `redelivery-policy` in the listener. Measured on Mule 4.9.22 with `AUTO`, `<redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.offset as String]"/>` and an `on-error-continue type="REDELIVERY_EXHAUSTED"` in the flow's error handler: the record was processed 3 times, the handler then took it, its offset was committed and the next record came. Publish the record to a dead-letter topic in that handler. With several partitions or topics, add them to `idExpression`, because offsets repeat between them. The counter is not persistent by default (see [transactions-and-restarts.md](transactions-and-restarts.md)).
+- To try a failing record a few times before you give it up, put a `redelivery-policy` in the listener and handle `REDELIVERY_EXHAUSTED` in the flow:
+
+  ```xml
+  <kafka:message-listener config-ref="kafka-consumer-config">
+    <redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/>
+  </kafka:message-listener>
+  ```
+
+  Measured on Mule 4.9.22 with `AUTO` and with `MANUAL`, one failing record in each of two partitions: each record was processed 3 times, then an `on-error-continue type="REDELIVERY_EXHAUSTED"` took it with its payload, its offset was committed (with `MANUAL` by the `kafka:commit` in that handler), and the next record came. Publish the record to a dead-letter topic in that handler. With `idExpression="#[attributes.offset as String]"`, records with the same offset in two partitions shared one counter and were given up after 2 attempts and 1.
+
+  The policy works only under these conditions, each measured on Mule 4.9.22:
+
+  - **The error must leave the flow.** With a catch-all `on-error-continue` below the `REDELIVERY_EXHAUSTED` handler, the failing record was committed after 1 attempt. Handle only `REDELIVERY_EXHAUSTED` with `on-error-continue`, and let the errors worth a retry propagate.
+  - **The handler must exist.** Without one, the record was tried 3 times, was never committed, and the next record did not come.
+  - **With `MANUAL`, that handler must run `kafka:commit`.** Without it, the handler ran 43,821 times in 14 seconds for one record (`maximumPollingInterval` 5 seconds), so a dead-letter topic would get that many copies.
+  - **Use `AUTO` or `MANUAL`.** With `IMMEDIATE` the failing record was committed after 1 attempt, and the handler never ran; `DUPS_OK` commits before the flow in the same way.
+  - **After the last attempt the counter stays.** When `kafka:seek` moved the listener back to the record a few seconds later, the flow did not run for it again: the record went straight to the `REDELIVERY_EXHAUSTED` handler. The counter is in memory by default (see [transactions-and-restarts.md](transactions-and-restarts.md)), so after a restart, or on another replica, the attempts start again (concluded, not measured).
+
+  The attempts follow each other within about a second, so the policy gets past a bad record, not past a called system that is down.
 - In `MANUAL` mode, every path of the flow must run `kafka:commit` with `commitKey="#[attributes.consumerCommitKey]"`, the error handlers included. A path without it does not wait: it repeats the record at full speed until `maximumPollingInterval` runs out, and then stops delivering the buffered records, still uncommitted. **Those records can then be lost without an error.** Measured on Mule 4.9.22: after the record `a0` stopped without a commit, a new record `a1` arrived and was committed; that moved the offset past `a0`, and `a0` did not come again. A commit in an error handler gives the record up, so store it or publish it to a dead-letter topic first.
 - `IMMEDIATE` and `DUPS_OK` commit even when the flow fails. Use them only when losing a record on an error is acceptable.
 - `IMMEDIATE` and `DUPS_OK` also give up the order: 5 records of one partition ran at the same time (`IMMEDIATE`: they started within 10 milliseconds; `DUPS_OK`: Mule 4.9.22). With `AUTO` they ran one after the other, in offset order.
-- The connector reference says that `DUPS_OK` works like `MANUAL`. For the listener it does not: the record of a failed flow was committed and did not come again (measured). Its name says that it can deliver a record twice; when that happens was not measured.
+- The connector reference says that `DUPS_OK` works like `MANUAL`. It does not: in a listener, the record of a failed flow was committed and did not come again, and `kafka:consume` with `DUPS_OK` had committed its record while the flow was still running (measured). Its name says that it can deliver a record twice; when that happens was not measured.
 
 ## Several partitions and consumers
 
@@ -106,7 +124,7 @@ Read from the connector classes (`KafkaRecordAttributes`) and measured:
 
 - `attributes.key` is binary (an `InputStream`), and `attributes.headers` is a map of byte arrays. Read them with `as String {encoding: "UTF-8"}` (for example `attributes.headers.'x-retry-count' as String {encoding: "UTF-8"} default "0"`; without the `default`, a record without that header fails the expression, and under `AUTO` it then blocks its partition), and use the same header name when you write and read: header names are case-sensitive.
 - The attributes also hold `topic`, `partition`, `offset`, `creationTimestamp` (a date-time), `logAppendTimestamp`, `leaderEpoch`, `serializedKeySize`, `serializedValueSize` and `consumerCommitKey`.
-- `kafka:commit` works only with `ackMode="MANUAL"`: in an `AUTO` listener it raised `KAFKA:INVALID_ACK_MODE`, and nothing was committed (Mule 4.9.22). The key goes into its `commitKey` attribute; `consumerCommitKey` is the name of the listener attribute, not of the operation.
+- `kafka:commit` works only with `ackMode="MANUAL"`: in an `AUTO` listener it raised `KAFKA:INVALID_ACK_MODE` (Mule 4.9.22). The error left the flow, so nothing was committed; when a `try` handled it, `AUTO` committed the record at the end of the flow. The key goes into its `commitKey` attribute; `consumerCommitKey` is the name of the listener attribute, not of the operation.
 - The record value is binary. A record with no value (a tombstone) arrives with a null payload, and a record with an empty value as an empty binary: `isEmpty(payload)` is true for both, so check it before you read the payload.
 
 ## Batch message listener

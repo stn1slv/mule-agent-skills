@@ -150,6 +150,7 @@ def test_merge_does_not_change_the_default():
         ("version: 1\nlogging:\n  correlation-id-outbound: sometimes\n", "expected one of"),
         ("version: 1\ntesting:\n  secrets: vault\n", "expected one of test-properties, provider"),
         ("version: 1\nconfiguration:\n  secrets-provider: azure-keyvault\n", "one of secure-configuration-properties"),
+        ("version: 1\nmessaging:\n  kafka-producer-ack: LEADER\n", "expected one of ALL, LEADER_ONLY, NONE"),
         ("version: 1\nextends: base\n", "expected one of default, none"),
         ("version: 1\nerrors:\n  custom-namespace: APP:X\n", "is not an error namespace"),
         ("version: 1\nerrors:\n  custom-namespace: []\n", "expected a namespace or a list"),

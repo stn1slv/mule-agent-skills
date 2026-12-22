@@ -2768,13 +2768,18 @@ def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> 
             if value not in PRODUCER_ACKS or PRODUCER_ACKS.index(value) >= PRODUCER_ACKS.index(required):
                 continue  # a placeholder, or strong enough
             uses = "uses NONE, the default" if ack is None else f"uses {value}"
+            loss = (
+                "With NONE, kafka:publish returns before the broker stores the record, and a record the broker rejects "
+                "is lost without an error (measured with Kafka connector 4.12.2; a dead-letter publish in an error "
+                "handler raised nothing and the source record was committed)."
+                if value == "NONE"
+                else "With LEADER_ONLY, a record is lost when the leader fails before a replica has it (Kafka "
+                "documentation)."
+            )
             message = (
                 f'kafka:{element} {uses}, and the team\'s conventions require producerAck="{required}" '
-                "(messaging.kafka-producer-ack). With NONE, kafka:publish returns before the broker stores the "
-                "record, and a record the broker rejects is lost without an error (measured with Kafka connector "
-                "4.12.2; a dead-letter publish in an error handler raised nothing and the source record was "
-                f'committed). Set producerAck="{required}", or lower messaging.kafka-producer-ack in '
-                "mule-conventions.yaml when the team accepts the loss."
+                f'(messaging.kafka-producer-ack). {loss} Set producerAck="{required}", or lower '
+                "messaging.kafka-producer-ack in mule-conventions.yaml when the team accepts the loss."
             )
             findings.append(Finding(CHECK, "warning", message, config.path, line, rule="kafka-producer-ack"))
     return findings
