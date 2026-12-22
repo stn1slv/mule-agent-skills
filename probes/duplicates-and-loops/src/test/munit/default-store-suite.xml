@@ -10,6 +10,8 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <sub-flow name="check-in-a-sub-flow"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></sub-flow>
   <sub-flow name="check-in-a-sub-flow-for-a-loop"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></sub-flow>
   <flow name="check-in-a-flow"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="first-check"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="second-check"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
   <sub-flow name="check-with-a-named-store"><try><idempotent-message-validator idExpression="#['same']" objectStore="named-ids"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></sub-flow>
   <munit:test name="two-references-to-a-sub-flow-accept-the-same-id">
     <munit:execution><set-variable variableName="results" value="#[[]]"/><flow-ref name="check-in-a-sub-flow"/><flow-ref name="check-in-a-sub-flow"/></munit:execution>
@@ -26,5 +28,9 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <munit:test name="two-references-to-a-sub-flow-with-a-named-store-reject-it">
     <munit:execution><set-variable variableName="results" value="#[[]]"/><flow-ref name="check-with-a-named-store"/><flow-ref name="check-with-a-named-store"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.results]" expected="#[output application/json --- ['ok', 'DUPLICATE_MESSAGE']]"/></munit:validation>
+  </munit:test>
+  <munit:test name="two-validators-do-not-share-the-default-store">
+    <munit:execution><set-variable variableName="results" value="#[[]]"/><flow-ref name="first-check"/><flow-ref name="second-check"/><flow-ref name="first-check"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.results]" expected="#[output application/json --- ['ok', 'ok', 'DUPLICATE_MESSAGE']]"/></munit:validation>
   </munit:test>
 </mule>
