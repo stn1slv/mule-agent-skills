@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="apikit-outbound-headers-suite"/>
+  <munit:test name="matching-same">
+    <munit:enable-flow-sources><munit:enable-flow-source value="matching-main"/><munit:enable-flow-source value="get:\same:matching"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/matching/same"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.headers.'x-test']" expected="#['from-outboundHeaders']"/></munit:validation>
+  </munit:test>
+  <munit:test name="matching-other">
+    <munit:enable-flow-sources><munit:enable-flow-source value="matching-main"/><munit:enable-flow-source value="get:\other:matching"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/matching/other"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.headers.'x-test']" expected="#[null]"/></munit:validation>
+  </munit:test>
+  <munit:test name="matching-none">
+    <munit:enable-flow-sources><munit:enable-flow-source value="matching-main"/><munit:enable-flow-source value="get:\none:matching"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/matching/none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.vars]" expected="#[{'outboundHeaders': 'Object 0'}]"/></munit:validation>
+  </munit:test>
+  <munit:test name="different-same">
+    <munit:enable-flow-sources><munit:enable-flow-source value="different-main"/><munit:enable-flow-source value="get:\same:different"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/different/same"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.headers.'x-test']" expected="#['from-outboundHeaders']"/></munit:validation>
+  </munit:test>
+  <munit:test name="different-other">
+    <munit:enable-flow-sources><munit:enable-flow-source value="different-main"/><munit:enable-flow-source value="get:\other:different"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/different/other"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.headers.'x-test']" expected="#[null]"/></munit:validation>
+  </munit:test>
+  <munit:test name="different-none">
+    <munit:enable-flow-sources><munit:enable-flow-source value="different-main"/><munit:enable-flow-source value="get:\none:different"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/different/none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.vars]" expected="#[{'otherHeaders': 'Object 0'}]"/></munit:validation>
+  </munit:test>
+</mule>

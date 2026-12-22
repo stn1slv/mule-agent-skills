@@ -10,6 +10,15 @@ This page is common practice, not a measurement: the details it points to are me
 - When the specification adds to an application that already exists, extend it instead of creating a new one, and keep its operations, names and tests.
 - Write down the contract between each caller and callee: method, path, request and response payloads, status codes and error bodies. When an API specification (RAML or OAS) exists, it is the contract; change it only when the task asks, as the API contracts reference of `mule-flows` describes. For messaging such as Kafka, write down the topic, the key, the headers, the payload and the error or dead-letter handling.
 
+## A shared parent POM
+
+Applications of one team often inherit from a parent POM, which can hold the runtime and MUnit versions, the plugins and the dependencies. Read the parent before you change a `pom.xml`:
+
+- A plugin or a version that is missing from the application's `pom.xml` can come from the parent, so do not add it again. `mvn help:effective-pom` shows what Maven uses. Measured with Maven 3.9.16: an application whose `pom.xml` held only the parent, its `artifactId` and its packaging built, and its MUnit tests ran.
+- For a new application, copy the `<parent>` element from an existing application of the same team, with its version and `relativePath`.
+- A change in the parent reaches every application that uses it. To change one application, override the property or the setting in its own `pom.xml`. Change the parent only when the task asks for it, and name the other applications it affects.
+- Maven looks for the parent at `relativePath` (by default `../pom.xml`), then in the repositories. When it finds none, the checks that run Maven stop: `mule_validate.py` and `munit_run.py` report `environment` with "Non-resolvable parent POM". `mule_lint.py` and `project_check.py` without `--start` do not run Maven and still work. Report the missing parent, and do not copy guessed versions into the application.
+
 ## Build order
 
 Build the callee before the caller: system, then process, then experience. A caller's tests then mock the responses that the callee really returns.

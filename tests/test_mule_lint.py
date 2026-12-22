@@ -1423,6 +1423,54 @@ def test_a_request_with_credentials_that_follows_redirects_is_a_warning(project)
     assert mule_lint.lint(project)["status"] == "clean"
 
 
+def test_requests_with_credentials_from_one_configuration_share_a_finding(project):
+    auth = '<http:authentication><http:basic-authentication username="u" password="${p}"/></http:authentication>'
+    config(
+        project,
+        "".join(
+            f'<http:request-config name="{name}"><http:request-connection host="h">{auth}'
+            "</http:request-connection></http:request-config>\n"
+            for name in ("one", "two")
+        )
+        + '<flow name="f">\n'
+        + '<http:request config-ref="one" method="GET" path="/a"/>\n' * 8
+        + '<http:request config-ref="two" method="GET" path="/b"/>\n'
+        + '<http:request config-ref="one" method="GET" path="/c" followRedirects="true"/>\n'
+        + '<http:request config-ref="one" method="GET" path="/d">'
+        + "<http:headers>#[{ 'Authorization': p('token') }]</http:headers></http:request>\n"
+        + "</flow>",
+    )
+    found = findings(project, "credentials-redirect")
+    first = found[0]["line"]
+    assert [f["line"] - first for f in found] == [0, 8, 9, 10]
+    assert "7 more http:request element(s) with config-ref one" in found[0]["message"]
+    lines = ", ".join(str(first + n) for n in range(1, 8))
+    assert f"({found[0]['file']}:{lines})" in found[0]["message"]
+    assert all("more http:request" not in f["message"] for f in found[1:])
+
+
+def test_a_shared_finding_names_requests_in_other_files_and_every_configuration(project):
+    auth = '<http:authentication><http:basic-authentication username="u" password="${p}"/></http:authentication>'
+    config(
+        project,
+        '<configuration-properties file="${env}.yaml"/>\n<global-property name="env" value="dev"/>\n'
+        + "".join(
+            f'<http:request-config name="{name}"><http:request-connection host="h">{auth}'
+            "</http:request-connection></http:request-config>\n"
+            for name in ("one", "two")
+        )
+        + '<flow name="a"><http:request config-ref="${target}" method="GET" path="/a"/></flow>',
+        name="a.xml",
+    )
+    config(project, '<flow name="z"><http:request config-ref="${target}" method="GET" path="/z"/></flow>', name="z.xml")
+    write(project, "src/main/resources/dev.yaml", 'target: "one"\np: "x"\n')
+    write(project, "src/main/resources/prod.yaml", 'target: "two"\np: "x"\n')
+    [finding] = findings(project, "credentials-redirect")
+    assert finding["file"].endswith("a.xml")
+    assert "src/main/mule/z.xml:" in finding["message"]
+    assert "every configuration it can name" in finding["message"]
+
+
 def test_a_request_without_credentials_or_with_paging_tokens_is_not_reported(project):
     body = (
         '<http:request-config name="plain"><http:request-connection host="h"/></http:request-config>\n'
