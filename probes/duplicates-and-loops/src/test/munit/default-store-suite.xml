@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="default-store-suite.xml"/>
+  <os:object-store name="named-ids" persistent="false"/>
+  <sub-flow name="check-in-a-sub-flow"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></sub-flow>
+  <sub-flow name="check-in-a-sub-flow-for-a-loop"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></sub-flow>
+  <flow name="check-in-a-flow"><try><idempotent-message-validator idExpression="#['same']"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <sub-flow name="check-with-a-named-store"><try><idempotent-message-validator idExpression="#['same']" objectStore="named-ids"/><set-variable variableName="results" value="#[vars.results + 'ok']"/><error-handler><on-error-continue type="ANY"><set-variable variableName="results" value="#[vars.results + error.errorType.identifier]"/></on-error-continue></error-handler></try></sub-flow>
+  <munit:test name="two-references-to-a-sub-flow-accept-the-same-id">
+    <munit:execution><set-variable variableName="results" value="#[[]]"/><flow-ref name="check-in-a-sub-flow"/><flow-ref name="check-in-a-sub-flow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.results]" expected="#[output application/json --- ['ok', 'ok']]"/></munit:validation>
+  </munit:test>
+  <munit:test name="one-reference-to-a-sub-flow-in-a-loop-rejects-it">
+    <munit:execution><set-variable variableName="results" value="#[[]]"/><foreach collection="#[1 to 2]"><flow-ref name="check-in-a-sub-flow-for-a-loop"/></foreach></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.results]" expected="#[output application/json --- ['ok', 'DUPLICATE_MESSAGE']]"/></munit:validation>
+  </munit:test>
+  <munit:test name="two-references-to-a-flow-reject-it">
+    <munit:execution><set-variable variableName="results" value="#[[]]"/><flow-ref name="check-in-a-flow"/><flow-ref name="check-in-a-flow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.results]" expected="#[output application/json --- ['ok', 'DUPLICATE_MESSAGE']]"/></munit:validation>
+  </munit:test>
+  <munit:test name="two-references-to-a-sub-flow-with-a-named-store-reject-it">
+    <munit:execution><set-variable variableName="results" value="#[[]]"/><flow-ref name="check-with-a-named-store"/><flow-ref name="check-with-a-named-store"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.results]" expected="#[output application/json --- ['ok', 'DUPLICATE_MESSAGE']]"/></munit:validation>
+  </munit:test>
+</mule>
