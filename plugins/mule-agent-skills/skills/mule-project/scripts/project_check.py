@@ -84,8 +84,9 @@ global-property sets the environment property to it. It reports:
 - akv-config-unknown (error): a read that names a provider configuration that
   the application does not define. Not reported when a configuration file is
   imported from outside the project (a library), which may define it.
-- akv-certificate (error): a read of a certificate. Provider 2.2.4 gives an
-  empty text for it, without an error (measured).
+- akv-certificate (error; a warning when pom.xml names a provider newer than
+  2.2.4): a read of a certificate. Provider 2.2.4 gives an empty text for it,
+  without an error (measured).
 - akv-config-missing (warning): a provider read without any provider
   configuration in the project's files.
 - akv-credentials (error): clientSecret written in the configuration, or read
@@ -188,11 +189,14 @@ AKV_PREFIX = "azure-key-vault-properties-provider"
 # The Java versions of each Mule version, from the support matrix in mule-packager 4.10.3, which mule-maven-plugin
 # 4.10.3 and later compares with javaSpecificationVersions. 1.8 is written as 8.
 SUPPORTED_JAVA = {
+    **{(4, minor): ("8",) for minor in (1, 2)},
     **{(4, minor): ("8", "11") for minor in (3, 4, 5)},
     **{(4, minor): ("8", "11", "17") for minor in (6, 7, 8)},
     **{(4, minor): ("17",) for minor in (9, 10, 11)},
     **{(4, minor): ("17", "21", "25") for minor in (12, 13)},
 }
+AKV_ARTIFACT = "mule4-azure-key-vault-properties-provider"
+AKV_CERTIFICATE_EMPTY = (2, 2, 4)  # the last version measured to give an empty text for a certificate
 AKV_ASSETS = ("secret", "certificate")  # the asset types of provider 2.2.4
 HCV = "{http://www.mulesoft.org/schema/mule/hashicorp-vault-properties}"
 HCV_PREFIX = "hashicorp"
@@ -1135,6 +1139,21 @@ def _check_provider_attribute(
     return None
 
 
+def _dependency_version(project: Path, artifact: str) -> str | None:
+    """The version of a dependency in pom.xml, with a ${property} of the same pom resolved."""
+    root = _parse(project / "pom.xml")
+    if root is None:
+        return None
+    found = root.findall(f"{POM}dependencies/{POM}dependency")
+    value = next(
+        ((d.findtext(POM + "version") or "").strip() for d in found if d.findtext(POM + "artifactId") == artifact), ""
+    )
+    placeholder = re.fullmatch(r"\$\{([^}]+)\}", value)
+    if placeholder:
+        value = (root.findtext(f"{POM}properties/{POM}{placeholder.group(1)}") or "").strip()
+    return value if _numbers(value) else None
+
+
 def check_key_vault(
     project: Path,
     configs: list[tuple[Path, ET.Element]],
@@ -1181,12 +1200,16 @@ def check_key_vault(
         asset = next((part.lower() for part in parts[1:3] if part.lower() in AKV_ASSETS), "")
         if len(parts) >= 3 and asset == "certificate" and key not in certificates:
             certificates.add(key)
+            provider = _dependency_version(project, AKV_ARTIFACT)
+            newer = provider is not None and (_numbers(provider) or ()) > AKV_CERTIFICATE_EMPTY
             findings.append(
                 Finding(
-                    "error",
+                    "warning" if newer else "error",
                     "akv-certificate",
                     f"'{key}' reads a certificate, but provider 2.2.4 gives an empty text for it, without an error and "
-                    "without a call to the vault (measured). Store the value as a secret and read it with ::secret::.",
+                    "without a call to the vault (measured). "
+                    + (f"Version {provider} was not measured: check the value in a test. " if newer else "")
+                    + "Store the value as a secret and read it with ::secret::.",
                     file,
                     line,
                 )
