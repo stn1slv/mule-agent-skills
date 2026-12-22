@@ -21,6 +21,13 @@ When the task also reaches flows and global elements (`mule-flows`), MUnit tests
 
 ## Step 1: Read before you write
 
+In an existing project, do this before you edit a script:
+
+- When `src/test/munit` has tests, run them with the MUnit check of Step 4 and note which pass and which fail already. Run them again after you change a script in a sub-flow that more than one flow calls. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
+- When no test covers a flow that runs the script you will change, and the project has MUnit set up, record its present behaviour first: load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md`. This holds for a small mapping change too.
+
+Then read:
+
 - The flow around the script: what reaches it (`payload`, `vars`, `attributes`) and with which media type. A payload from an HTTP request or a listener is read with its `Content-Type`; a variable set with `target` holds what that processor returned.
 - The modules in `src/main/resources` (for example `dw/*.dwl`) and the scripts that already exist: reuse their functions and keep their style.
 - Sample data in the tests (`src/test/resources`) and in the API specification, and any example in the task.
@@ -40,8 +47,6 @@ Functions such as `some`, `every`, `countBy` and `divideBy` come from `dw::core:
 Scripts of `ee:transform` go in `ee:message/ee:set-payload` or `ee:variables/ee:set-variable`, inline in `<![CDATA[...]]>` or in a file named by `resource` (relative to `src/main/resources`).
 
 ## Step 3: Run it on sample inputs
-
-In an existing project with MUnit tests, run those tests (the MUnit check of `mule-flows`) before your first change and again after you change a script in a sub-flow that more than one flow calls. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
 
 Write sample inputs as files: the example from the task, and the cases the task implies, such as an empty list, a missing or `null` field, one element versus several, and a value at a boundary. Put them in the test data folder of the conventions (`src/test/resources/testdata/<flow>/` by default), so MUnit tests can use them later. Then run the script on all of them in one call; each call takes about 15 seconds. A helper script or input that you write only for a check goes under `target/`, for example `target/dw-scratch/`, never in `src/` or the project root: `dw_run.py` reads `--script` and `--input` from there (measured), and a delete that is refused later then leaves nothing in `src/` or in the packaged application.
 
