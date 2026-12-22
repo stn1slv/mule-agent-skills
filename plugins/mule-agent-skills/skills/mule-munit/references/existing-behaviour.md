@@ -6,7 +6,7 @@ Use this page when the user asks to record what a flow does before it changes, o
 
 1. **Limit the scope.** Take the flows that the change touches and the flows that call them. Do not test the whole application.
 2. **Check that the application starts.** `project_check.py --project . --start <env>` of the `mule-project` skill starts it without tests. The tests also need the MUnit setup in `pom.xml` and a property file for the test environment, with plain test values for secrets. When these are missing, propose them to the user first. Do not change `src/main/mule` to make a flow testable before its behaviour is recorded.
-3. **List the cases:** the main path, each branch, each error a called system can return, and the inputs at the edges (a missing field, an empty list, a value of the wrong type). Read the real shape of each reply from the contract or the code. Never copy production data into a test file.
+3. **Write down the list of cases before the first test:** the main path; each branch; an error reply from each called system, once for each way in which the error handlers treat it; one case through each flow that calls the flow you will change (search `src/main/mule` for a `flow-ref` with its name, and call that flow with `flow-ref`); and the inputs at the edges (a missing field, an empty list, a value of the wrong type). Change the flow only when every case on the list has a test that passes. Read the real shape of each reply from the contract or the code. Never copy production data into a test file.
 
 ## The recording is complete when
 
@@ -16,7 +16,7 @@ Use this page when the user asks to record what a flow does before it changes, o
 - a flow that maps or sends a list gets a list with two different items;
 - one case goes through each flow that calls the flow you will change;
 - every branch ran: when coverage is on, `coverage.uncovered` of `munit_run.py` no longer lists these flows;
-- your answer names each outbound call as recorded or not recorded, with the reason.
+- your answer names each outbound call as recorded or not recorded, with the reason. Only a limit that this page describes, or a command that was refused, is a reason. When a case is missing only because you did not write it, the recording is not complete: write it now.
 
 A suite that checks only the reply is not enough. In a trial, such a suite with a mocked request failed for 5 of 7 planted changes in the reply and for none of 5 in the request (method, path, type of a field, a missing field, a missing header).
 
@@ -38,7 +38,7 @@ A scheduler or a Kafka flow often ends with a payload that says nothing. Its beh
 
 Start the list in the `munit:behavior` of every test: `<munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>`. Record a binary payload as text: `payload as String {encoding: 'UTF-8'}`. Without the start value, `munit-tools:retrieve` raises `MUNIT-TOOLS:MISSING_KEY`. After the flow, read the list with `<munit-tools:retrieve key="calls" target="calls"/>`.
 
-- **HTTP requests:** do not start with a mock, because a mock does not show what was sent. Send them to a stub flow in the suite: see "A suite for an HTTP call" below. It also says what to do when a stub cannot be reached.
+- **HTTP requests:** send them to a stub flow in the suite, because a mock does not show what was sent. First read the `http:request-connection` of the application and choose one of the three ways at the end of "A suite for an HTTP call" below. A mock is only for the third way; say in your answer which attribute of the connection made it necessary.
 - **Other operations,** such as `kafka:publish` or `kafka:commit`: mock the operation, and add a `spy` with the same attributes whose `before-call` calls the recording sub-flow. A mock without `then-return` fits only when no later step reads the result. For an operation such as `db:insert` or `sftp:read`, return what the real one returns ([mocking.md](mocking.md)).
 
   ```xml
@@ -51,7 +51,7 @@ Start the list in the `munit:behavior` of every test: `<munit-tools:store key="c
 - **Do not record with `then-call`.** Inside an error handler, a mock with `then-call` failed with `MULE:UNKNOWN`, also when its answer flow did nothing, so a dead-letter publish looked broken. The spy worked there and in the normal flow.
 - **Record the variables too.** When the key, the topic or a header of a publish reads a variable, add that variable to the record: the spy sees it, for example `{call: 'publish order-changes', payload: payload, correlationId: vars.correlationId}`.
 - **What a spy cannot see.** It gets the event, not the parameters. When the operation sends `#[payload]` or a variable, the record is complete. When `kafka:message`, a key or `os:value` has its own expression, the test does not see a change in it. `verify-call` does not match such values either ([mocking.md](mocking.md)). Name each of these expressions in your answer as not covered. When the change touches one, record everything else first. Then, with the user's agreement, move the expression into a new variable before the operation (`<set-variable variableName="changeKey" .../>`, `key="#[vars.changeKey]"`), check that the recorded tests still pass, and record the variable too. In the sample application, the suite then noticed a changed key. Do not move it into the payload, which later steps can read.
-- **Parallel scopes:** in `parallel-foreach` the list loses calls: measured, 4 of 30 stayed. Expect the same in `scatter-gather` (not measured). Store each call under a key of its own there, such as `key="#['call-' ++ payload.id]"`, and compare them one by one (30 of 30).
+- **Parallel scopes:** in `parallel-foreach` the list loses calls: measured, 4 of 30 stayed. In `scatter-gather` it was the same: 30 and 32 of 80 calls stayed in two runs with eight routes. Store each call under a key of its own there, such as `key="#['call-' ++ payload.id]"`, and compare them one by one (30 of 30).
 - **Object stores of the application:** do not mock them. Clear them in `munit:behavior`, store a start value when the case needs one, and read the stored value after the flow.
 
 ### A suite for an HTTP call

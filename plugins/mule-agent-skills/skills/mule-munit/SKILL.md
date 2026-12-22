@@ -39,6 +39,8 @@ Change files in `src/main/mule`, `pom.xml` and existing tests only when the task
 
 ## Step 3: Plan the tests
 
+When the tests must record what a flow does today, before a change, read [existing-behaviour.md](references/existing-behaviour.md) now, before you plan. It replaces "What to mock" and "The request that leaves" below for HTTP requests, also when the neighbouring tests mock them, and it says which cases to write.
+
 Write one test per behaviour: the main path, each branch, each error the flow raises or maps, and each handler that changes the response. Include the inputs at the edges: a missing or `null` required field, an empty list, a value of the wrong form, and a reply from a mocked system that is readable but lacks a field. When the flow handles several items, add one test where some items fail and the others succeed. For each test, decide:
 
 - **The entry.** Call the flow with `flow-ref` by default: it is fast and needs no port. Test through HTTP when the behaviour lives in the listener or the APIkit router: status codes, response headers, error responses, routing.
@@ -57,7 +59,7 @@ Load only the reference you need. When the read is refused or the file is not th
 | `mock-when`, `then-return`, `then-call` for a different answer on each call, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
 | `assert-that`, `assert`, expected errors, error responses | [assertions-and-errors.md](references/assertions-and-errors.md) |
 | Coverage results, limits, uncovered lines, flows of a library that the project imports | [coverage.md](references/coverage.md) |
-| Tests that record what a flow does today, before it changes, with each HTTP call sent to a stub flow instead of a mock, and each called system failing once | [existing-behaviour.md](references/existing-behaviour.md) |
+| Tests that record what a flow does today, before it changes: read this page before the first test, because its rules for mocks and cases differ from Step 3 | [existing-behaviour.md](references/existing-behaviour.md) |
 
 Put the elements of a test in schema order: `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Never add `ignore="true"` to a test.
 
