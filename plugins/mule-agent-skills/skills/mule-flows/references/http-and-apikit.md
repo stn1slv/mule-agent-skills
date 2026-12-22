@@ -155,6 +155,16 @@ The router puts the status in the variable that `httpStatusVarName` names, and t
 
 So with a single declared success status you do not need to set it yourself. For other sets of success statuses, set the variable in the flow and test the answer. A listener whose response does not read the variable answers with its own `statusCode` (not measured).
 
+### Response headers
+
+To send a header, set it in the variable that the listener's `<http:headers>` expression reads, which is `#[vars.outboundHeaders default {}]` in the generated listener. Measured on Mule 4.9.22 with APIkit 1.11.5:
+
+- The router creates the variable that `outboundHeadersMapName` names, as an empty object, before it calls your flow. It does not send the headers itself.
+- With `outboundHeadersMapName="otherHeaders"` and a listener that reads `vars.outboundHeaders`, a header set in `vars.outboundHeaders` reached the client. A header set in `vars.otherHeaders` was lost without an error.
+- In that case `vars.outboundHeaders` does not exist when the flow starts, so give it a default before you add to it: `(vars.outboundHeaders default {}) ++ {'x-total': '3'}`.
+
+Use the same name in both places. When an existing project uses two names, set the variable that the listener reads.
+
 ### A trailing slash
 
 The router does not match a path with a trailing slash. Measured: for the resources `/items` and `/items/{id}`, the requests `GET /api/items/`, `POST /api/items/` and `GET /api/items/X1/` ended with `APIKIT:NOT_FOUND`, which the error handler maps to 404. A plain listener with `path="/plain/items"` matched `/plain/items/` too (200, `attributes.requestPath` was `/plain/items/`). If clients may send the slash, tell the user that such a request gets 404 behind APIkit, and test the answer they get.

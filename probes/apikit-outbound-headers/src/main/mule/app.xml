@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <!-- Both listeners read vars.outboundHeaders. "matching" names that variable in outboundHeadersMapName, "different" names otherHeaders. -->
+  <apikit:config name="matching" api="api/items.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus"/>
+  <flow name="matching-main">
+    <http:listener config-ref="listener" path="/matching/*">
+      <http:response statusCode="#[vars.httpStatus default 200]"><http:headers>#[vars.outboundHeaders default {}]</http:headers></http:response>
+    </http:listener>
+    <apikit:router config-ref="matching"/>
+  </flow>
+  <flow name="get:\same:matching">
+    <set-variable variableName="outboundHeaders" value="#[{'x-test': 'from-outboundHeaders'}]"/>
+    <set-payload value="#[output application/json --- {}]"/>
+  </flow>
+  <flow name="get:\other:matching">
+    <set-variable variableName="otherHeaders" value="#[{'x-test': 'from-otherHeaders'}]"/>
+    <set-payload value="#[output application/json --- {}]"/>
+  </flow>
+  <flow name="get:\none:matching">
+    <set-payload value="#[output application/json --- {vars: vars mapObject {($$): (typeOf($) as String) ++ ' ' ++ sizeOf($)}}]"/>
+  </flow>
+  <apikit:config name="different" api="api/items.raml" outboundHeadersMapName="otherHeaders" httpStatusVarName="httpStatus"/>
+  <flow name="different-main">
+    <http:listener config-ref="listener" path="/different/*">
+      <http:response statusCode="#[vars.httpStatus default 200]"><http:headers>#[vars.outboundHeaders default {}]</http:headers></http:response>
+    </http:listener>
+    <apikit:router config-ref="different"/>
+  </flow>
+  <flow name="get:\same:different">
+    <set-variable variableName="outboundHeaders" value="#[{'x-test': 'from-outboundHeaders'}]"/>
+    <set-payload value="#[output application/json --- {}]"/>
+  </flow>
+  <flow name="get:\other:different">
+    <set-variable variableName="otherHeaders" value="#[{'x-test': 'from-otherHeaders'}]"/>
+    <set-payload value="#[output application/json --- {}]"/>
+  </flow>
+  <flow name="get:\none:different">
+    <set-payload value="#[output application/json --- {vars: vars mapObject {($$): (typeOf($) as String) ++ ' ' ++ sizeOf($)}}]"/>
+  </flow>
+</mule>

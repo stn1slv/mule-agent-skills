@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 with APIkit 1.11.5, the router puts an empty object into the variable that outboundHeadersMapName names before it calls the flow. The listener's response headers depend only on the variable that its http:headers expression reads: with outboundHeadersMapName=\"otherHeaders\" and a listener that reads vars.outboundHeaders, a header set in vars.outboundHeaders reached the client and one set in vars.otherHeaders did not.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md"],
+  "check": "munit",
+  "status": "passed"
+}
