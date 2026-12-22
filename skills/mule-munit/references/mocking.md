@@ -117,9 +117,9 @@ So test each answer in its own test: one test where the mock returns a record, a
 </munit-tools:then-return>
 ```
 
-Return the error the connector raises, not the application's own type. The `error-mapping` of an `http:request` still applies to a mocked error. Measured: with `<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>` on the request, the test received `APP:ORDER_NOT_FOUND`. A test that expected `HTTP:NOT_FOUND` failed (`expected:<[HTTP:]NOT_FOUND> but was:<[APP:ORDER_]NOT_FOUND>`). So a mocked error also tests the mapping of an `http:request`.
+For an `http:request`, return the error the connector raises, not the application's own type. The `error-mapping` of an `http:request` still applies to a mocked error. Measured: with `<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>` on the request, the test received `APP:ORDER_NOT_FOUND`. A test that expected `HTTP:NOT_FOUND` failed (`expected:<[HTTP:]NOT_FOUND> but was:<[APP:ORDER_]NOT_FOUND>`). So a mocked error also tests the mapping of an `http:request`.
 
-This did not hold for `os:retrieve`. Measured on Mule 4.9.22 with MUnit 3.7.5: with `<error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:MAPPED"/>` on an `os:retrieve`, a mock with `typeId="OS:KEY_NOT_FOUND"` gave `OS:KEY_NOT_FOUND`, and the real operation gave `APP:MAPPED`. MUnit's code (3.7.5) names only `http:request` for this, so expect the same for every other connector (not measured). For another connector, let the mock return the mapped type, and do not change the application.
+This did not hold for `os:retrieve`. Measured on Mule 4.9.22 with MUnit 3.7.5: with `<error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:MAPPED"/>` on an `os:retrieve`, a mock with `typeId="OS:KEY_NOT_FOUND"` gave `OS:KEY_NOT_FOUND`, and the real operation gave `APP:MAPPED`. MUnit's code (3.7.5) names only `http:request` for this, so expect the same for every other connector (not measured). For another connector, let the mock return the mapped type, and do not change the application. Such a test does not check the mapping itself: compare its `sourceType` with the connector's error types.
 
 Two limits, measured:
 

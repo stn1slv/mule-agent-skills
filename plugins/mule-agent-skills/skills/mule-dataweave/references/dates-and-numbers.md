@@ -16,7 +16,7 @@ Measured with DataWeave 2.9 on Mule 4.9.9.
 - `(|2024-03-01| - |2024-01-31|).days` is `30`.
 - `|2024-01-31T00:00:00Z| as Number` is `1706659200`, the seconds since 1970.
 
-- A date parsed with a format keeps it only while the value itself is written: JSON output gives `"31/01/2024"`, but `as String` without a format, `++` with a text and `+ |P1D|` gave ISO dates (`"2024-01-31"`, measured). Give the format each time you write a date.
+- A date parsed with a format keeps it only while the value itself is written: JSON output gives `"31/01/2024"`, but `as String` without a format and `++` with a text gave `"2024-01-31"`, and `+ |P1D|` gave `"2024-02-01"` (measured). Give the format each time you write a date.
 - Reading a date with a format does not refuse a day that does not exist: `"31/02/2024" as Date {format: "dd/MM/yyyy"}` is 29 February, without an error (measured).
 - Patterns follow Java: `yyyy` year, `MM` month, `dd` day, `HH` hour (0 to 23), `mm` minute, `ss` second, `XXX` zone offset. `mm` is minutes, `MM` is months.
 - Letters that look right and are wrong, measured on Mule 4.9.22:

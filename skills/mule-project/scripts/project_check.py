@@ -126,7 +126,7 @@ global-property sets the environment property to it. It reports:
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
   (the application does not start), and javaSpecificationVersions without "17"
-  (warning: mule-maven-plugin 4.10.3 fails the build on it, 4.3.0 does not).
+  or with an older version (warning: mule-maven-plugin 4.10.3 fails the build on it, 4.3.0 does not).
 
 --start ENV (repeatable) also starts the application once per environment, in
 a throwaway copy under target/ that is deleted afterwards. The copy has no
@@ -1585,13 +1585,15 @@ def check_artifact(project: Path) -> list[Finding]:
     java = data.get("javaSpecificationVersions")
     version = re.match(r"(\d+)\.(\d+)", str(data.get("minMuleVersion", "")))
     recent = version is not None and (int(version.group(1)), int(version.group(2))) >= (4, 9)
-    if recent and (not isinstance(java, list) or "17" not in [str(v) for v in java]):
+    javas = [str(v) for v in java] if isinstance(java, list) else []
+    if recent and ("17" not in javas or {"1.8", "8", "11"} & set(javas)):
         findings.append(
             Finding(
                 "warning",
                 "artifact",
-                'javaSpecificationVersions does not list "17", the Java version of Mule 4.9. mule-maven-plugin 4.10.3 '
-                'fails the build on it; older plugin versions may not. Write "javaSpecificationVersions": ["17"].',
+                'javaSpecificationVersions must list "17", the Java version of Mule 4.9, and no older version. '
+                "mule-maven-plugin 4.10.3 fails the build otherwise; older plugin versions may not. "
+                'Write "javaSpecificationVersions": ["17"].',
                 "mule-artifact.json",
             )
         )

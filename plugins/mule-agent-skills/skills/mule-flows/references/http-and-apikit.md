@@ -153,7 +153,7 @@ The router puts the status in the variable that `httpStatusVarName` names, and t
 
 - With `204` as the only success (2xx) response, the answer was 204 with no body, although the flow had set a JSON payload.
 - With `201` as the only success response of a `post`, the answer was 201 with the flow's payload. The flow did not see the status: `vars.httpStatus` was not set inside it.
-- With `200` and `201` declared, the answer was 200, and with `201` declared before `200` it was 201: the router takes the first 2xx status in the contract. With `<set-variable variableName="httpStatus" value="#[201]"/>` in the flow, it was 201.
+- With `200` and `201` declared, the answer was 200, and with `201` declared before `200` it was 201 (an OAS contract, Mule 4.9.22): the router takes the first 2xx status in the contract. With `<set-variable variableName="httpStatus" value="#[201]"/>` in the flow, it was 201.
 - With `201` or `204` and a `default` response in an OAS contract, the answer was 200 (Mule 4.9.22, APIkit 1.11.5).
 
 So with a single declared success status and no `default` response you do not need to set it yourself. For other sets of success statuses, set the variable in the flow and test the answer. A listener whose response does not read the variable answers with its own `statusCode` (not measured).

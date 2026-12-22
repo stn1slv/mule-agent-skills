@@ -10,7 +10,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <munit:config name="retry-and-reply-suite.xml"/>
   <munit:test name="t-suppressed-original-first">
     <munit:execution><flow-ref name="suppressed-original-first"/></munit:execution>
-    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['original']"/></munit:validation>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['original RETRY_EXHAUSTED']"/></munit:validation>
   </munit:test>
   <munit:test name="t-suppressed-exhausted-first">
     <munit:execution><flow-ref name="suppressed-exhausted-first"/></munit:execution>

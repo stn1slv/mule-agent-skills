@@ -159,7 +159,7 @@ try(() -> write(payload, "application/xml")).success]]></ee:set-variable>
 </ee:transform>
 ```
 
-Measured on Mule 4.9.22 with MUnit 3.7.5: `vars.readable` was `true` for that order, whose payload stayed complete, and `false` for XML that was cut off. A well-formed HTML page is readable XML, so also check that the root element you expect is there.
+Measured on Mule 4.9.22 with MUnit 3.7.5: `vars.readable` was `true` for that order, whose payload stayed complete, and `false` for XML that was cut off. A well-formed HTML page sent as XML is readable too, so also check that the root element you expect is there.
 
 ## A reply or an input without the fields you need
 

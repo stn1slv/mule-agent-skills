@@ -142,4 +142,9 @@
     <sftp:listener config-ref="Sftp" directory="m7" moveToDirectory="m7done" overwrite="true"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
     <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
   </flow>
+  <sftp:matcher name="TextFiles" filenamePattern="glob:*.txt"/>
+  <flow name="listen-rename-with-matcher">
+    <sftp:listener config-ref="Sftp" directory="m8" renameTo="#[attributes.name ++ '.done']" matcher="TextFiles"><scheduling-strategy><fixed-frequency frequency="200"/></scheduling-strategy></sftp:listener>
+    <set-payload value="#[java!com::example::probe::SftpServer::record(attributes.path)]"/>
+  </flow>
 </mule>

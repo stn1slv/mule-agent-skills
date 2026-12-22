@@ -129,7 +129,7 @@ output application/json
 
 Output: `{"total": "6.00"}`.
 
-Plain `p()` cannot be called inside a module; `Mule::p('key')` can. Measured: a module function that called `p('routing.providers')` failed when the script ran, with "Unable to resolve reference of: `p`", reported against the importing script; `mule_validate.py` and `--check-all-flows` did not find it. Pass the values, or pass `p` itself as a function argument:
+Plain `p()` cannot be called inside a module; `Mule::p('key')` can (both measured). A module function that called `p('routing.providers')` failed when the script ran, with "Unable to resolve reference of: `p`", reported against the importing script; `mule_validate.py` and `--check-all-flows` did not find it. Use `Mule::p`, or keep the module free of properties, so that it can be tested alone: pass the values, or pass `p` itself as a function argument:
 
 ```dataweave
 %dw 2.0

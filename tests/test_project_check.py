@@ -218,6 +218,7 @@ def test_secure_key_problems(tmp_path):
     ("artifact", "expected"),
     [
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["1.8"]}', [("warning", "artifact")]),
+        ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["1.8", "17"]}', [("warning", "artifact")]),
         ('{"minMuleVersion": "4.4.0"}', []),
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": ["global.xml"]}', []),
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": []}', [("error", "artifact")]),

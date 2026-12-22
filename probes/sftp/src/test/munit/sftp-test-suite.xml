@@ -8,7 +8,7 @@
   <munit:config name="sftp-test-suite"/>
   <!-- A listener stops the test when its folder does not exist, so the folders are made first. -->
   <munit:before-suite name="start-server">
-    <set-payload value="#[java!com::example::probe::SftpServer::start(p('sftp.root'), p('sftp.port')) ++ java!com::example::probe::SftpServer::mkdir('l1') ++ java!com::example::probe::SftpServer::mkdir('m1') ++ java!com::example::probe::SftpServer::mkdir('m2') ++ java!com::example::probe::SftpServer::mkdir('m3') ++ java!com::example::probe::SftpServer::mkdir('m4') ++ java!com::example::probe::SftpServer::mkdir('m5') ++ java!com::example::probe::SftpServer::mkdir('m6') ++ java!com::example::probe::SftpServer::mkdir('m7') ++ java!com::example::probe::SftpServer::mkdir('l2') ++ java!com::example::probe::SftpServer::mkdir('l3') ++ java!com::example::probe::SftpServer::mkdir('l4')]"/>
+    <set-payload value="#[java!com::example::probe::SftpServer::start(p('sftp.root'), p('sftp.port')) ++ java!com::example::probe::SftpServer::mkdir('l1') ++ java!com::example::probe::SftpServer::mkdir('m1') ++ java!com::example::probe::SftpServer::mkdir('m2') ++ java!com::example::probe::SftpServer::mkdir('m3') ++ java!com::example::probe::SftpServer::mkdir('m4') ++ java!com::example::probe::SftpServer::mkdir('m5') ++ java!com::example::probe::SftpServer::mkdir('m6') ++ java!com::example::probe::SftpServer::mkdir('m7') ++ java!com::example::probe::SftpServer::mkdir('m8') ++ java!com::example::probe::SftpServer::mkdir('l2') ++ java!com::example::probe::SftpServer::mkdir('l3') ++ java!com::example::probe::SftpServer::mkdir('l4')]"/>
   </munit:before-suite>
   <munit:after-suite name="stop-server">
     <set-payload value="#[java!com::example::probe::SftpServer::stop()]"/>
@@ -218,13 +218,16 @@
     </munit:validation>
   </munit:test>
   <munit:test name="listener-settings">
-    <munit:enable-flow-sources><munit:enable-flow-source value="listen-rename-only"/><munit:enable-flow-source value="listen-keep-failed-propagate"/><munit:enable-flow-source value="listen-keep-failed-continue"/><munit:enable-flow-source value="listen-watermark"/><munit:enable-flow-source value="listen-watermark-fails"/><munit:enable-flow-source value="listen-move-inside-flat"/><munit:enable-flow-source value="listen-move-overwrite"/></munit:enable-flow-sources>
+    <munit:enable-flow-sources><munit:enable-flow-source value="listen-rename-only"/><munit:enable-flow-source value="listen-keep-failed-propagate"/><munit:enable-flow-source value="listen-keep-failed-continue"/><munit:enable-flow-source value="listen-watermark"/><munit:enable-flow-source value="listen-watermark-fails"/><munit:enable-flow-source value="listen-move-inside-flat"/><munit:enable-flow-source value="listen-move-overwrite"/><munit:enable-flow-source value="listen-rename-with-matcher"/></munit:enable-flow-sources>
     <munit:execution>
-      <set-payload value="#[java!com::example::probe::SftpServer::put('m1/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m2/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m3/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m4/new.txt', 'x') ++ java!com::example::probe::SftpServer::put('m5/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m6/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m7done/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m7/f.txt', 'x')]"/><munit-tools:sleep time="2500"/>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('m1/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m2/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m3/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m4/new.txt', 'x') ++ java!com::example::probe::SftpServer::put('m5/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m6/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m7done/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m7/f.txt', 'x') ++ java!com::example::probe::SftpServer::put('m8/f.txt', 'x')]"/><munit-tools:sleep time="2500"/>
       <set-payload value="#[java!com::example::probe::SftpServer::putOld('m4/old.txt', 'x')]"/><munit-tools:sleep time="2000"/>
     </munit:execution>
     <munit:validation>
-      <munit-tools:assert-equals message="0" actual="#[java!com::example::probe::SftpServer::countPrefix('/m1/') &gt;= 2]" expected="#[true]"/>
+      <munit-tools:assert-equals message="0" actual="#[java!com::example::probe::SftpServer::countPrefix('/m1/x') &gt;= 1]" expected="#[true]"/>
+      <munit-tools:assert-equals message="0b" actual="#[java!com::example::probe::SftpServer::count('/m1/f.txt')]" expected="#[1]"/>
+      <munit-tools:assert-equals message="0c" actual="#[java!com::example::probe::SftpServer::countPrefix('/m8/')]" expected="#[1]"/>
+      <munit-tools:assert-equals message="0d" actual="#[java!com::example::probe::SftpServer::exists('m8/f.txt.done')]" expected="#[true]"/>
       <munit-tools:assert-equals message="1" actual="#[java!com::example::probe::SftpServer::exists('m2/f.txt')]" expected="#[true]"/>
       <munit-tools:assert-equals message="2" actual="#[java!com::example::probe::SftpServer::count('/m2/f.txt') &gt;= 2]" expected="#[true]"/>
       <munit-tools:assert-equals message="3" actual="#[java!com::example::probe::SftpServer::exists('m3/f.txt')]" expected="#[false]"/>
