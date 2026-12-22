@@ -136,7 +136,7 @@ SCHEMA: dict[str, dict[str, Converter]] = {
     },
     "logging": {"component": _text, "correlation-id-outbound": _choice("always", "auto", "never")},
     "resilience": {"http-timeout": _choice("from-properties", "literal", "default")},
-    "messaging": {"vm-queues": _boolean, "kafka-producer-ack": _choice("ALL", "LEADER", "NONE")},
+    "messaging": {"vm-queues": _boolean, "kafka-producer-ack": _choice("ALL", "LEADER_ONLY", "NONE")},
     "deployment": {"target": _choice(*TARGETS)},
     "testing": {
         "suite-dir": _text,

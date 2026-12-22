@@ -2691,7 +2691,7 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
 
 
 # producerAck values from the weakest to the strongest; a connection without the attribute uses NONE.
-PRODUCER_ACKS = ("NONE", "LEADER", "ALL")
+PRODUCER_ACKS = ("NONE", "LEADER_ONLY", "ALL")
 
 
 def http_timeout_setting(project: Path) -> str:
