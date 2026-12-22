@@ -15,10 +15,10 @@ Use this page when the user asks to record what a flow does before it changes, o
 - every system that the flows call answers with an error, once for each way in which the error handlers treat it, such as an error that is tried again and one that goes to a dead-letter topic;
 - a flow that maps or sends a list gets a list with two different items;
 - one case goes through each flow that calls the flow you will change;
-- every branch ran: when coverage is on, `coverage.uncovered` of `munit_run.py` no longer lists these flows;
+- every branch ran. When coverage is on, `coverage.uncovered` of a run of all suites lists the processors that no test reached; it cannot show an `if` inside a script or a `choice` without `otherwise` that no case skipped;
 - your answer names each outbound call as recorded or not recorded, with the reason. Only a limit that this page describes, or a command that was refused, is a reason. When a case is missing only because you did not write it, the recording is not complete: write it now.
 
-A suite that checks only the reply is not enough. In a trial, such a suite with a mocked request failed for 5 of 7 planted changes in the reply and for none of 5 in the request (method, path, type of a field, a missing field, a missing header).
+A suite that checks only the reply is not enough. In trials on real applications, suites whose mock matched only the `doc:name` of the request noticed none of five planted changes in it: method, path, the type of a field, a missing field and a missing header.
 
 ## Record what leaves, not only the result
 
@@ -74,7 +74,7 @@ Copy this suite and change the names, the properties and the answers. It needs n
   <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {
     call: attributes.method ++ ' ' ++ attributes.requestUri,
     headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains lower(name as String)),
-    body: if (isEmpty(payload)) null else payload}]</munit-tools:value></munit-tools:store>
+    body: if ((payload.^mimeType default '') contains 'xml') payload.^raw as String else payload}]</munit-tools:value></munit-tools:store>
   <munit-tools:retrieve key="answer" target="answer"/>
   <set-payload value="#[output application/json --- vars.answer.body]"/>
 </flow>
@@ -118,7 +118,9 @@ Copy this suite and change the names, the properties and the answers. It needs n
 </munit:test>
 ```
 
-- **The parameters** replace properties of the application when this suite runs: protocol, host and port of the request configuration, and also `basePath` or an address when the application has them as properties. Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, also with `HTTPS` in the property file. MUnit then prints the suite's name with `[stub]`.
+- **Namespaces:** the root element needs `http`, `munit` and `munit-tools`, and `tls` for the second way below.
+- **The body:** XML is recorded as text, because as a Java value it loses repeated elements and attributes. An empty list is recorded as `[]` and a request without a body as an empty text.
+- **The parameters** replace protocol, host and port of the application's request configuration. Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, also with `HTTPS` in the property file. They do not stay in their suite: in a run of all suites, the other suites saw the same values (measured with MUnit 3.7.5). That does no harm to suites that mock this request. When two suites use a stub for the same system, give both the same values. Run all suites before you change the flow; when another suite breaks, tell the user: `<clearParameters>true</clearParameters>` in the configuration of the `munit-maven-plugin` kept the values apart, but it changes `pom.xml`.
 - **The port** is a fixed number in the parameter. Take one that no other suite of the project and no local program uses. When the suite also calls a listener of the application, give that port as a parameter too. Write values, not `${...}`, into the parameters: with MUnit 3.7.5, a parameter that named a `munit:dynamic-port` worked when the suite ran alone, but the application did not start for the suites after it (`Couldn't find configuration property value`). `munit:dynamic-port` does not help here either: in a suite with parameters, the listener still opened the port from the property file (443 with MUnit 3.7.5, 8081 with 3.4.0).
 - **The headers:** name every header that the flow sets in the `contains` list, in lower case: they arrive like that (measured: `X-Mixed-Case` arrived as `x-mixed-case`). Set the variables that they need in `munit:set-event`.
 - **OAuth client credentials:** set the token address to the stub too (`http://localhost:18091/token`), give test values for the client ID and the secret, and add a flow with `config-ref="shipping-stub"` and `path="/token"` that answers `{access_token: 't', token_type: 'Bearer', expires_in: 3600}`. Enable it in every test. Measured on Mule 4.9.9 with MUnit 3.4.0.
@@ -126,8 +128,8 @@ Copy this suite and change the names, the properties and the answers. It needs n
 
 Which way fits depends on the `http:request-connection` of the application:
 
-1. **`protocol` is a property or missing** (missing means HTTP), and host and port are properties: the suite above. Without a protocol property, leave that parameter out.
-2. **It has a `tlsContext` whose trust store is `insecure="true"`:** the protocol must stay `HTTPS`, or the application does not start (`TlsContext cannot be configured with protocol HTTP`). Leave the protocol parameter out and give the stub a certificate. Create it once with `keytool -genkeypair -alias stub -keyalg RSA -validity 3650 -dname CN=localhost -storetype PKCS12 -keystore src/test/resources/stub.p12 -storepass changeit`, and change the listener of the stub (measured on Mule 4.9.22 with MUnit 3.7.5):
+1. **No `tlsContext`, `protocol` is a property or missing** (missing means HTTP), and host and port are properties: the suite above. Without a protocol property, leave that parameter out.
+2. **It has a `tlsContext` whose trust store is `insecure="true"`:** and host and port are properties: the protocol must stay `HTTPS`, or the application does not start (`TlsContext cannot be configured with protocol HTTP`, measured). Leave the protocol parameter out and give the stub a certificate. Create it once with `keytool -genkeypair -alias stub -keyalg RSA -validity 3650 -dname CN=localhost -storetype PKCS12 -keystore src/test/resources/stub.p12 -storepass changeit`, and change the listener of the stub (measured on Mule 4.9.22 with MUnit 3.7.5):
 
    ```xml
    <http:listener-config name="customs-stub">
@@ -137,15 +139,11 @@ Which way fits depends on the `http:request-connection` of the application:
    </http:listener-config>
    ```
 
-3. **Everything else,** such as a host written into the configuration, or a trust store that does not accept the stub's certificate: a mock that matches the method and the path, and a spy that records the body. When the flow then sends another method or path, the mock no longer matches, the real request starts and the test fails. So set the host to `localhost` with a parameter when it is a property.
+3. **Everything else,** such as a host written into the configuration, no property for the port, or a trust store that does not accept the stub's certificate: a mock on the `doc:name`, a spy that records the body, and a `verify-call` for the method and the path. Keep the method and the path out of the mock: when a mock does not match, the real request is sent.
 
    ```xml
    <munit-tools:mock-when processor="http:request">
-     <munit-tools:with-attributes>
-       <munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/>
-       <munit-tools:with-attribute attributeName="method" whereValue="POST"/>
-       <munit-tools:with-attribute attributeName="path" whereValue="/declarations"/>
-     </munit-tools:with-attributes>
+     <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/></munit-tools:with-attributes>
      <munit-tools:then-return><munit-tools:payload value="#[output application/json --- {accepted: true}]" mediaType="application/json"/></munit-tools:then-return>
    </munit-tools:mock-when>
    <munit-tools:spy processor="http:request">
@@ -154,7 +152,19 @@ Which way fits depends on the `http:request-connection` of the application:
    </munit-tools:spy>
    ```
 
-   The spy sees the payload before the request, which is the body only when the request has no `http:body` of its own. Name the headers, and such a body, as not recorded in your answer.
+   In `munit:validation`, next to the assertion:
+
+   ```xml
+   <munit-tools:verify-call processor="http:request" times="1">
+     <munit-tools:with-attributes>
+       <munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/>
+       <munit-tools:with-attribute attributeName="method" whereValue="POST"/>
+       <munit-tools:with-attribute attributeName="path" whereValue="/declarations"/>
+     </munit-tools:with-attributes>
+   </munit-tools:verify-call>
+   ```
+
+   `record-declaration` is a sub-flow like `record-change` above; record an XML payload with `write(payload, 'application/xml')`. For a request with a `target`, let the mock return a variable, not a payload ([mocking.md](mocking.md)). Name in your answer what this way does not record: the headers, a body that the request builds in `http:body`, and the values of `http:uri-params` (the path is compared as it is written, such as `/orders/{id}`).
 
 ## Read the values from a first run
 
@@ -192,7 +202,7 @@ payload mapLeafValues ((value, path) ->
 
 - **HTTP:** call the listener when status codes, headers or error replies matter, otherwise the implementation flow.
 - **Scheduler:** call the flow with `flow-ref`. Record a first run, a later run with a stored watermark, and a run without data.
-- **Kafka listener:** call the flow with `flow-ref`, a binary payload and the attributes the flow reads. Record a normal end, an error that a handler takes and an error that leaves the flow, with the commits of each. For an error that leaves the flow, put the `flow-ref` in a `try` with an `on-error-continue` for exactly that type and record the type: with `expectedErrorType` the validation does not run. Redelivery does not happen in such a test ([mocking.md](mocking.md)).
+- **Kafka listener:** call the flow with `flow-ref`, a binary payload and the attributes the flow reads. Record a normal end, an error that a handler takes and an error that leaves the flow, with the commits of each. For an error that leaves the flow, put the `flow-ref` in a `try` with an `on-error-continue` and record the error type, as in the suite above: with `expectedErrorType` the validation does not run. Redelivery does not happen in such a test ([mocking.md](mocking.md)).
 - **Batch job:** test the flows that the steps call. Tell the user about logic that sits directly in a step.
 
 ## Before and after the change

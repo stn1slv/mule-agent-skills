@@ -29,7 +29,7 @@ python3 <skill-dir>/scripts/munit_run.py --project .
 
 Note which tests pass and which fail already, and run them again after the change. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
 
-When the user asks you to record first what the flow does today, load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md` before you edit. Otherwise, when no test covers the flow (`coverage.uncovered` lists it, or no test calls it), say so in your answer.
+When the user asks you to record first what the flow does today, load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md` before you edit. Otherwise, when no test runs the script you change (`coverage.uncovered` lists its line, or no test calls the flow), say so in your answer.
 
 ## Step 1: Read before you write
 

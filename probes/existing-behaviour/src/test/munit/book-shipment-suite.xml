@@ -21,7 +21,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {
       call: attributes.method ++ ' ' ++ attributes.requestUri,
       headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains lower(name as String)),
-      body: if (isEmpty(payload)) null else payload}]</munit-tools:value></munit-tools:store>
+      body: if ((payload.^mimeType default '') contains 'xml') payload.^raw as String else payload}]</munit-tools:value></munit-tools:store>
     <munit-tools:retrieve key="answer" target="answer"/>
     <set-payload value="#[output application/json --- vars.answer.body]"/>
   </flow>
@@ -62,5 +62,35 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:validation>
       <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, reply: payload, calls: vars.calls}]" expected="#[readUrl('classpath://testdata/existing-behaviour/book-shipment-shipping-down.dwl', 'application/dw')]"/>
     </munit:validation>
+  </munit:test>
+
+  <munit:test name="an-empty-list-is-recorded">
+    <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+      <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 200, body: {number: 'S1'}}]</munit-tools:value></munit-tools:store>
+    </munit:behavior>
+    <munit:execution><http:request method="POST" config-ref="shipping" path="/body"><http:body>#[output application/json --- []]</http:body></http:request><munit-tools:retrieve key="calls" target="calls"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.calls.body]" expected="#[output application/json --- [[]]]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="no-body-is-recorded-as-an-empty-text">
+    <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+      <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 200, body: {number: 'S1'}}]</munit-tools:value></munit-tools:store>
+    </munit:behavior>
+    <munit:execution><http:request method="DELETE" config-ref="shipping" path="/body"></http:request><munit-tools:retrieve key="calls" target="calls"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.calls.body]" expected="#[output application/json --- ['']]"/></munit:validation>
+  </munit:test>
+
+  <munit:test name="xml-keeps-attributes-and-repeated-elements">
+    <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+      <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 200, body: {number: 'S1'}}]</munit-tools:value></munit-tools:store>
+    </munit:behavior>
+    <munit:execution><http:request method="POST" config-ref="shipping" path="/body"><http:body>#[output application/xml writeDeclaration=false, indent=false --- read('&lt;o id=&quot;7&quot;&gt;&lt;l&gt;a&lt;/l&gt;&lt;l&gt;b&lt;/l&gt;&lt;/o&gt;', 'application/xml')]</http:body></http:request><munit-tools:retrieve key="calls" target="calls"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- vars.calls.body]" expected="#[output application/json --- ['&lt;o id=&quot;7&quot;&gt;&lt;l&gt;a&lt;/l&gt;&lt;l&gt;b&lt;/l&gt;&lt;/o&gt;']]"/></munit:validation>
   </munit:test>
 </mule>

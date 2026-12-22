@@ -5,25 +5,16 @@
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
 http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
 http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
-  <munit:config name="declare-parcel-mock-suite.xml">
-    <munit:parameterizations><munit:parameterization name="stub"><munit:parameters>
-      <munit:parameter propertyName="customs.host" value="localhost"/>
-      <munit:parameter propertyName="customs.port" value="18094"/>
-    </munit:parameters></munit:parameterization></munit:parameterizations>
-  </munit:config>
+  <munit:config name="declare-parcel-mock-suite.xml"/>
   <sub-flow name="record-declaration">
     <munit-tools:retrieve key="calls" target="calls"/>
     <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {call: 'POST /declarations', body: payload}]</munit-tools:value></munit-tools:store>
   </sub-flow>
-  <munit:test name="declare-parcel-with-a-matching-mock">
+  <munit:test name="declare-parcel-with-a-mock-and-a-verify-call">
     <munit:behavior>
       <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
       <munit-tools:mock-when processor="http:request">
-        <munit-tools:with-attributes>
-          <munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/>
-          <munit-tools:with-attribute attributeName="method" whereValue="POST"/>
-          <munit-tools:with-attribute attributeName="path" whereValue="/declarations"/>
-        </munit-tools:with-attributes>
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/></munit-tools:with-attributes>
         <munit-tools:then-return><munit-tools:payload value="#[output application/json --- {accepted: true}]" mediaType="application/json"/></munit-tools:then-return>
       </munit-tools:mock-when>
       <munit-tools:spy processor="http:request">
@@ -36,20 +27,19 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <flow-ref name="declare-parcel"/>
       <munit-tools:retrieve key="calls" target="calls"/>
     </munit:execution>
-    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- {reply: payload, calls: vars.calls}]" expected="#[output application/json --- {reply: {accepted: true}, calls: [{call: 'POST /declarations', body: {parcel: 'P1', value: 12.5}}]}]"/></munit:validation>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- {reply: payload, calls: vars.calls}]" expected="#[output application/json --- {reply: {accepted: true}, calls: [{call: 'POST /declarations', body: {parcel: 'P1', value: 12.5}}]}]"/>
+      <munit-tools:verify-call processor="http:request" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/><munit-tools:with-attribute attributeName="method" whereValue="POST"/><munit-tools:with-attribute attributeName="path" whereValue="/declarations"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
   </munit:test>
-  <!-- the same as a flow that sends another path than the mock expects: the real request starts and fails -->
-  <munit:test name="another-path-than-the-mock-expects" expectedErrorType="HTTP:CONNECTIVITY">
-    <munit:behavior>
-      <munit-tools:mock-when processor="http:request">
-        <munit-tools:with-attributes>
-          <munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/>
-          <munit-tools:with-attribute attributeName="method" whereValue="POST"/>
-          <munit-tools:with-attribute attributeName="path" whereValue="/other"/>
-        </munit-tools:with-attributes>
-        <munit-tools:then-return><munit-tools:payload value="#[output application/json --- {accepted: true}]" mediaType="application/json"/></munit-tools:then-return>
-      </munit-tools:mock-when>
-    </munit:behavior>
+  <!-- the same check for a flow that sends another path: no call is counted, and no request is sent -->
+  <munit:test name="a-verify-call-for-another-path-counts-nothing">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[output application/json --- {accepted: true}]" mediaType="application/json"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
     <munit:execution><munit:set-event><munit:payload value="#[output application/json --- {id: 'P1', amount: 12.5}]"/></munit:set-event><flow-ref name="declare-parcel"/></munit:execution>
+    <munit:validation><munit-tools:verify-call processor="http:request" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/><munit-tools:with-attribute attributeName="method" whereValue="POST"/><munit-tools:with-attribute attributeName="path" whereValue="/other"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <!-- the parameters of book-shipment-suite.xml reach this suite too -->
+  <munit:test name="parameters-of-another-suite-are-visible">
+    <munit:execution><set-payload value="#[p('shipping.host')]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['localhost']"/></munit:validation>
   </munit:test>
 </mule>
