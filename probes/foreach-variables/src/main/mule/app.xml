@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+
+  <!-- A flag set in one round of foreach, never reset. -->
+  <flow name="flag-not-reset">
+    <set-variable variableName="seen" value="#[output application/java --- []]"/>
+    <foreach collection="#[[1, 2, 3]]">
+      <choice>
+        <when expression="#[payload == 2]"><set-variable variableName="skip" value="#[true]"/></when>
+      </choice>
+      <set-variable variableName="seen" value="#[output application/java --- vars.seen ++ [vars.skip default false]]"/>
+    </foreach>
+    <set-payload value="#[output application/java --- {seen: vars.seen, after: vars.skip}]"/>
+  </flow>
+
+  <!-- The same flag, reset at the start of each round. -->
+  <flow name="flag-reset">
+    <set-variable variableName="seen" value="#[output application/java --- []]"/>
+    <foreach collection="#[[1, 2, 3]]">
+      <set-variable variableName="skip" value="#[false]"/>
+      <choice>
+        <when expression="#[payload == 2]"><set-variable variableName="skip" value="#[true]"/></when>
+      </choice>
+      <set-variable variableName="seen" value="#[output application/java --- vars.seen ++ [vars.skip]]"/>
+    </foreach>
+    <set-payload value="#[output application/java --- {seen: vars.seen, after: vars.skip}]"/>
+  </flow>
+</mule>

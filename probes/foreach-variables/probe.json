@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22, a variable set inside one round of foreach keeps its value in the following rounds and after the loop: a flag set for item 2 of [1, 2, 3] was still true for item 3 and after the loop. Setting it to false at the start of each round gives [false, true, false].",
+  "claims": ["skills/mule-flows/references/loops-parallel-and-duplicates.md"],
+  "check": "munit",
+  "status": "passed"
+}
