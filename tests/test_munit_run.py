@@ -1518,3 +1518,54 @@ def test_shared_assertions_and_custom_checks_count(project):
     )
     (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
     assert [f.message.split(" is ")[0] for f in munit_run.weak_tests(project)] == ["Test 'off'"]
+
+
+OBJECT_FAILURE = [
+    "java.lang.AssertionError:  at file: [orders-suite.xml], line: [8]",
+    'Expected: "SHOW" as String {encoding: "UTF-8"}',
+    "     but: {",
+    '  id: "A1",',
+    "  lines: [",
+    "    {",
+    '      note: "two\\nlines"',
+    "    }",
+    "  ]",
+    '} as Object {mediaType: "application/json"} at (root)',
+    "\tat org.hamcrest.MatcherAssert.assertThat(MatcherAssert.java:20)",
+]
+
+
+def test_the_compared_values_of_a_failed_assertion_are_shown_whole():
+    assert munit_run._compared_values(OBJECT_FAILURE) == (
+        "java.lang.AssertionError:  at file: [orders-suite.xml], line: [8]\n"
+        'Expected: "SHOW" as String {encoding: "UTF-8"}\n'
+        'but: { id: "A1", lines: [ { note: "two\\nlines" } ] } as Object {mediaType: "application/json"} at (root)'
+    )
+
+
+def test_a_failure_without_compared_values_keeps_its_first_lines():
+    assert (
+        munit_run._compared_values(["java.lang.AssertionError: On kafka:publish. Expected 1 but got 0 calls"]) is None
+    )
+
+
+def test_a_long_actual_value_points_to_the_log(project, monkeypatch):
+    values = "&#10;".join(f"    name: row {number}," for number in range(200))
+    failure = f"java.lang.AssertionError: x&#10;Expected: 1&#10;     but: {{&#10;{values}&#10;}} at (root)"
+    report = (
+        '<testsuite><testcase name="t1" classname="munit.MULE_EE.4.9.22.orders-suite">'
+        f"<failure><![CDATA[{failure}]]></failure></testcase></testsuite>\n"
+    )
+    reports = project / "target" / "surefire-reports"
+    fake_maven(monkeypatch, fixture("assertion.log"), 1)
+
+    def run_and_report(command, project, timeout):
+        reports.mkdir(parents=True, exist_ok=True)
+        (reports / "TEST-munit.MULE_EE.4.9.22.orders-suite.xml").write_text(report, encoding="utf-8")
+        return subprocess.CompletedProcess(command, 1, fixture("assertion.log"), "")
+
+    monkeypatch.setattr(munit_run, "_run", run_and_report)
+    [finding] = run(project)["findings"]
+    assert "but: { name: row 0, name: row 1," in finding["message"]
+    assert finding["message"].endswith('(cut; the whole value is in the file that "log" names)')
+    assert len(finding["message"]) <= 1000
