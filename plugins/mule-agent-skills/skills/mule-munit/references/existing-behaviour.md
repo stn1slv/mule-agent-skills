@@ -1,6 +1,6 @@
 # Tests that record what an application does today
 
-Use this page before you change a flow that has no tests, or whose tests do not cover the change. The tests record the present behaviour, right or wrong, so that a later failure shows what your change did. Measured on Mule 4.9.22 with MUnit 3.7.5 on a sample application with an HTTP API, a scheduler and a Kafka listener (probe `existing-behaviour`).
+Use this page when the user asks to record what a flow does before it changes, or when they agree to it in the plan of a larger rework. The tests record the present behaviour, right or wrong, so that a later failure shows what your change did. Measured on Mule 4.9.22 with MUnit 3.7.5 on a sample application with an HTTP API, a scheduler and a Kafka listener (probe `existing-behaviour`).
 
 ## Before you write
 

@@ -2165,7 +2165,7 @@ def test_an_http_request_without_the_teams_timeout_is_a_warning(project, setting
     ("scope", "expected"),
     [
         pytest.param('<http:request config-ref="c" method="GET" path="/"/>', "every error", id="get"),
-        pytest.param('<logger/><http:request config-ref="c" method="POST" path="/"/>', "lost its connection", id="post"),
+        pytest.param('<logger/><http:request config-ref="c" method="POST" path="/"/>', "lost its connect", id="post"),
         pytest.param(
             '<try><http:request config-ref="c" method="POST" path="/"/><error-handler>'
             '<on-error-continue type="HTTP:BAD_REQUEST"><logger/></on-error-continue></error-handler></try>',

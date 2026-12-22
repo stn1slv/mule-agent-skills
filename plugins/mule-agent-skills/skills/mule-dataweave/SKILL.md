@@ -21,19 +21,15 @@ When the task also reaches flows and global elements (`mule-flows`), MUnit tests
 
 ## Step 0: Start with the tests
 
-When you change a script in an existing project whose `pom.xml` has the MUnit plugin, your first command, before any edit, is this one, exactly as shown. This holds for a small mapping change too:
+When you change a script in an existing project that has test suites in `src/test/munit`, your first command, before any edit, is this one, exactly as shown. This holds for a small mapping change too:
 
 ```
 python3 <skill-dir>/scripts/munit_run.py --project .
 ```
 
-Note which tests pass and which fail already. Then check whether a test covers each flow that runs the script:
+Note which tests pass and which fail already, and run them again after the change. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
 
-- `coverage.uncovered` lists the flow, or there are no tests at all: record its present behaviour before you edit. Load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md`.
-- `coverage` is `null`: look for a test in `src/test/munit` that calls the flow. When there is none, record the behaviour in the same way.
-- A test covers it: go on.
-
-Run the tests again after the change. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
+When the user asks you to record first what the flow does today, load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md` before you edit. Otherwise, when no test covers the flow (`coverage.uncovered` lists it, or no test calls it), say so in your answer.
 
 ## Step 1: Read before you write
 

@@ -418,13 +418,6 @@ def test_a_skipped_run_is_never_passed(project, monkeypatch):
     assert "skipMunitTests" in result["findings"][0]["message"]
 
 
-def test_a_project_without_suites_gets_the_hint_to_record_first(project, monkeypatch):
-    fake_maven(monkeypatch, "[INFO] MUnit will not run, no MUnit suites found\n", 0)
-    result = run(project)
-    assert result["status"] == "environment"
-    assert result["findings"][0]["message"].endswith(munit_run.RECORD_FIRST)
-
-
 def test_a_run_without_tests_is_never_passed(project, monkeypatch):
     output = fixture("pass.log").replace(
         "Tests: 2, Errors: 0, Failures: 0, Skipped: 1", "Tests: 0, Errors: 0, Failures: 0, Skipped: 0"
@@ -971,7 +964,6 @@ def test_coverage_lists_the_flows_no_test_ran(project, monkeypatch):
         ],
         "uncovered_truncated": False,
         "selected_tests_only": False,
-        "note": munit_run.RECORD_FIRST,
     }
     assert 'See "coverage" for details, and references/coverage.md' in result["findings"][0]["message"]
 
@@ -985,14 +977,6 @@ def test_coverage_data_from_an_earlier_run_is_not_used(project, monkeypatch):
     assert result["coverage"]["application_percent"] == 66.67
     assert result["coverage"]["uncovered"] is None
     assert result["coverage"]["selected_tests_only"] is True
-    assert "note" not in result["coverage"]
-
-
-def test_the_note_on_uncovered_flows_is_left_out_for_selected_tests(project, monkeypatch):
-    fake_coverage_run(monkeypatch, fixture("coverage.log"), 1, json.dumps(COVERAGE_DATA))
-    result = run(project, test="orders-suite.xml")
-    assert result["coverage"]["uncovered"]
-    assert "note" not in result["coverage"]
 
 
 @pytest.mark.parametrize("data", ["not json", "[]", '{"resources": [{"name": "orders.xml"}]}'])

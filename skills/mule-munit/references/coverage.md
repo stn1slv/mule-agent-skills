@@ -30,7 +30,6 @@ The coverage limit in the conventions (`coverage-application`, `coverage-fail-bu
 - `application_percent`: the application coverage MUnit printed.
 - `below_limit`: each limit that failed, as MUnit printed it, for example `Flow: orders.xml -> notify-flow coverage is below defined limit. Required: 90.0% - Current: 00.00%`.
 - `uncovered`: the flows with processors no test ran, at most 25 (`uncovered_truncated` is `true` when there are more): the file, the flow, the number of processors, how many did not run, and at most 20 line numbers. A global `error-handler` with a name counts as a flow here; a handler inside a flow is listed under that flow. `null` when the details could not be read; the other fields still hold.
-- `note`: appears with a list in `uncovered` when all suites ran. It matters only before you change one of these flows: see [existing-behaviour.md](existing-behaviour.md).
 - `selected_tests_only`: true when `--test` ran only some suites. The numbers then count only those tests, so run all suites before you report coverage.
 
 ## Raising coverage
