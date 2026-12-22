@@ -60,7 +60,8 @@ nothing: no assertion, ``verify-call``, ``spy``, ``fail`` or expected error.
 When all tests pass but the project's coverage limit fails the build, the
 finding says so. "coverage" is null unless the project's pom.xml switches MUnit
 coverage on (``<runCoverage>true</runCoverage>``; this script never changes the
-pom). It then holds the application coverage from MUnit's summary, the limits
+pom), and null with a warning when the tests ran on the Mule Kernel, which
+measures no coverage. It then holds the application coverage from MUnit's summary, the limits
 that failed, and the flows with processors no test ran, with their lines.
 Those flows come from ``coverage-report.data``, an internal file of the MUnit
 Maven plugin (read as written by 3.4.0); when the file is missing, old or in
@@ -141,6 +142,14 @@ COVERAGE_SUMMARY = re.compile(r"^\[INFO\]\s+MUnit Coverage Summary\s*$", re.MULT
 # The JVM's locale decides the decimal mark.
 APPLICATION_COVERAGE = re.compile(r"^\[INFO\]\s+\* Application Coverage: (?P<percent>\d+(?:[.,]\d+)?)%", re.MULTILINE)
 COVERAGE_DATA_GLOB = "*/munit-reports/coverage-report.data"
+# Measured with MUnit 3.7.5 on Mule 4.9.22: the build passed although the application had a coverage limit of 100.
+COVERAGE_SKIPPED = re.compile(r"^\[WARNING\]\s+Coverage is a EE only feature", re.MULTILINE)
+COVERAGE_SKIPPED_MESSAGE = (
+    "pom.xml switches MUnit coverage on, but the tests ran on the Mule Kernel, where MUnit measures no coverage and "
+    "checks no limit: the build passes below the limit too. The build chooses the Kernel for an application without an "
+    'ee: element. To measure coverage, set "requiredProduct": "MULE_EE" in mule-artifact.json; see '
+    "references/coverage.md of the mule-munit skill."
+)
 MAX_UNCOVERED_FLOWS = 25
 MAX_UNCOVERED_LINES = 20
 TEST_FAILED = re.compile(r"^\[INFO\]\s+--- (?P<test>.+?) <<< (?:FAILED|ERROR)\s*$", re.MULTILINE)
@@ -1196,6 +1205,8 @@ def _run_once(
         if missing:
             findings = missing + findings
             status = "failed"
+    if COVERAGE_SKIPPED.search(output):
+        findings.append(Finding(CHECK, "warning", COVERAGE_SKIPPED_MESSAGE, "mule-artifact.json"))
     for finding in findings:
         finding.message = _masked(finding.message, properties)
     result = {

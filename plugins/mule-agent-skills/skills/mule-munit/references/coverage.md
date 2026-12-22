@@ -6,7 +6,7 @@ Measured on Mule 4.9.9 with MUnit 3.4.0 and Maven 3.9.16, and again with MUnit 3
 
 MUnit measures coverage only when `pom.xml` switches it on in the `munit-maven-plugin` configuration. It cannot be switched on from the command line: measured with MUnit 3.7.5, `-Dmunit.coverage.runCoverage=true`, a name that occurs in the plugin's code, changed nothing.
 
-Coverage needs the Enterprise Edition. The build runs an application without an `ee:` element on the Mule Kernel (see `pom-and-artifact.md` of the `mule-project` skill). Measured on Mule 4.9.22 with MUnit 3.7.5: such an application with `failBuild` and `requiredApplicationCoverage` 100 passed the build, with no coverage and only the warning "Coverage is a EE only feature and you've selected to run over CE".
+Coverage needs the Enterprise Edition. The build runs an application without an `ee:` element on the Mule Kernel (see `pom-and-artifact.md` of the `mule-project` skill). Measured on Mule 4.9.22 with MUnit 3.7.5: such an application with `failBuild` and `requiredApplicationCoverage` 100 passed the build, with no coverage and only the warning "Coverage is a EE only feature and you've selected to run over CE". `munit_run.py` repeats it as a warning. With `"requiredProduct": "MULE_EE"` in `mule-artifact.json`, MUnit measured the coverage and the limit failed the build.
 
 ```xml
 <coverage>

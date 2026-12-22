@@ -943,6 +943,15 @@ def test_coverage_is_null_when_the_project_does_not_run_it(project, monkeypatch)
     assert run(project)["coverage"] is None
 
 
+def test_coverage_that_the_kernel_skips_is_a_warning(project, monkeypatch):
+    warning = "[WARNING] Coverage is a EE only feature and you've selected to run over CE\n"
+    fake_maven(monkeypatch, fixture("pass.log") + warning, 0)
+    result = run(project)
+    assert (result["status"], result["coverage"]) == ("passed", None)
+    [finding] = [f for f in result["findings"] if "Mule Kernel" in f["message"]]
+    assert finding["severity"] == "warning"
+
+
 def test_coverage_lists_the_flows_no_test_ran(project, monkeypatch):
     fake_coverage_run(monkeypatch, fixture("coverage.log"), 1, json.dumps(COVERAGE_DATA))
     result = run(project)

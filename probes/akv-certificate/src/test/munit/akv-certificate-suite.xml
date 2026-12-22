@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="akv-certificate-suite.xml"/>
+  <munit:test name="t-placeholder"><munit:execution><flow-ref name="placeholder"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['']"/></munit:validation></munit:test>
+  <munit:test name="t-legacy-form"><munit:execution><set-payload value="#[p('azure-key-vault-properties-provider::certificate::orders-tls')]"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['']"/></munit:validation></munit:test>
+  <munit:test name="t-named-form"><munit:execution><set-payload value="#[p('azure-key-vault-properties-provider::Orders_Vault::certificate::orders-tls')]"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['']"/></munit:validation></munit:test>
+</mule>

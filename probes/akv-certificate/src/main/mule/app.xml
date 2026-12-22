@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:azure-key-vault-properties-provider="http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider/current/mule-azure-key-vault-properties-provider.xsd">
+  <!-- No vault has this name: a call to it would fail. -->
+  <azure-key-vault-properties-provider:config name="Orders_Vault" keyVaultName="mas-probe-not-a-vault"/>
+  <configuration-properties file="orders.yaml"/>
+  <flow name="placeholder"><set-payload value="${orders.certificate}"/></flow>
+</mule>

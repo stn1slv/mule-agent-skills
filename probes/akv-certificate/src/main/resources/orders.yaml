@@ -1,0 +1,2 @@
+orders:
+  certificate: "${azure-key-vault-properties-provider::certificate::orders-tls}"

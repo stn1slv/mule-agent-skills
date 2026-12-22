@@ -219,6 +219,10 @@ def test_secure_key_problems(tmp_path):
     [
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["1.8"]}', [("warning", "artifact")]),
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["1.8", "17"]}', [("warning", "artifact")]),
+        ('{"minMuleVersion": "4.9.0"}', [("warning", "artifact")]),
+        ('{"minMuleVersion": "4.5.0", "javaSpecificationVersions": ["17"]}', [("warning", "artifact")]),
+        ('{"minMuleVersion": "4.5.0", "javaSpecificationVersions": ["1.8", "11"]}', []),
+        ('{"minMuleVersion": "4.6.0", "javaSpecificationVersions": ["1.8", "11", "17"]}', []),
         ('{"minMuleVersion": "4.4.0"}', []),
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": ["global.xml"]}', []),
         ('{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], "configs": []}', [("error", "artifact")]),
@@ -787,7 +791,7 @@ def test_a_legacy_read_with_two_configurations_is_an_error(tmp_path):
     "read",
     [
         "${azure-key-vault-properties-provider::Orders_Vault::secret::carrier-api-key}",
-        "${azure-key-vault-properties-provider::Billing_Vault::certificate::carrier-cert}",
+        "${azure-key-vault-properties-provider::Billing_Vault::secret::carrier-cert}",
         "${azure-key-vault-properties-provider::Orders_Vault::secret::carrier-api-key::0123abcd}",
     ],
 )
@@ -854,6 +858,22 @@ def test_a_client_secret_from_a_global_property_is_an_error(tmp_path):
     )
     result = project_check.check(akv_project(tmp_path, providers))
     assert rules(result, "error") == ["akv-credentials"]
+
+
+@pytest.mark.parametrize(
+    ("read", "expected"),
+    [
+        ("certificate::orders-tls", ["akv-certificate"]),
+        ("Orders_Vault::certificate::orders-tls", ["akv-certificate"]),
+        ("secret::certificate", []),
+        ("secret::certificate::v1", []),
+        ("Orders_Vault::secret::certificate", []),
+    ],
+)
+def test_a_certificate_read_gives_an_empty_text(tmp_path: Path, read: str, expected: list[str]) -> None:
+    value = "${azure-key-vault-properties-provider::" + read + "}"
+    result = project_check.check(akv_project(tmp_path, ONE, extra=f'<set-variable variableName="k" value="{value}"/>'))
+    assert [r for r in rules(result, "error") if r.startswith("akv")] == expected
 
 
 @pytest.mark.parametrize(("where", "expected"), [("file", ["akv-attribute-property"]), ("global", []), ("none", [])])

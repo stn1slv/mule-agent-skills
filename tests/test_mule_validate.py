@@ -1066,3 +1066,29 @@ def test_both_text_forms_are_named_on_plugin_430(project, monkeypatch):
         ("src/main/mule/sub/nested.xml", 3),
         ("src/main/mule/sub/nested.xml", 2),
     ]
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        (
+            "The Mule Runtime 4.9.0 (as declared in minMuleVersion) does not support the Java version(s) [1.8, 11] "
+            "assumed by default (javaSpecificationVersions is not declared in mule-artifact.json, so [1.8, 11] is "
+            "used). This runtime supports Java [17]. Declare a javaSpecificationVersions in mule-artifact.json",
+            ["is missing, so the plugin assumes Java 1.8, 11", "minMuleVersion 4.9.0 supports only Java 17"],
+        ),
+        (
+            "The Mule Runtime 4.4.0 (as declared in minMuleVersion) does not support the Java version(s) [17] "
+            "declared in javaSpecificationVersions. This runtime supports Java [8, 11]. Update",
+            ["lists Java 17", "minMuleVersion 4.4.0 supports only Java 8, 11"],
+        ),
+    ],
+)
+def test_java_versions_that_the_plugin_rejects_point_to_the_artifact_file(declared: str, expected: list[str]) -> None:
+    output = (
+        "[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.10.3:process-classes "
+        f"(default-process-classes) on project orders: process-classes exception: {declared} -> [Help 1]\n"
+    )
+    status, [finding] = mule_validate.classify_failure(output, "3.9.16")
+    assert (status, finding.file) == ("errors", "mule-artifact.json")
+    assert all(text in finding.message for text in expected)

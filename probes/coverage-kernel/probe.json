@@ -1,0 +1,12 @@
+{
+  "description": "An application without an ee: element and with a coverage limit of 100 percent, one of its two flows tested: the tests run on the Mule Kernel, MUnit measures no coverage, the build passes, and munit_run.py warns.",
+  "claims": [
+    "skills/mule-munit/references/coverage.md",
+    "shared/scripts/munit_run.py"
+  ],
+  "check": "munit",
+  "status": "passed",
+  "findings": [
+    "ran on the Mule Kernel"
+  ]
+}

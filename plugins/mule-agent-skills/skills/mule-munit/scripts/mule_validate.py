@@ -132,6 +132,13 @@ EXTENSION_JAVA = re.compile(
     r"Extension '(?P<name>[^']+)' does not support Java (?P<java>[\d.]+)\. "
     r"Supported versions are: \[(?P<supported>[^\]]*)\]"
 )
+# mule-maven-plugin 4.10.3 and later compares javaSpecificationVersions with minMuleVersion. Measured with 4.10.3:
+# 4.9.0 with ["1.8"], with ["1.8", "17"] and without the field, and 4.4.0 with ["17"] stopped the build.
+ARTIFACT_JAVA = re.compile(
+    r"The Mule Runtime (?P<minimum>\S+) \(as declared in minMuleVersion\) does not support the Java version\(s\) "
+    r"\[(?P<java>[^\]]*)\] (?P<how>declared|assumed by default)[^\n]*?"
+    r"This runtime supports Java \[(?P<supported>[^\]]*)\]"
+)
 # A numeric attribute holds text. Measured on maxConcurrency of a flow, parallel-foreach and scatter-gather with
 # plugins 4.3.0, 4.5.3, 4.6.1 and 4.10.3: an expression failed with 4.3.0, 4.6.1 and 4.10.3; a property placeholder
 # failed with 4.3.0 only.
@@ -444,6 +451,21 @@ def classify_failure(output: str, version: str | None, project: Path | None = No
             "Mule 4.9; 2.5.4 and 2.5.11 built. In an existing project, propose the upgrade to the user first."
         )
         return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
+    artifact = ARTIFACT_JAVA.search(output)
+    if artifact:
+        cause = (
+            f"javaSpecificationVersions lists Java {artifact['java']}"
+            if artifact["how"] == "declared"
+            else f"javaSpecificationVersions is missing, so the plugin assumes Java {artifact['java']}"
+        )
+        message = (
+            f"mule-artifact.json does not fit mule-maven-plugin 4.10.3 or later, so the build failed: {cause}, but "
+            f"minMuleVersion {artifact['minimum']} supports only Java {artifact['supported']}. This is not the "
+            "installed JDK. Fix: list only supported versions in javaSpecificationVersions. When the application must "
+            "run on Java 17 and minMuleVersion is below 4.6.0, propose to the user to raise minMuleVersion; that also "
+            "changes feature flags (references/pom-and-artifact.md of the mule-project skill)."
+        )
+        return "errors", [Finding(CHECK, "error", _cap(message), "mule-artifact.json")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
         if not pattern.search(output):
             continue
