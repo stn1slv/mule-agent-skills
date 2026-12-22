@@ -9,6 +9,8 @@ A probe is a small Mule application in probes/NAME with a probe.json:
 - ``options``: more options for that script, such as ``--check-all-flows``;
 - ``status``: the status the script must report (``passed`` when every MUnit assertion holds);
 - ``findings``: texts that must each appear in the message or file of one of the script's findings;
+- ``needs`` (optional): host:port of a service the probe needs, such as a Kafka broker. When nothing answers there,
+  the probe is "not run";
 - ``description`` and ``claims``: what the probe checks and which files state it.
 
 Each probe runs offline in a temporary copy, so no build output stays in the repository. Maven must find every
@@ -32,6 +34,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -88,6 +91,9 @@ def compare(spec: dict[str, Any], result: dict[str, Any]) -> list[str]:
 
 def run_probe(folder: Path, maven: str | None, versions: dict[str, str] | None = None) -> dict[str, Any]:
     spec = load(folder)
+    if spec.get("needs") and not reachable(spec["needs"]):
+        problems = [f"nothing answers on {spec['needs']}"]
+        return {"probe": folder.name, "matched": None, "status": None, "problems": problems}
     with tempfile.TemporaryDirectory(prefix="mule-probe-") as temp:
         project = Path(temp) / folder.name
         shutil.copytree(folder, project, ignore=shutil.ignore_patterns("target", "probe.json"))
@@ -105,6 +111,16 @@ def run_probe(folder: Path, maven: str | None, versions: dict[str, str] | None =
         return {"probe": folder.name, "matched": None, "status": "environment", "problems": reasons}
     problems = compare(spec, result)
     return {"probe": folder.name, "matched": not problems, "status": result.get("status"), "problems": problems}
+
+
+def reachable(address: str) -> bool:
+    """Whether something accepts connections on host:port."""
+    host, _, port = address.rpartition(":")
+    try:
+        with socket.create_connection((host, int(port)), timeout=1):
+            return True
+    except OSError:
+        return False
 
 
 def set_versions(pom: Path, versions: dict[str, str]) -> None:
