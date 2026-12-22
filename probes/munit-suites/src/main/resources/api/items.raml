@@ -1,0 +1,23 @@
+#%RAML 1.0
+title: Items
+mediaType: application/json
+/same:
+  post:
+    body:
+      application/json:
+        type: object
+    responses:
+      201:
+        body:
+          application/json:
+            type: any
+/other:
+  post:
+    body:
+      application/json:
+        type: object
+    responses:
+      201:
+        body:
+          application/json:
+            type: any

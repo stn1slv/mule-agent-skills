@@ -1,0 +1,9 @@
+{
+  "description": "Mule 4.9.22: idempotent-message-validator with an ID that is already stored, the value it stores, a failing ID expression; foreach over a Java object with and without collection; text after a complete document passes json:validate-schema.",
+  "claims": [
+    "skills/mule-flows/references/loops-parallel-and-duplicates.md",
+    "skills/mule-flows/references/validation.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

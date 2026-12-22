@@ -1,0 +1,8 @@
+{
+  "description": "Backslashes in YAML property values: a tab in double quotes, unchanged text in single quotes.",
+  "claims": [
+    "skills/mule-project/references/properties-and-environments.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

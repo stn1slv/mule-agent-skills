@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="mock-returns-suite.xml"/>
+  <flow name="answer-division"><set-payload value="#[1 / 0]"/></flow>
+  <flow name="answer-raise"><raise-error type="APP:X" description="x"/></flow>
+  <munit:test name="t-notify-real"><munit:enable-flow-sources><munit:enable-flow-source value="ack-main"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="notify"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.after]" expected="#['ack']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-notify-mock-without-return">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Notify"/></munit-tools:with-attributes></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="notify"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.after]" expected="#['original']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-os-error-mapping">
+    <munit:behavior><munit-tools:mock-when processor="os:retrieve"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Read"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:error typeId="OS:KEY_NOT_FOUND"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="os-mapped"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['OS:KEY_NOT_FOUND']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-os-mock-mapped-type">
+    <munit:behavior><munit-tools:mock-when processor="os:retrieve"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Read"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:error typeId="APP:MAPPED"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="os-mapped"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:MAPPED']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-os-error-mapping-real">
+    <munit:execution><flow-ref name="os-mapped"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:MAPPED']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-error-mapping">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:error typeId="HTTP:NOT_FOUND"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="http-mapped"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:MAPPED']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mock-by-path">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Shared"/><munit-tools:with-attribute attributeName="path" whereValue="/a"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['ok']"/></munit-tools:then-return></munit-tools:mock-when><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Shared"/><munit-tools:with-attribute attributeName="path" whereValue="/b"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:error typeId="HTTP:INTERNAL_SERVER_ERROR"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="two-calls"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.first]" expected="#['ok']"/><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:INTERNAL_SERVER_ERROR']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-attributes-only">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:attributes value="#[{statusCode: 201}]"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[null]"/><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-payload-only">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['p']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['p']"/><munit-tools:assert-equals actual="#[attributes]" expected="#[null]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-variables-only">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:variables><munit-tools:variable key="v" value="#[1]"/></munit-tools:variables></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['before']"/><munit-tools:assert-equals actual="#[vars.v]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-answer-raise-type">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-call flow="answer-raise"/></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call-handled"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-answer-division-type">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-call flow="answer-division"/></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call-handled"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-after-call-skipped-on-error">
+    <munit:behavior><munit-tools:spy processor="set-payload"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Fails"/></munit-tools:with-attributes><munit-tools:after-call><munit-tools:assert-equals actual="#[1]" expected="#[2]"/></munit-tools:after-call></munit-tools:spy></munit:behavior>
+    <munit:execution><flow-ref name="failing-step"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-json-text-with-type">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/one.json')]" mediaType="application/json"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.id]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-with-type" expectedErrorType="MULE:EXPRESSION">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[write({id: 1}, 'application/json')]" mediaType="application/json"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/><set-variable variableName="x" value="#[payload.id]"/></munit:execution>
+    
+  </munit:test>
+  <munit:test name="t-write-without-type">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[write({id: 1}, 'application/json')]"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload as String {encoding: 'UTF-8'} contains '\\']" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-binary">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[write({id: 1}, 'application/json') as Binary {encoding: 'UTF-8'}]" mediaType="application/octet-stream"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="call"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/java --- typeOf(payload) as String]" expected="#['Binary']"/><munit-tools:assert-equals actual="#[output application/java --- read(payload as String {encoding: 'UTF-8'}, 'application/json').id]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-expected-error-skips-validation" expectedErrorType="APP:X">
+    <munit:execution><flow-ref name="handled-by-flow"/></munit:execution>
+    <munit:validation><munit-tools:fail message="validation ran"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-try-sees-handler-result">
+    <munit:execution><try><flow-ref name="handled-by-flow"/><error-handler><on-error-continue type="APP:X"/></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['from handler']"/><munit-tools:assert-equals actual="#[vars.status]" expected="#[409]"/></munit:validation>
+  </munit:test>
+</mule>

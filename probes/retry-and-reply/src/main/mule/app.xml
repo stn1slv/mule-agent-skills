@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${http.port}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <http:request-config name="dropping"><http:request-connection host="localhost" port="#[vars.port]"/></http:request-config>
+  <flow name="status-main"><http:listener config-ref="listener" path="/status/{code}"><http:response statusCode="#[attributes.uriParams.code]"/></http:listener><set-payload value="#['']"/></flow>
+  <flow name="echo-main"><http:listener config-ref="listener" path="/echo/*"/><set-payload value="#[output application/json --- {raw: attributes.rawRequestUri}]"/></flow>
+  <flow name="reply-main"><http:listener config-ref="listener" path="/reply/{k}"><http:response statusCode="#[vars.status default 200]"/></http:listener>
+    <choice>
+      <when expression="#[attributes.uriParams.k == 'xml']"><set-payload value='#["&lt;order id=\"7\">&lt;line>a&lt;/line>&lt;line>b&lt;/line>&lt;/order>"]' mimeType="application/xml"/></when>
+      <when expression="#[attributes.uriParams.k == 'badxml']"><set-payload value='#["&lt;order>&lt;line>a"]' mimeType="application/xml"/></when>
+      <when expression="#[attributes.uriParams.k == 'json']"><set-payload value="#['{&quot;a&quot;: 1}']" mimeType="application/json"/></when>
+      <when expression="#[attributes.uriParams.k == 'array']"><set-payload value="#['[{&quot;a&quot;: 1}]']" mimeType="application/json"/></when>
+      <when expression="#[attributes.uriParams.k == 'html']"><set-payload value='#["&lt;html>oops"]' mimeType="application/json"/></when>
+      <otherwise><set-payload value="#['']"/><set-variable variableName="status" value="204"/></otherwise>
+    </choice></flow>
+  <flow name="suppressed-original-first"><try><until-successful maxRetries="2" millisBetweenRetries="10"><logger level="DEBUG" doc:name="Step" message="x"/><raise-error type="APP:X" description="x"/></until-successful><error-handler><on-error-continue type="APP:X"><set-payload value="#['original']"/></on-error-continue><on-error-continue type="MULE:RETRY_EXHAUSTED"><set-payload value="#['exhausted']"/></on-error-continue></error-handler></try></flow>
+  <flow name="suppressed-exhausted-first"><try><until-successful maxRetries="2" millisBetweenRetries="10"><logger level="DEBUG" doc:name="Step" message="x"/><raise-error type="APP:X" description="x"/></until-successful><error-handler><on-error-continue type="MULE:RETRY_EXHAUSTED"><set-payload value="#['exhausted']"/></on-error-continue><on-error-continue type="APP:X"><set-payload value="#['original']"/></on-error-continue></error-handler></try></flow>
+  <flow name="suppressed-error-type"><try><until-successful maxRetries="2" millisBetweenRetries="10"><raise-error type="APP:X" description="x"/></until-successful><error-handler><on-error-continue type="ANY"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="filter-by-type"><until-successful maxRetries="2" millisBetweenRetries="10"><try><http:request config-ref="self" method="GET" path="/status/{code}" doc:name="Call"><http:uri-params>#[{code: vars.code}]</http:uri-params></http:request><error-handler><on-error-continue type="HTTP:BAD_REQUEST, HTTP:CLIENT_SECURITY, HTTP:NOT_FOUND"><set-variable variableName="rejected" value="#[true]"/></on-error-continue></error-handler></try></until-successful></flow>
+  <flow name="filter-by-type-and-status"><until-successful maxRetries="2" millisBetweenRetries="10"><try><http:request config-ref="self" method="GET" path="/status/{code}" doc:name="Call"><http:uri-params>#[{code: vars.code}]</http:uri-params></http:request><error-handler><on-error-continue type="HTTP:BAD_REQUEST, HTTP:CLIENT_SECURITY, HTTP:NOT_FOUND"><set-variable variableName="rejected" value="#[true]"/></on-error-continue><on-error-continue when="#[[409, 410, 412, 422] contains (error.errorMessage.attributes.statusCode default 0)]"><set-variable variableName="rejected" value="#[true]"/></on-error-continue></error-handler></try></until-successful></flow>
+  <flow name="status-type"><try><http:request config-ref="self" method="GET" path="/status/{code}" doc:name="Call"><http:uri-params>#[{code: vars.code}]</http:uri-params></http:request><error-handler><on-error-continue type="ANY"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ ' ' ++ error.errorMessage.attributes.statusCode]"/></on-error-continue></error-handler></try></flow>
+  <flow name="dropped-post"><try><http:request config-ref="dropping" method="POST" path="/x" sendBodyMode="ALWAYS"><http:body>#[output text/plain --- 'END-OF-BODY']</http:body></http:request><error-handler><on-error-continue type="ANY"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></flow>
+  <flow name="scope-flow-ref"><until-successful maxRetries="2" millisBetweenRetries="10"><logger level="DEBUG" doc:name="Step" message="x"/><flow-ref name="raises"/></until-successful></flow>
+  <flow name="raises"><raise-error type="APP:X" description="x"/></flow>
+  <flow name="scope-propagate"><until-successful maxRetries="2" millisBetweenRetries="10"><logger level="DEBUG" doc:name="Step" message="x"/><try><raise-error type="APP:X" description="x"/><error-handler><on-error-propagate type="APP:X"/></error-handler></try></until-successful></flow>
+  <flow name="parent-first"><try><http:request config-ref="self" method="GET" path="/status/{code}" doc:name="Call"><http:uri-params>#[{code: vars.code}]</http:uri-params></http:request><error-handler><on-error-continue type="HTTP:CLIENT_SECURITY"><set-payload value="#['parent']"/></on-error-continue><on-error-continue type="HTTP:UNAUTHORIZED"><set-payload value="#['child']"/></on-error-continue></error-handler></try></flow>
+  <flow name="child-first"><try><http:request config-ref="self" method="GET" path="/status/{code}" doc:name="Call"><http:uri-params>#[{code: vars.code}]</http:uri-params></http:request><error-handler><on-error-continue type="HTTP:UNAUTHORIZED"><set-payload value="#['child']"/></on-error-continue><on-error-continue type="HTTP:CLIENT_SECURITY"><set-payload value="#['parent']"/></on-error-continue></error-handler></try></flow>
+  <flow name="read-as-object"><http:request config-ref="self" method="GET" path="/reply/{k}"><http:uri-params>#[{k: vars.kind}]</http:uri-params></http:request><ee:transform doc:name="Read reply"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/java
+var reply = try(() -> payload as Object)
+---
+if (reply.success) reply.result else { unreadable: true }]]></ee:set-payload></ee:message></ee:transform></flow>
+  <flow name="read-flag-json"><http:request config-ref="self" method="GET" path="/reply/{k}"><http:uri-params>#[{k: vars.kind}]</http:uri-params></http:request><ee:transform doc:name="Readable"><ee:variables><ee:set-variable variableName="readable"><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/java
+---
+try(() -> write(payload, "application/json")).success]]></ee:set-variable></ee:variables></ee:transform></flow>
+  <flow name="read-flag-xml"><http:request config-ref="self" method="GET" path="/reply/{k}"><http:uri-params>#[{k: vars.kind}]</http:uri-params></http:request><ee:transform doc:name="Readable"><ee:variables><ee:set-variable variableName="readable"><![CDATA[%dw 2.0
+import try from dw::Runtime
+output application/java
+---
+try(() -> write(payload, "application/xml")).success]]></ee:set-variable></ee:variables></ee:transform></flow>
+  <flow name="uri-param-raw"><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[{id: vars.id}]</http:uri-params></http:request></flow>
+  <flow name="uri-param-encoded"><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params><![CDATA[#[import encodeURIComponent from dw::core::URL output application/java --- {id: encodeURIComponent(vars.id)}]]]></http:uri-params></http:request></flow>
+</mule>

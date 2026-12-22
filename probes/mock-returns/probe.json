@@ -1,0 +1,9 @@
+{
+  "description": "MUnit 3.7.5 mocks: without then-return, with attributes, payload or variables only, by path of a shared request, error-mapping on http:request and os:retrieve, error types from an answer flow, a spy's after-call when the processor fails, write() with and without mediaType, expectedErrorType and munit:validation.",
+  "claims": [
+    "skills/mule-munit/references/mocking.md",
+    "skills/mule-munit/references/assertions-and-errors.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

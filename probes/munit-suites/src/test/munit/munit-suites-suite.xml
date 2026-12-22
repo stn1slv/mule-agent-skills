@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="munit-suites-suite.xml"/>
+  <http:request-config name="client"><http:request-connection host="localhost" port="${http.port}"/></http:request-config>
+  <munit:test name="readurl-no-type-plain-json">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/plain.json')]"/></munit:set-event><set-variable variableName="id" value="#[payload.id]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.id]" expected="#['A1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="readurl-no-type-expression-is-evaluated">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/expression.json')]"/></munit:set-event><set-variable variableName="id" value="#[payload.id]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.id]" expected="#['x 2 y']"/></munit:validation>
+  </munit:test>
+  <munit:test name="readurl-json-type-keeps-expression">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/expression.json', 'application/json')]"/></munit:set-event><set-variable variableName="id" value="#[payload.id]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.id]" expected="#['x \$(1+1) y']"/></munit:validation>
+  </munit:test>
+  <munit:test name="readurl-no-type-dollar-fails" expectedErrorType="MULE:EXPRESSION">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/dollar.json')]"/></munit:set-event><set-variable variableName="id" value="#[payload.id]"/></munit:execution>
+    
+  </munit:test>
+  <munit:test name="readurl-json-type-keeps-dollar">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/dollar.json', 'application/json')]"/></munit:set-event><set-variable variableName="id" value="#[payload.id]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.id]" expected="#['\$5']"/></munit:validation>
+  </munit:test>
+  <munit:test name="readurl-no-type-xml-fails" expectedErrorType="MULE:EXPRESSION">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/order.xml')]"/></munit:set-event></munit:execution>
+    
+  </munit:test>
+  <munit:test name="readurl-xml-type">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/order.xml', 'application/xml')]"/></munit:set-event><set-variable variableName="id" value="#[payload.order.id]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.id]" expected="#['A1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="readurl-no-type-csv-fails" expectedErrorType="MULE:EXPRESSION">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/order.csv')]"/></munit:set-event></munit:execution>
+    
+  </munit:test>
+  <munit:test name="readurl-csv-type">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/order.csv', 'application/csv')]"/></munit:set-event><set-variable variableName="id" value="#[payload[0].id]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.id]" expected="#['A1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="readurl-with-media-type-attribute-fails" expectedErrorType="MULE:EXPRESSION">
+    
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/plain.json', 'application/json')]" mediaType="application/json"/></munit:set-event><set-variable variableName="id" value="#[payload.id]"/></munit:execution>
+    
+  </munit:test>
+  <munit:test name="mock-status-404-raises-no-error">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Get order"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['{}']" mediaType="application/json"/><munit-tools:attributes value="#[{statusCode: 404}]"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="get-order-flow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.id]" expected="#[null]"/></munit:validation>
+  </munit:test>
+  <munit:test name="mock-error-404-is-mapped" expectedErrorType="APP:ORDER_NOT_FOUND">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Get order"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:error typeId="HTTP:NOT_FOUND"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="get-order-flow"/></munit:execution>
+    
+  </munit:test>
+  <munit:test name="mock-no-media-type-after-json">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Get order"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/plain.json')]"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><munit:set-event><munit:payload value="#[output application/json --- {a: 1}]"/></munit:set-event><set-payload value="#[output application/json --- {a: 1}]"/><flow-ref name="get-order-flow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.id]" expected="#['A1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="mock-no-media-type-after-nothing-fails" expectedErrorType="MULE:EXPRESSION">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Get order"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#[MunitTools::getResourceAsString('testdata/plain.json')]"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="get-order-flow"/></munit:execution>
+    
+  </munit:test>
+  <munit:test name="redirect-is-followed">
+    <munit:enable-flow-sources><munit:enable-flow-source value="redirect-main"/><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/redirect"><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[200]"/></munit:validation>
+  </munit:test>
+  <munit:test name="redirect-not-followed">
+    <munit:enable-flow-sources><munit:enable-flow-source value="redirect-main"/><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/redirect" followRedirects="false"><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[302]"/></munit:validation>
+  </munit:test>
+  <munit:test name="path-escape-not-encoded-again">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/echo/A%0A"><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.raw]" expected="#['/echo/A%0A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-escape-not-encoded-again">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/echo/{id}"><http:uri-params>#[{id: 'A%0A'}]</http:uri-params><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.raw]" expected="#['/echo/A%0A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-encoded-is-encoded-again">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/echo/{id}"><http:uri-params>#[{id: dw::core::URL::encodeURIComponent('A%0A')}]</http:uri-params><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.raw]" expected="#['/echo/A%250A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="correlation-auto-sends-one">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/echo/x"><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[sizeOf(payload.correlationIds)]" expected="#[1]"/><munit-tools:assert-equals actual="#[payload.correlationIds[0]]" expected="#[correlationId]"/></munit:validation>
+  </munit:test>
+  <munit:test name="correlation-never-sends-none">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="GET" path="/echo/x" sendCorrelationId="NEVER"><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.correlationIds]" expected="#[[]]"/></munit:validation>
+  </munit:test>
+  <munit:test name="apikit-java-body-415">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\same:application\json:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="POST" path="/api/same"><http:body>#[{id: 'A1'}]</http:body><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[415]"/></munit:validation>
+  </munit:test>
+  <munit:test name="apikit-readurl-body-415">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\same:application\json:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="POST" path="/api/same"><http:body>#[readUrl('classpath://testdata/plain.json', 'application/json')]</http:body><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[415]"/></munit:validation>
+  </munit:test>
+  <munit:test name="apikit-json-body-ok">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\same:application\json:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="POST" path="/api/same"><http:body>#[output application/json --- {id: 'A1'}]</http:body><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
+  </munit:test>
+  <munit:test name="router-only-same-file">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="POST" path="/api/same"><http:body>#[output application/json --- {id: 'A1'}]</http:body><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
+  </munit:test>
+  <munit:test name="router-and-other-file">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\other:application\json:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="client" method="POST" path="/api/other"><http:body>#[output application/json --- {id: 'A1'}]</http:body><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
+  </munit:test>
+</mule>

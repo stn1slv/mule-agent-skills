@@ -1,0 +1,8 @@
+{
+  "description": "until-successful and replies on Mule 4.9.22 with HTTP 1.11.1: a handler for the original error type still matches after RETRY_EXHAUSTED; a type list does not stop retries of 422, a status condition does; the error type of twelve statuses; a POST whose connection closes after the server read it is HTTP:CONNECTIVITY; the read-reply script on JSON, HTML, an array, a 204 and XML; the readable flag for XML.",
+  "claims": [
+    "skills/mule-flows/references/error-handling.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

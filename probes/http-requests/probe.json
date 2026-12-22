@@ -1,0 +1,10 @@
+{
+  "description": "HTTP 1.11.1 and APIkit 1.11.5: the success status with one 2xx, two 2xx in both orders and an OAS default response; a url with a config-ref sends the configuration's credentials to another host; a POST after 302, 303 and 307; encodeURIComponent in http:uri-params; sizeOf an empty body.",
+  "claims": [
+    "skills/mule-flows/references/http-and-apikit.md",
+    "skills/mule-flows/references/api-contracts.md",
+    "skills/mule-munit/references/assertions-and-errors.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

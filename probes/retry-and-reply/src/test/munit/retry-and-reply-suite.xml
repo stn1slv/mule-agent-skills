@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="retry-and-reply-suite.xml"/>
+  <munit:test name="t-suppressed-original-first">
+    <munit:execution><flow-ref name="suppressed-original-first"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['original']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-suppressed-exhausted-first">
+    <munit:execution><flow-ref name="suppressed-exhausted-first"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['exhausted']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-suppressed-error-type">
+    <munit:execution><flow-ref name="suppressed-error-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:RETRY_EXHAUSTED']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-type-filter-400"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[400]"/><flow-ref name="filter-by-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.rejected]" expected="#[true]"/><munit-tools:verify-call processor="http:request" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <munit:test name="t-type-filter-422"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[422]"/><try><flow-ref name="filter-by-type"/><error-handler><on-error-continue type="ANY"><set-variable variableName="raised" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.raised]" expected="#['MULE:RETRY_EXHAUSTED']"/><munit-tools:verify-call processor="http:request" times="3"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-filter-422"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[422]"/><flow-ref name="filter-by-type-and-status"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.rejected]" expected="#[true]"/><munit-tools:verify-call processor="http:request" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-filter-503"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[503]"/><try><flow-ref name="filter-by-type-and-status"/><error-handler><on-error-continue type="ANY"><set-variable variableName="raised" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.raised]" expected="#['MULE:RETRY_EXHAUSTED']"/><munit-tools:verify-call processor="http:request" times="3"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-400"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[400]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:BAD_REQUEST 400']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-403"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[403]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:FORBIDDEN 403']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-404"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[404]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:NOT_FOUND 404']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-408"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[408]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN 408']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-409"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[409]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN 409']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-410"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[410]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN 410']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-412"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[412]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN 412']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-422"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[422]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN 422']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-429"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[429]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:TOO_MANY_REQUESTS 429']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-502"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[502]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:BAD_GATEWAY 502']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-503"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[503]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:SERVICE_UNAVAILABLE 503']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-status-type-504"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[504]"/><flow-ref name="status-type"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:GATEWAY_TIMEOUT 504']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-post-dropped-after-read">
+    <munit:execution><set-variable variableName="port" value="#[java!com::example::probe::DroppingServer::start()]"/><flow-ref name="dropped-post"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['HTTP:CONNECTIVITY']"/><munit-tools:assert-equals actual="#[java!com::example::probe::DroppingServer::read()]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-scope-flow-ref">
+    <munit:execution><try><flow-ref name="scope-flow-ref"/><error-handler><on-error-continue type="ANY"><set-variable variableName="raised" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.raised]" expected="#['MULE:RETRY_EXHAUSTED']"/><munit-tools:verify-call processor="logger" times="3"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Step"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <munit:test name="t-scope-propagate">
+    <munit:execution><try><flow-ref name="scope-propagate"/><error-handler><on-error-continue type="ANY"><set-variable variableName="raised" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.raised]" expected="#['MULE:RETRY_EXHAUSTED']"/><munit-tools:verify-call processor="logger" times="3"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Step"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
+  <munit:test name="t-parent-handler-first"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[401]"/><flow-ref name="parent-first"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['parent']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-child-handler-first"><munit:enable-flow-sources><munit:enable-flow-source value="status-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="code" value="#[401]"/><flow-ref name="child-first"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['child']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-object-xml-loses-data"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['xml']"/><flow-ref name="read-as-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.order]" expected="#[{line: 'b'}]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-object-json"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['json']"/><flow-ref name="read-as-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.a]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-object-html"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['html']"/><flow-ref name="read-as-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.unreadable]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-object-array"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['array']"/><flow-ref name="read-as-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.unreadable]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-object-204"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['empty']"/><flow-ref name="read-as-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.unreadable]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-flag-json"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['json']"/><flow-ref name="read-flag-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.readable]" expected="#[true]"/><munit-tools:assert-equals actual="#[payload.a]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-flag-array"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['array']"/><flow-ref name="read-flag-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.readable]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-flag-html"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['html']"/><flow-ref name="read-flag-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.readable]" expected="#[false]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-flag-204"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['empty']"/><flow-ref name="read-flag-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.readable]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-flag-xml-keeps-data"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['xml']"/><flow-ref name="read-flag-xml"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.readable]" expected="#[true]"/><munit-tools:assert-equals actual="#[output application/java --- payload.order.*line joinBy ',']" expected="#['a,b']"/><munit-tools:assert-equals actual="#[output application/java --- payload.order.@id]" expected="#['7']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-flag-bad-xml"><munit:enable-flow-sources><munit:enable-flow-source value="reply-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="kind" value="#['badxml']"/><flow-ref name="read-flag-xml"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.readable]" expected="#[false]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-uri-param-raw"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="id" value="#['a?b']"/><flow-ref name="uri-param-raw"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.raw]" expected="#['/echo/a?b']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-uri-param-encoded"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="id" value="#['a?b']"/><flow-ref name="uri-param-encoded"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.raw]" expected="#['/echo/a%3Fb']"/></munit:validation>
+  </munit:test>
+</mule>

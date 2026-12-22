@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="http-requests-suite.xml"/>
+  <munit:test name="status-only201"><munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\only201:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="POST" path="/api/only201"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
+  </munit:test>
+  <munit:test name="status-d201"><munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\d201:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="POST" path="/api/d201"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[200]"/></munit:validation>
+  </munit:test>
+  <munit:test name="status-d204"><munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\d204:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="POST" path="/api/d204"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[200]"/></munit:validation>
+  </munit:test>
+  <munit:test name="status-c201first"><munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\c201first:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="POST" path="/api/c201first"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
+  </munit:test>
+  <munit:test name="status-c200first"><munit:enable-flow-sources><munit:enable-flow-source value="api-main"/><munit:enable-flow-source value="post:\c200first:api"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="POST" path="/api/c200first"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[200]"/></munit:validation>
+  </munit:test>
+  <munit:test name="url-with-config-sends-credentials"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="basic" method="GET" url="#['http://127.0.0.1:' ++ p('http.port') ++ '/echo/x']"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.auth]" expected="#['Basic dXNlcjp0ZXN0']"/><munit-tools:assert-equals actual="#[payload.key]" expected="#['k']"/></munit:validation>
+  </munit:test>
+  <munit:test name="redirect-post-302"><munit:enable-flow-sources><munit:enable-flow-source value="redirect-main"/><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="basic" method="POST" path="/redirect/302"><http:body>#[output text/plain --- 'body']</http:body></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.method]" expected="#['GET']"/><munit-tools:assert-equals actual="#[payload.size]" expected="#[0]"/><munit-tools:assert-equals actual="#[payload.auth]" expected="#['Basic dXNlcjp0ZXN0']"/></munit:validation>
+  </munit:test>
+  <munit:test name="redirect-post-303"><munit:enable-flow-sources><munit:enable-flow-source value="redirect-main"/><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="basic" method="POST" path="/redirect/303"><http:body>#[output text/plain --- 'body']</http:body></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.method]" expected="#['GET']"/><munit-tools:assert-equals actual="#[payload.size]" expected="#[0]"/><munit-tools:assert-equals actual="#[payload.auth]" expected="#['Basic dXNlcjp0ZXN0']"/></munit:validation>
+  </munit:test>
+  <munit:test name="redirect-post-307"><munit:enable-flow-sources><munit:enable-flow-source value="redirect-main"/><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="basic" method="POST" path="/redirect/307"><http:body>#[output text/plain --- 'body']</http:body></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.method]" expected="#['POST']"/><munit-tools:assert-equals actual="#[payload.size]" expected="#[4]"/><munit-tools:assert-equals actual="#[payload.auth]" expected="#['Basic dXNlcjp0ZXN0']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-raw-0"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[{id: 'a+b'}]</http:uri-params></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.uri]" expected="#['/echo/a+b']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-encoded-0"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[import encodeURIComponent from dw::core::URL --- {id: encodeURIComponent('a+b')}]</http:uri-params></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.uri]" expected="#['/echo/a%2Bb']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-raw-1"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[{id: 'a?b#c'}]</http:uri-params></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.uri]" expected="#['/echo/a?b']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-encoded-1"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[import encodeURIComponent from dw::core::URL --- {id: encodeURIComponent('a?b#c')}]</http:uri-params></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.uri]" expected="#['/echo/a%3Fb%23c']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-raw-2"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[{id: 'a b'}]</http:uri-params></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.uri]" expected="#['/echo/a%20b']"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-param-encoded-2"><munit:enable-flow-sources><munit:enable-flow-source value="echo-main"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/echo/{id}"><http:uri-params>#[import encodeURIComponent from dw::core::URL --- {id: encodeURIComponent('a b')}]</http:uri-params></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.uri]" expected="#['/echo/a%20b']"/></munit:validation>
+  </munit:test>
+  <munit:test name="size-of-204"><munit:enable-flow-sources><munit:enable-flow-source value="empty-204"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/empty204"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[sizeOf(payload)]" expected="#[-1]"/><munit-tools:assert-equals actual="#[isEmpty(payload)]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="size-of-empty-200"><munit:enable-flow-sources><munit:enable-flow-source value="empty-200"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/empty200"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[sizeOf(payload)]" expected="#[-1]"/><munit-tools:assert-equals actual="#[isEmpty(payload)]" expected="#[true]"/></munit:validation>
+  </munit:test>
+</mule>

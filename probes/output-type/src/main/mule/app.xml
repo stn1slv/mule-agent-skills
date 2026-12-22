@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+<flow name="no-output"><ee:transform><ee:variables><ee:set-variable variableName="r"><![CDATA[payload.order.date as Date + |P30D|]]></ee:set-variable></ee:variables></ee:transform><set-variable variableName="t" value="#[output application/java --- [vars.r.^mimeType, typeOf(vars.r) as String]]"/></flow>
+<flow name="java-output"><ee:transform><ee:variables><ee:set-variable variableName="r"><![CDATA[output application/java --- payload.order.date as Date + |P30D|]]></ee:set-variable></ee:variables></ee:transform><set-variable variableName="t" value="#[output application/java --- [vars.r.^mimeType, typeOf(vars.r) as String]]"/></flow>
+<flow name="constant"><ee:transform><ee:variables><ee:set-variable variableName="r"><![CDATA["abc"]]></ee:set-variable></ee:variables></ee:transform><set-variable variableName="t" value="#[output application/java --- [vars.r.^mimeType, typeOf(vars.r) as String]]"/></flow>
+<flow name="inline-attributes"><set-variable variableName="r" value="#[attributes.code]"/></flow>
+<flow name="inline-constant"><set-variable variableName="r" value="#['a' ++ 'b']"/></flow>
+<flow name="inline-payload"><set-variable variableName="r" value="#[payload.order.date]"/></flow>
+</mule>

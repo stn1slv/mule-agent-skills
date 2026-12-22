@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:json="http://www.mulesoft.org/schema/mule/json" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/json http://www.mulesoft.org/schema/mule/json/current/mule-json.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="loops-suite.xml"/>
+  <munit:test name="t-bad-id-expression"><munit:execution><set-variable variableName="text" value="#['abc']"/><flow-ref name="bad-id-expression"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:EXPRESSION']"/></munit:validation></munit:test>
+  <munit:test name="t-stored-value"><munit:execution><set-variable variableName="id" value="#['S1']"/><flow-ref name="stored-value"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[correlationId]"/></munit:validation></munit:test>
+  <munit:test name="t-after-stop"><munit:execution><flow-ref name="after-stop"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:DUPLICATE_MESSAGE']"/></munit:validation></munit:test>
+  <munit:test name="t-map-payload"><munit:execution><set-payload value="#[output application/java --- {a: 1, b: 2}]"/><flow-ref name="map-payload"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload ++ ' ' ++ vars.n]" expected="#['MULE:UNKNOWN 0']"/></munit:validation></munit:test>
+  <munit:test name="t-map-expression"><munit:execution><set-variable variableName="m" value="#[output application/java --- {a: 1, b: 2}]"/><flow-ref name="map-expression"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[vars.n]" expected="#[2]"/></munit:validation></munit:test>
+  <munit:test name="t-trailing-text"><munit:execution><set-payload value='#["{\&quot;a\&quot;: 1} oops"]' mimeType="application/json"/><flow-ref name="trailing-text"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['valid']"/></munit:validation></munit:test>
+  <munit:test name="t-trailing-object"><munit:execution><set-payload value='#["{\&quot;a\&quot;: 1}{\&quot;b\&quot;: 2}"]' mimeType="application/json"/><flow-ref name="trailing-text"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['valid']"/></munit:validation></munit:test>
+  <munit:test name="t-trailing-valid"><munit:execution><set-payload value='#["{\&quot;a\&quot;: 1}"]' mimeType="application/json"/><flow-ref name="trailing-text"/></munit:execution><munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['valid']"/></munit:validation></munit:test>
+</mule>
