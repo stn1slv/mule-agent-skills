@@ -11,8 +11,10 @@ Use this page before you change a flow that has no tests, or whose tests do not 
 ## The recording is complete when
 
 - every call that leaves these flows is in the recorded list: each `http:request` with its method, path, body and the headers that the flow sets, each publish, each database or file write, each commit and stored value;
-- every system that the flows call answers once with an error;
+- a header or a field that is sent only under a condition, such as `if (!isEmpty(vars.orderId))`, was sent in one case: set the variable that it needs;
+- every system that the flows call answers with an error, once for each way in which the error handlers treat it, such as an error that is tried again and one that goes to a dead-letter topic;
 - a flow that maps or sends a list gets a list with two different items;
+- one case goes through each flow that calls the flow you will change;
 - every branch ran: when coverage is on, `coverage.uncovered` of `munit_run.py` no longer lists these flows;
 - your answer names each outbound call as recorded or not recorded, with the reason.
 
@@ -47,6 +49,7 @@ Start the list in the `munit:behavior` of every test: `<munit-tools:store key="c
   ```
 
 - **Do not record with `then-call`.** Inside an error handler, a mock with `then-call` failed with `MULE:UNKNOWN`, also when its answer flow did nothing, so a dead-letter publish looked broken. The spy worked there and in the normal flow.
+- **Record the variables too.** When the key, the topic or a header of a publish reads a variable, add that variable to the record: the spy sees it, for example `{call: 'publish order-changes', payload: payload, correlationId: vars.correlationId}`.
 - **What a spy cannot see.** It gets the event, not the parameters. When the operation sends `#[payload]` or a variable, the record is complete. When `kafka:message`, a key or `os:value` has its own expression, the test does not see a change in it. `verify-call` does not match such values either ([mocking.md](mocking.md)). Name each of these expressions in your answer as not covered. When the change touches one, record everything else first. Then, with the user's agreement, move the expression into a new variable before the operation (`<set-variable variableName="changeKey" .../>`, `key="#[vars.changeKey]"`), check that the recorded tests still pass, and record the variable too. In the sample application, the suite then noticed a changed key. Do not move it into the payload, which later steps can read.
 - **Parallel scopes:** in `parallel-foreach` the list loses calls: measured, 4 of 30 stayed. Expect the same in `scatter-gather` (not measured). Store each call under a key of its own there, such as `key="#['call-' ++ payload.id]"`, and compare them one by one (30 of 30).
 - **Object stores of the application:** do not mock them. Clear them in `munit:behavior`, store a start value when the case needs one, and read the stored value after the flow.
@@ -117,7 +120,7 @@ Copy this suite and change the names, the properties and the answers. It needs n
 
 - **The parameters** replace properties of the application when this suite runs: protocol, host and port of the request configuration, and also `basePath` or an address when the application has them as properties. Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, also with `HTTPS` in the property file. MUnit then prints the suite's name with `[stub]`.
 - **The port** is a fixed number in the parameter. Take one that no other suite of the project and no local program uses. When the suite also calls a listener of the application, give that port as a parameter too. Write values, not `${...}`, into the parameters: with MUnit 3.7.5, a parameter that named a `munit:dynamic-port` worked when the suite ran alone, but the application did not start for the suites after it (`Couldn't find configuration property value`). `munit:dynamic-port` does not help here either: in a suite with parameters, the listener still opened the port from the property file (443 with MUnit 3.7.5, 8081 with 3.4.0).
-- **The headers:** name every header that the flow sets in the `contains` list, in lower case: they arrive like that (measured: `X-Mixed-Case` arrived as `x-mixed-case`). When the flow sends a header or a field only under a condition, such as `if (!isEmpty(vars.orderId))`, one case must meet it: set that variable in `munit:set-event`.
+- **The headers:** name every header that the flow sets in the `contains` list, in lower case: they arrive like that (measured: `X-Mixed-Case` arrived as `x-mixed-case`). Set the variables that they need in `munit:set-event`.
 - **OAuth client credentials:** set the token address to the stub too (`http://localhost:18091/token`), give test values for the client ID and the secret, and add a flow with `config-ref="shipping-stub"` and `path="/token"` that answers `{access_token: 't', token_type: 'Bearer', expires_in: 3600}`. Enable it in every test. Measured on Mule 4.9.9 with MUnit 3.4.0.
 - **Several systems:** one stub flow per system, each with its own path or port. When the flows call one system several times, give the answers as a list and take the next one, or choose the answer by the path.
 

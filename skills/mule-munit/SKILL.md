@@ -49,7 +49,7 @@ Write one test per behaviour: the main path, each branch, each error the flow ra
 
 ## Step 4: Write the tests
 
-Load only the reference you need:
+Load only the reference you need. When the read is refused or the file is not there, the path is wrong: copy the base directory of this skill again, letter by letter, and read `<skill-dir>/references/...`. Do not go on without the reference.
 
 | You are working on | Read |
 |---|---|
