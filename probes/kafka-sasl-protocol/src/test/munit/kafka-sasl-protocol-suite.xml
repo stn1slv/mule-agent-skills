@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka" xmlns:tls="http://www.mulesoft.org/schema/mule/tls" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="kafka-sasl-protocol-suite.xml"/>
+  <munit:test name="t-plain">
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::FirstBytes::listen('plain', p('plain.port'))]"/>
+      <async><flow-ref name="publish-plain"/></async>
+      <set-payload value="#[output application/java --- java!com::example::probe::FirstBytes::first('plain')]"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['plain Kafka request, API key 18']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-tls">
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::FirstBytes::listen('tls', p('tls.port'))]"/>
+      <async><flow-ref name="publish-tls"/></async>
+      <set-payload value="#[output application/java --- java!com::example::probe::FirstBytes::first('tls')]"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['TLS']"/></munit:validation>
+  </munit:test>
+</mule>

@@ -1935,7 +1935,7 @@ def test_a_property_set_by_the_deployment_in_the_pom_is_one_warning_that_names_i
         pytest.param("", True, id="missing"),
         pytest.param(' producerAck="NONE"', True, id="none"),
         pytest.param(' producerAck="ALL"', False, id="all"),
-        pytest.param(' producerAck="LEADER"', True, id="leader"),
+        pytest.param(' producerAck="LEADER_ONLY"', True, id="leader"),
         pytest.param(' producerAck="${kafka.ack}"', False, id="placeholder"),
     ],
 )
@@ -1945,11 +1945,18 @@ def test_a_kafka_producer_without_ack_all_is_a_warning(project, attributes, repo
     assert [(f["line"], f["severity"]) for f in result] == ([(3, "warning")] if reported else [])
 
 
+def test_the_message_names_the_loss_of_the_value_in_use(project):
+    kafka_producer(project, ' producerAck="LEADER_ONLY"')
+    [finding] = findings(project, "kafka-producer-ack")
+    assert "With LEADER_ONLY, a record is lost when the leader fails" in finding["message"]
+    assert "With NONE" not in finding["message"]
+
+
 @pytest.mark.parametrize(
     ("required", "attributes", "reported"),
     [
-        pytest.param("LEADER", ' producerAck="LEADER"', False, id="leader allowed"),
-        pytest.param("LEADER", "", True, id="missing under leader"),
+        pytest.param("LEADER_ONLY", ' producerAck="LEADER_ONLY"', False, id="leader allowed"),
+        pytest.param("LEADER_ONLY", "", True, id="missing under leader"),
         pytest.param("NONE", "", False, id="check off"),
     ],
 )

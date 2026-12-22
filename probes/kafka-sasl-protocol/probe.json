@@ -1,0 +1,8 @@
+{
+  "description": "Kafka connector 4.12.2 on Mule 4.9.22, without a broker: a SASL/PLAIN connection without tls:context starts with a plain Kafka request (ApiVersions, API key 18), and one with tls:context starts with a TLS handshake.",
+  "claims": [
+    "skills/mule-flows/references/kafka.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

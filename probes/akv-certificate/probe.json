@@ -1,0 +1,9 @@
+{
+  "description": "Azure Key Vault properties provider 2.2.4 gives an empty text for a certificate read, in both forms and through a property file, without an error and without a call to the vault: the vault name does not exist.",
+  "claims": [
+    "skills/mule-project/references/azure-key-vault.md",
+    "skills/mule-project/scripts/project_check.py"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

@@ -1,0 +1,12 @@
+{
+  "description": "The application of coverage-kernel with requiredProduct MULE_EE: MUnit measures the coverage and the limit fails the build.",
+  "claims": [
+    "skills/mule-munit/references/coverage.md",
+    "shared/scripts/munit_run.py"
+  ],
+  "check": "munit",
+  "status": "failed",
+  "findings": [
+    "coverage is below defined limit"
+  ]
+}

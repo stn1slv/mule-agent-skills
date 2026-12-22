@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka" xmlns:tls="http://www.mulesoft.org/schema/mule/tls" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd">
+  <kafka:producer-config name="plain">
+    <kafka:producer-sasl-plain-connection username="user" password="test-only">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="127.0.0.1:${plain.port}"/></kafka:bootstrap-servers>
+    </kafka:producer-sasl-plain-connection>
+  </kafka:producer-config>
+  <flow name="publish-plain"><kafka:publish config-ref="plain" topic="x"><kafka:message>#['m']</kafka:message></kafka:publish></flow>
+  <kafka:producer-config name="tls">
+    <kafka:producer-sasl-plain-connection username="user" password="test-only"><tls:context><tls:trust-store insecure="false"/></tls:context>
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="127.0.0.1:${tls.port}"/></kafka:bootstrap-servers>
+    </kafka:producer-sasl-plain-connection>
+  </kafka:producer-config>
+  <flow name="publish-tls"><kafka:publish config-ref="tls" topic="x"><kafka:message>#['m']</kafka:message></kafka:publish></flow>
+</mule>

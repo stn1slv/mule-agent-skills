@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd">
+  <kafka:consumer-config name="skipped">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.skipped" autoOffsetReset="EARLIEST" maximumPollingInterval="5">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.skipped"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="skipped-listener">
+    <kafka:message-listener config-ref="skipped" ackMode="MANUAL"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('skipped', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) == 'a0']"><logger level="DEBUG" message="no commit"/></when><otherwise><kafka:commit config-ref="skipped" commitKey="#[attributes.consumerCommitKey]"/></otherwise></choice>
+  </flow>
+  <kafka:consumer-config name="dups">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.dups" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.dups"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="dups-listener">
+    <kafka:message-listener config-ref="dups" ackMode="DUPS_OK"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('dups', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="dups-fail">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.dups-fail" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.dups-fail"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="dups-fail-listener">
+    <kafka:message-listener config-ref="dups-fail" ackMode="DUPS_OK"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('dups-fail', payload as String {encoding: 'UTF-8'})]"/><raise-error type="APP:BOOM"/>
+  </flow>
+  <kafka:consumer-config name="auto-commit">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.auto-commit" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.auto-commit"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="auto-commit-listener">
+    <kafka:message-listener config-ref="auto-commit"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('auto-commit', payload as String {encoding: 'UTF-8'})]"/><try><kafka:commit config-ref="auto-commit" commitKey="#[attributes.consumerCommitKey]"/><error-handler><on-error-propagate logException="false"><set-variable variableName="e" value="#[output application/java --- java!com::example::probe::Broker::handle('auto-commit-error', error.errorType.namespace ++ ':' ++ error.errorType.identifier)]"/></on-error-propagate></error-handler></try>
+  </flow>
+  <kafka:consumer-config name="tx-default">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.tx-default" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.tx"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="tx-default-listener">
+    <kafka:message-listener config-ref="tx-default"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('tx-default', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="tx-committed">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.tx-committed" autoOffsetReset="EARLIEST" isolationLevel="READ_COMMITTED">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.tx"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="tx-committed-listener">
+    <kafka:message-listener config-ref="tx-committed"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('tx-committed', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="dot">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.dot" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.x.a"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="dot-listener">
+    <kafka:message-listener config-ref="dot"></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('dot', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="redelivery">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.redelivery" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.redelivery"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="redelivery-listener">
+    <kafka:message-listener config-ref="redelivery"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.offset as String]"/></kafka:message-listener><set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) == 'a0']"><raise-error type="APP:BOOM"/></when></choice><error-handler><on-error-continue type="REDELIVERY_EXHAUSTED"><set-variable variableName="e" value="#[output application/java --- java!com::example::probe::Broker::handle('exhausted', error.errorType.identifier)]"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="header">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.header" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.header"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="header-listener">
+    <kafka:message-listener config-ref="header"></kafka:message-listener><try><set-variable variableName="x" value="#[output application/java --- attributes.headers.'x-retry-count' as String {encoding: 'UTF-8'}]"/><error-handler><on-error-continue logException="false" type="MULE:EXPRESSION"><set-variable variableName="e" value="#[output application/java --- java!com::example::probe::Broker::handle('header', 'failed')]"/></on-error-continue></error-handler></try><set-variable variableName="y" value="#[output application/java --- java!com::example::probe::Broker::handle('header', attributes.headers.'x-retry-count' as String {encoding: 'UTF-8'} default '0')]"/>
+  </flow>
+  <kafka:consumer-config name="redelivery-offset-only">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.redelivery-offset-only" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.redelivery-offset-only"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="redelivery-offset-only-listener">
+    <kafka:message-listener config-ref="redelivery-offset-only"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.offset as String]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery-offset-only', payload as String {encoding: 'UTF-8'})]"/>
+    <choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery-offset-only-dead', payload as String {encoding: 'UTF-8'} default 'no payload')]"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="redelivery-with-partition">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.redelivery-with-partition" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.redelivery-with-partition"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="redelivery-with-partition-listener">
+    <kafka:message-listener config-ref="redelivery-with-partition"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery-with-partition', payload as String {encoding: 'UTF-8'})]"/>
+    <choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery-with-partition-dead', payload as String {encoding: 'UTF-8'} default 'no payload')]"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="redelivery-manual">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.redelivery-manual" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.redelivery-manual"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="redelivery-manual-listener">
+    <kafka:message-listener config-ref="redelivery-manual" ackMode="MANUAL"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery-manual', payload as String {encoding: 'UTF-8'})]"/>
+    <choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    <kafka:commit config-ref="redelivery-manual" commitKey="#[attributes.consumerCommitKey]"/>
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('redelivery-manual-dead', payload as String {encoding: 'UTF-8'} default 'no payload')]"/><kafka:commit config-ref="redelivery-manual" commitKey="#[attributes.consumerCommitKey]"/></on-error-continue></error-handler>
+  </flow>
+  <!-- What a redelivery-policy needs, and other commits. -->
+  <kafka:consumer-config name="catch-all">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.catch-all" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.catch-all"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="catch-all-listener">
+    <kafka:message-listener config-ref="catch-all"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('catch-all', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED" logException="false"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('catch-all-dead', payload as String {encoding: 'UTF-8'})]"/></on-error-continue><on-error-continue logException="false"><logger level="DEBUG" message="x"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="no-handler">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.no-handler" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.no-handler"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="no-handler-listener">
+    <kafka:message-listener config-ref="no-handler"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('no-handler', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    
+  </flow>
+  <kafka:consumer-config name="manual-dead">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.manual-dead" autoOffsetReset="EARLIEST" maximumPollingInterval="5">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.manual-dead"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="manual-dead-listener">
+    <kafka:message-listener config-ref="manual-dead" ackMode="MANUAL"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('manual-dead', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice><kafka:commit config-ref="manual-dead" commitKey="#[attributes.consumerCommitKey]"/>
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED" logException="false"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('manual-dead-dead', payload as String {encoding: 'UTF-8'})]"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="immediate">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.immediate" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.immediate"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="immediate-listener">
+    <kafka:message-listener config-ref="immediate" ackMode="IMMEDIATE"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('immediate', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED" logException="false"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('immediate-dead', payload as String {encoding: 'UTF-8'})]"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="replay">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.replay" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.replay"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="replay-listener">
+    <kafka:message-listener config-ref="replay"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('replay', payload as String {encoding: 'UTF-8'})]"/><choice><when expression="#[(payload as String {encoding: 'UTF-8'}) startsWith 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED" logException="false"><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('replay-dead', payload as String {encoding: 'UTF-8'})]"/></on-error-continue></error-handler>
+  </flow>
+  <kafka:consumer-config name="consume-dups">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.consume-dups" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.consume-dups"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="consume-dups-flow"><kafka:consume config-ref="consume-dups" ackMode="DUPS_OK" pollTimeout="8" pollTimeoutTimeUnit="SECONDS"/><set-variable variableName="during" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('consume-dups', '{0=1}')]"/></flow>
+  <kafka:consumer-config name="auto-caught">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.auto-caught" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.auto-caught"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="auto-caught-listener"><kafka:message-listener config-ref="auto-caught"/><set-variable variableName="h" value="#[output application/java --- java!com::example::probe::Broker::handle('auto-caught', payload as String {encoding: 'UTF-8'})]"/><try><kafka:commit config-ref="auto-caught" commitKey="#[attributes.consumerCommitKey]"/><error-handler><on-error-continue logException="false" type="KAFKA:INVALID_ACK_MODE"><logger level="DEBUG" message="x"/></on-error-continue></error-handler></try></flow>
+</mule>
+

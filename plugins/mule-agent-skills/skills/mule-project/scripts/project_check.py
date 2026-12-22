@@ -84,6 +84,9 @@ global-property sets the environment property to it. It reports:
 - akv-config-unknown (error): a read that names a provider configuration that
   the application does not define. Not reported when a configuration file is
   imported from outside the project (a library), which may define it.
+- akv-certificate (error; a warning when pom.xml names a provider newer than
+  2.2.4): a read of a certificate. Provider 2.2.4 gives an empty text for it,
+  without an error (measured).
 - akv-config-missing (warning): a provider read without any provider
   configuration in the project's files.
 - akv-credentials (error): clientSecret written in the configuration, or read
@@ -125,8 +128,10 @@ global-property sets the environment property to it. It reports:
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
-  (the application does not start), and javaSpecificationVersions without "17"
-  or with an older version (warning: mule-maven-plugin 4.10.3 fails the build on it, 4.3.0 does not).
+  (the application does not start), and, from minMuleVersion 4.9 on, a missing
+  javaSpecificationVersions or one with a Java version that the runtime does
+  not support or that is older than 17 (warning: mule-maven-plugin 4.10.3 and
+  later fails the build).
 
 --start ENV (repeatable) also starts the application once per environment, in
 a throwaway copy under target/ that is deleted afterwards. The copy has no
@@ -182,6 +187,12 @@ CORE = "{http://www.mulesoft.org/schema/mule/core}"
 SECURE = "{http://www.mulesoft.org/schema/mule/secure-properties}"
 AKV = "{http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider}"
 AKV_PREFIX = "azure-key-vault-properties-provider"
+# The Java versions of each Mule LTS version. Add the next LTS version here when it is released. A newer version that
+# is not listed may name any Java from 17 on.
+OLDEST_JAVA = 17
+LTS_JAVA = {(4, 9): ("17",)}
+AKV_ARTIFACT = "mule4-azure-key-vault-properties-provider"
+AKV_CERTIFICATE_EMPTY = (2, 2, 4)  # the last version measured to give an empty text for a certificate
 AKV_ASSETS = ("secret", "certificate")  # the asset types of provider 2.2.4
 HCV = "{http://www.mulesoft.org/schema/mule/hashicorp-vault-properties}"
 HCV_PREFIX = "hashicorp"
@@ -1124,6 +1135,21 @@ def _check_provider_attribute(
     return None
 
 
+def _dependency_version(project: Path, artifact: str) -> str | None:
+    """The version of a dependency in pom.xml, with a ${property} of the same pom resolved."""
+    root = _parse(project / "pom.xml")
+    if root is None:
+        return None
+    found = root.findall(f"{POM}dependencies/{POM}dependency")
+    value = next(
+        ((d.findtext(POM + "version") or "").strip() for d in found if d.findtext(POM + "artifactId") == artifact), ""
+    )
+    placeholder = re.fullmatch(r"\$\{([^}]+)\}", value)
+    if placeholder:
+        value = (root.findtext(f"{POM}properties/{POM}{placeholder.group(1)}") or "").strip()
+    return value if _numbers(value) else None
+
+
 def check_key_vault(
     project: Path,
     configs: list[tuple[Path, ET.Element]],
@@ -1163,8 +1189,27 @@ def check_key_vault(
             )
         )
     reported: set[str] = set()
+    certificates: set[str] = set()
     for key, file, line in reads:
         parts = key.split("::")
+        # prefix::asset::name, or prefix::configuration::asset::name; a secret can itself be named "certificate".
+        asset = next((part.lower() for part in parts[1:3] if part.lower() in AKV_ASSETS), "")
+        if len(parts) >= 3 and asset == "certificate" and key not in certificates:
+            certificates.add(key)
+            provider = _dependency_version(project, AKV_ARTIFACT)
+            newer = provider is not None and (_numbers(provider) or ()) > AKV_CERTIFICATE_EMPTY
+            findings.append(
+                Finding(
+                    "warning" if newer else "error",
+                    "akv-certificate",
+                    f"'{key}' reads a certificate, but provider 2.2.4 gives an empty text for it, without an error and "
+                    "without a call to the vault (measured). "
+                    + (f"Version {provider} was not measured: check the value in a test. " if newer else "")
+                    + "Store the value as a secret and read it with ::secret::.",
+                    file,
+                    line,
+                )
+            )
         if len(parts) >= 3 and parts[1].lower() in AKV_ASSETS:
             if len(names) > 1 and key not in reported:
                 reported.add(key)
@@ -1584,16 +1629,24 @@ def check_artifact(project: Path) -> list[Finding]:
     findings = []
     java = data.get("javaSpecificationVersions")
     version = re.match(r"(\d+)\.(\d+)", str(data.get("minMuleVersion", "")))
-    recent = version is not None and (int(version.group(1)), int(version.group(2))) >= (4, 9)
+    minor = (int(version.group(1)), int(version.group(2))) if version else (0, 0)
     javas = [str(v) for v in java] if isinstance(java, list) else []
-    if recent and ("17" not in javas or {"1.8", "8", "11"} & set(javas)):
+    supported = LTS_JAVA.get(minor)
+    if minor >= min(LTS_JAVA) and (
+        not javas or any(not v.isdigit() or int(v) < OLDEST_JAVA or (supported and v not in supported) for v in javas)
+    ):
+        allowed = (
+            f"Java {', '.join(supported)}"
+            if supported
+            else f"the Java versions of that runtime, {OLDEST_JAVA} or later"
+        )
         findings.append(
             Finding(
                 "warning",
                 "artifact",
-                'javaSpecificationVersions must list "17", the Java version of Mule 4.9, and no older version. '
-                "mule-maven-plugin 4.10.3 fails the build otherwise; older plugin versions may not. "
-                'Write "javaSpecificationVersions": ["17"].',
+                f"With minMuleVersion {data['minMuleVersion']}, javaSpecificationVersions must list only {allowed}, "
+                f'such as ["{OLDEST_JAVA}"]. mule-maven-plugin 4.10.3 and later fails the build when the field is '
+                "missing or lists an unsupported version; older plugin versions do not check it.",
                 "mule-artifact.json",
             )
         )
