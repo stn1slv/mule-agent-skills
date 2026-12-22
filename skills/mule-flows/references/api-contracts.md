@@ -26,7 +26,7 @@ Take constraints from the requirements, not from examples. A sample value is not
 - **Optional and null.** In RAML, an optional property (`currency?: string`) rejects `null`: measured with APIkit 1.11.5, the router answered 400. Make a field nullable only when callers may send `null`, and tell callers to leave out fields they do not send.
 - **Open and closed types.** A RAML type is open by default and accepts fields it does not declare; `additionalProperties: false` makes the router reject them with 400 (measured with APIkit 1.11.5, see [http-and-apikit.md](http-and-apikit.md)). A closed type finds misspelled fields; an open type lets a caller send more than you read.
 - **Patterns.** A pattern ending in `$` let a trailing line feed through the router (measured with APIkit 1.11.5). When the requirement forbids it, check the value again in the flow with `matches`, and test the case through the listener. `\z` instead of `$` also made APIkit reject it, but `\z` is Java syntax: in JavaScript it means a literal `z`, so use it only when every tool that reads the contract accepts it.
-- **Error responses.** Declare every status the specification names, with its body, so that tests and callers can rely on them.
+- **Error responses.** Declare every status the specification names, with its body, so that tests and callers can rely on them. In OAS, a `default` response makes APIkit answer 200 when the flow sets no status, also when the contract declares 201 or 204: set the status in the flow then ([http-and-apikit.md](http-and-apikit.md)).
 
 ## Callers and callees
 

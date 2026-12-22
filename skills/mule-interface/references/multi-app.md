@@ -2,7 +2,7 @@
 
 An interface often spans more than one Mule application. A common split names them by layer: an experience application gives a channel its API, a process application orchestrates and maps between domains, and a system application wraps one backend. Not every interface needs every layer: follow the applications that the specification or the existing landscape names.
 
-This page is common practice, not a measurement: the details it points to are measured in the references of the other skills.
+This page is common practice, except where a line says "Measured". The details it points to are measured in the references of the other skills.
 
 ## Plan
 

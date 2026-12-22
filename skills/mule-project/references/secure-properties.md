@@ -68,8 +68,10 @@ The values of AES in mode CBC can be produced with OpenSSL, using the key as the
 openssl enc -aes-128-cbc -K <key as hex> -iv <key as hex> -base64 -A
 ```
 
-Pass the value on standard input, and wrap the output in `![...]`. A team usually has its own tool for this; use it when there is one, and never write a production key in a command that is logged.
+Pass the value on standard input without a line feed at the end (`printf '%s' "$VALUE"`, not `echo`), and wrap the output in `![...]`. Measured on Mule 4.9.22 with MUnit 3.7.5: a value encrypted from `echo` came back with the line feed at its end, so a password made that way is wrong, and nothing reports it.
+
+This command does not fit a configuration with `useRandomIVs="true"` on `secure-properties:encrypt` (the default is `false`). The module then takes the first 16 bytes as the initialisation vector: measured, `jdbc:mysql://db.example.com/orders` came back as `example.com/orders`, without an error. Match the algorithm, the mode and `useRandomIVs` of the existing configuration, and use MuleSoft's secure properties tool for random vectors. A team usually has its own tool for this; use it when there is one, and never write a production key in a command that is logged.
 
 ## Masking in mule-artifact.json
 
-`secureProperties` in `mule-artifact.json` lists property names whose values the runtime masks where it would otherwise show configuration, for example in logs (Mule documentation, "mule-artifact.json"). It does not encrypt anything and was not measured here.
+`secureProperties` in `mule-artifact.json` lists property names whose values the runtime masks where it would otherwise show configuration, for example in logs (Mule documentation, "mule-artifact.json"). Per the documentation, write a property of this module with its prefix, and list the key too: `"secureProperties": ["secure::carrier.sys.apiKey", "mule.key"]`. The field does not encrypt values in the application's files, and on CloudHub 2.0 it does not hide them in Runtime Manager: protect them there or in `<secureProperties>` of the deployment section ([pom-and-artifact.md](pom-and-artifact.md)). None of this was measured here.

@@ -126,7 +126,7 @@ global-property sets the environment property to it. It reports:
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
   (the application does not start), and javaSpecificationVersions without "17"
-  (warning: MUnit does not check it).
+  (warning: mule-maven-plugin 4.10.3 fails the build on it, 4.3.0 does not).
 
 --start ENV (repeatable) also starts the application once per environment, in
 a throwaway copy under target/ that is deleted afterwards. The copy has no
@@ -1590,8 +1590,8 @@ def check_artifact(project: Path) -> list[Finding]:
             Finding(
                 "warning",
                 "artifact",
-                'javaSpecificationVersions does not list "17", the Java version of Mule 4.9. MUnit does not check '
-                "this field, so the tests pass anyway.",
+                'javaSpecificationVersions does not list "17", the Java version of Mule 4.9. mule-maven-plugin 4.10.3 '
+                'fails the build on it; older plugin versions may not. Write "javaSpecificationVersions": ["17"].',
                 "mule-artifact.json",
             )
         )

@@ -38,7 +38,7 @@ The collection decides whether the loop runs at all. Measured with `collection="
 | `[]` | no round, no error |
 | `null` | `MULE:EXPRESSION`: "Expecting Array or Object but got Null." |
 | a string | `MULE:EXPRESSION`: "Expecting Array or Object but got String." |
-| an object `{a: 1, b: 2}` | 2 rounds, one per key; the items were `{a: 1}` and `{b: 2}` |
+| an object `{a: 1, b: 2}` | 2 rounds, one per key; the items were `{a: 1}` and `{b: 2}`. Without the `collection` attribute, the same Java object as the payload failed with `MULE:UNKNOWN` (Mule 4.9.22) |
 
 When the input may be missing, a single object or an array, turn it into an array first. Measured with `dw_run.py`: this expression gave `[]` for a missing field and for `null`, `[{"id": 1}]` for one object, and the array itself for an array:
 
@@ -46,13 +46,15 @@ When the input may be missing, a single object or an array, turn it into an arra
 #[if (payload.items is Array) payload.items else if (payload.items == null) [] else [payload.items]]
 ```
 
-For XML, do not use this expression. `payload.root.item` is always one element, the first, also when the element repeats: measured with two `<item>` elements, it was the first one, and the expression returned only that one. Use `payload.root.*item`: it gave an array of one for one element and of two for two.
+For XML, do not use this expression. `payload.root.item` is always one element, the first, also when the element repeats: measured with two `<item>` elements, it was the first one, and the expression returned only that one. Use `payload.root.*item default []`: `.*item` gave an array of one for one element, of two for two, and `null` for none, which `foreach` refuses.
 
 ## `parallel-foreach`
 
 `parallel-foreach` runs the items at the same time and returns an array of messages, not of payloads. Measured over `[1, 2, 3]` with `set-payload` to `payload * 10`: `payload` was an array of 3 messages (keys `payload`, `attributes` and `exceptionPayload`); `payload map ((m) -> m.payload)` gave `[10, 20, 30]`.
 
 Variables set inside do not leave the scope: a variable changed inside kept its value from before the scope, and a new one did not exist after it (measured; the documentation says the same). `vars.counter` does not exist inside.
+
+Inside a transaction, `parallel-foreach` and `scatter-gather` run one after the other (measured, see [transactions-and-restarts.md](transactions-and-restarts.md)).
 
 When an item fails, the other items still run, and the scope then raises `MULE:COMPOSITE_ROUTING`. Measured with item 2 of 3 failing:
 
@@ -108,14 +110,16 @@ Keep `os:remove` out of the flow's own error handler, measured:
 - When a step before the validator failed, `os:remove` raised `OS:KEY_NOT_FOUND` for a new ID, which replaced the real error, and for an ID that was already processed it removed that ID, so the next call was processed a second time.
 - When the duplicate error reached a handler with `os:remove`, the ID of the processed message was removed, so the call after it was processed a second time.
 
+The ID is stored before the processing. When the application stops between the validator and the end of the `try`, or when `os:remove` fails, the ID stays in a persistent store, and the message that comes again is a duplicate although it was not processed (measured with an ID that was already in the store: `MULE:DUPLICATE_MESSAGE`, and the processing did not run). When no message may be lost, make the processing safe to repeat instead, for example an upsert or a unique key in the target.
+
 Remove the ID only when the failed steps can be repeated safely: when a step after the validator already changed another system before a later step failed, a retry repeats that change.
 
 Answer a duplicate in the flow's handler:
 
-- HTTP: set the status the contract names, for example 409, or 200 with the earlier result. Measured: with an `on-error-propagate` for the duplicate, the listener answered 500. After `on-error-continue`, the listener answers with its normal `http:response` (see [error-handling.md](error-handling.md)), so that response must read the status variable, for example `<http:response statusCode="#[vars.httpStatus default 200]">`. The validator's store holds only the ID; to return the earlier result, store it yourself with `os:store`.
+- HTTP: set the status the contract names, for example 409, or 200 with the earlier result. Measured: with an `on-error-propagate` for the duplicate, the listener answered 500. After `on-error-continue`, the listener answers with its normal `http:response` (see [error-handling.md](error-handling.md)), so that response must read the status variable, for example `<http:response statusCode="#[vars.httpStatus default 200]">`. The validator's store holds the ID and the correlation ID (measured), not the result; to return the earlier result, store it yourself with `os:store`.
 - Kafka, following [kafka.md](kafka.md) (not measured with the validator): with `ackMode="AUTO"`, use `on-error-continue`, so that the record is committed; with an error that leaves the flow, the record is redelivered, is a duplicate again, and blocks its partition. With `ackMode="MANUAL"`, also run `kafka:commit` with `commitKey="#[attributes.consumerCommitKey]"` in this handler. Other errors leave the inner `try` too: handle them as kafka.md says, in a handler below the duplicate handler, for example an `on-error-continue` that publishes the record to a retry or dead-letter topic. The `try` has removed the ID by then, so a retried record is not a duplicate.
 
-Without `objectStore`, the validator uses a store that, per the documentation, is not persistent and keeps an ID for 5 minutes. So without a store of your own, the same message can be processed again after 5 minutes or after a restart. When the requirements say how long a duplicate must be rejected, set a store whose time to live covers it. In the MUnit runtime, an entry stayed after `entryTtl` until the next run of the expiry task ([object-store-and-batch.md](object-store-and-batch.md)). Only one runtime was measured: whether several workers or replicas share the IDs depends on the object store of the deployment target (for example Object Store V2 on CloudHub, per the documentation).
+Without `objectStore`, the validator uses a store that, per the documentation, is not persistent and keeps an ID for 5 minutes. So without a store of your own, the same message can be processed again after 5 minutes or after a restart. When the requirements say how long a duplicate must be rejected, set a store whose time to live covers it. In the MUnit runtime, an entry stayed after `entryTtl` until the next run of the expiry task ([object-store-and-batch.md](object-store-and-batch.md)). Only one runtime was measured: whether several workers or replicas share the IDs depends on the object store of the deployment target (for example Object Store V2 on CloudHub, per the documentation). Sharing is not locking: per the documentation, Object Store V2 has no distributed locking, so two workers that get the same ID at the same moment can both process it. When that must not happen, use a unique key in the target system.
 
 ## Concurrency of a flow
 

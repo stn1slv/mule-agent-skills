@@ -4,7 +4,7 @@ Measured on Mule 4.9.22 with MUnit 3.7.5, the Database connector 1.16.6 on an in
 
 ## What a transaction covers
 
-Per the documentation, Mule 4 has two transaction types: local (single resource, the default) and XA. A local transaction holds the operations of one connector and one configuration only. Only a transactional source (such as `vm:listener`, `jms:listener` or the Database listener) or a `try` scope can begin one, and Mule 4 has no nested transactions:
+Per the documentation, Mule 4 has two transaction types: local (single resource, the default) and XA. A local transaction holds the operations of one connector and one configuration only. Only a transactional source (such as `vm:listener`, `jms:listener` or the Database listener) or a `try` scope can begin one, and a local transaction cannot hold a nested one. Per the documentation, XA can: `ALWAYS_BEGIN` inside an XA transaction creates a nested transaction.
 
 - source: `transactionalAction="ALWAYS_BEGIN"` or `NONE`;
 - `try`: `ALWAYS_BEGIN`, `BEGIN_OR_JOIN`, or `INDIFFERENT` (the default). An `INDIFFERENT` try neither begins nor manages a transaction: its error handlers do not commit or roll back the one around it, and the operations inside follow their own action;
@@ -26,7 +26,7 @@ Per the documentation, Mule 4 has two transaction types: local (single resource,
 | An error, and the try has no error handler | rolled back (the default handler propagates) |
 | An error, and the try's handler is `on-error-continue` | **committed**: the work before the error stays |
 | A real SQL error (duplicate key) caught by `on-error-continue` in the try | `DB:QUERY_EXECUTION` caught, the insert before it **committed** |
-| A nested `try transactionalAction="ALWAYS_BEGIN"` | `MULE:TRANSACTION`; everything rolled back |
+| A nested `try transactionalAction="ALWAYS_BEGIN"` in a local transaction | `MULE:TRANSACTION`; everything rolled back |
 | A nested `try transactionalAction="BEGIN_OR_JOIN"`, then an error | it joined: both inserts rolled back |
 | A flow called with `flow-ref` whose own handler is `on-error-continue`, then a later error in the caller | rolled back: the called flow does not commit the caller's transaction |
 | An insert in the `on-error-propagate` of the try that began the transaction | kept, while the work before the error is rolled back. Per the documentation, the transaction is rolled back before the processors of that `on-error-propagate` run |
@@ -87,9 +87,10 @@ A test cannot restart the application, so this part comes from the documentation
 | State | After a restart |
 |---|---|
 | Object store, `persistent="true"` (the default), on premises or in Studio | kept on the local disk |
-| Object store on CloudHub 1 without Object Store v2 | lost on a restart or redeploy, even with `persistent="true"`; Object Store v2 keeps keys up to 30 days |
-| Object store on CloudHub 2.0 | Object Store v2 is available and rate limited; the documentation does not say what a replica restart keeps |
-| Object store on Runtime Fabric or hybrid | no Object Store v2: keep such state in a database |
+| Object store on CloudHub 1 without Object Store v2 | lost on a restart or redeploy, even with `persistent="true"`; Object Store v2 keeps a key for 30 days, and longer while the application keeps reading it (rolling time to live, the default from Mule 4.2.1) |
+| Object store on CloudHub 2.0 | lost on a restart or redeploy, even with `persistent="true"`, unless Object Store v2 is enabled for the application (it is not by default); Object Store v2 is rate limited |
+| Object store on Runtime Fabric | kept, and shared by the replicas, only when Persistence Gateway is configured and the deployment uses persistent object storage (up to 30 days) |
+| Object store on a hybrid (customer-hosted) runtime | as on premises; Object Store v2 is reachable only through its REST API |
 | VM queue, `TRANSIENT` (the default) | messages lost if the runtime stops |
 | VM queue, `PERSISTENT`, on premises or in a Mule cluster | kept on disk on one instance, shared in a cluster |
 | VM queue, `PERSISTENT`, on CloudHub 1 | shared between workers, kept up to 4 days, delivery not guaranteed once only |
@@ -98,4 +99,4 @@ A test cannot restart the application, so this part comes from the documentation
 
 Object store expiry and Object Store v2's own time-to-live rules are in [object-store-and-batch.md](object-store-and-batch.md); the default store of `idempotent-message-validator` is in [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md).
 
-For a scheduled sync, keep the watermark in a persistent object store (Object Store v2 on CloudHub), as in [object-store-and-batch.md](object-store-and-batch.md). Per the documentation, a scheduler runs only on the primary node of a cluster or a multi-worker CloudHub app. On CloudHub 2.0 with two or more replicas and clustering not enabled, it runs on every replica, and the replicas do not share an object store unless it is Object Store v2. The Database, File, FTP and SFTP listeners have their own watermark settings; the documentation does not say where they keep it.
+For a scheduled sync, keep the watermark in a persistent object store (Object Store v2 on CloudHub), as in [object-store-and-batch.md](object-store-and-batch.md). Per the documentation, a scheduler runs only on the primary node of a cluster or a multi-worker CloudHub app. On CloudHub 2.0 with two or more replicas and clustering not enabled, it runs on every replica, and the replicas do not share an object store unless it is Object Store v2. The Database, File, FTP and SFTP listeners have their own watermark settings; the documentation does not say where they keep it. In the runtime's code (4.9.22) it is a persistent object store, so expect the rows above to apply to it (not measured).

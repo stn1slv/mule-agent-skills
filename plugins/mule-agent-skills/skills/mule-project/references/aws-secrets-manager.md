@@ -4,7 +4,7 @@ Use this page when the conventions say `configuration.secrets-provider: aws-secr
 
 ## Set up
 
-The dependency, with the `mule-plugin` classifier. The compatibility tables say Mule 4.3.0 and later; the release notes of 1.1.3 say Mule 4.9.9 or later on Mule 4.9:
+The dependency, with the `mule-plugin` classifier. The compatibility tables say Mule 4.3.0 and later; only release 1.1.3 asks for Mule 4.9.9 or later on Mule 4.9 (its release notes):
 
 ```xml
 <dependency>
@@ -33,7 +33,7 @@ One configuration in the global configuration file, without access keys:
 
 - `region` is required by the schema. Measured: without the attribute the build stops ("Attribute 'region' must appear on element 'aws-secrets-manager-properties-override:basic-connection'"), also when the `aws.region` system property is set. Read it from a property that the platform sets, as above, or write the region.
 - Credentials: leave `accessKey` and `secretKey` out. The provider then uses the AWS SDK default credential chain: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` as environment variables or `aws.accessKeyId`, `aws.secretAccessKey` and `aws.sessionToken` as system properties, then profiles and instance or container roles (documentation; system properties measured). With keys in the configuration the provider logs that this is "only intended for testing purposes". `project_check.py` reports keys written in the configuration, a `global-property` or a property file (`asm-credentials`).
-- `role-connection` (`roleARN`, `externalId`, `stsEndpoint`) assumes a role in another account (documentation, not measured). The external ID is not a secret.
+- `role-connection` (`roleARN`, `externalId`, `stsEndpoint`) assumes a role in another account (documentation, not measured). Write it next to `basic-connection`, not instead of it: the region and the base credentials still come from `basic-connection` (the provider's code). The external ID is not a secret.
 - `endpoint` (1.2.0 and later) replaces the regional endpoint, for an AWS VPC endpoint or a local emulator. Measured: a value without `http://` or `https://` stops the start even when no secret is read ("Invalid endpoint ... scheme must be http or https").
 
 Measured: a provider setting can be a literal, a system property or a `global-property`, but not a key from a `configuration-properties` file (`endpoint="${aws.endpoint}"` with the key only in `dev.yaml`: "Couldn't find configuration property value for key ${aws.endpoint}"). `project_check.py` warns (`asm-attribute-property`). A setting that reads `${aws-secrets::...}` itself is reported too (`asm-self-read`).

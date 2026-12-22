@@ -16,7 +16,8 @@ Measured with DataWeave 2.9 on Mule 4.9.9.
 - `(|2024-03-01| - |2024-01-31|).days` is `30`.
 - `|2024-01-31T00:00:00Z| as Number` is `1706659200`, the seconds since 1970.
 
-- A date parsed with a format keeps that format until you write it with another one. When the output must be ISO, format it explicitly, as shown above.
+- A date parsed with a format keeps it only while the value itself is written: JSON output gives `"31/01/2024"`, but `as String` without a format, `++` with a text and `+ |P1D|` gave ISO dates (`"2024-01-31"`, measured). Give the format each time you write a date.
+- Reading a date with a format does not refuse a day that does not exist: `"31/02/2024" as Date {format: "dd/MM/yyyy"}` is 29 February, without an error (measured).
 - Patterns follow Java: `yyyy` year, `MM` month, `dd` day, `HH` hour (0 to 23), `mm` minute, `ss` second, `XXX` zone offset. `mm` is minutes, `MM` is months.
 - Letters that look right and are wrong, measured on Mule 4.9.22:
   - `YYYY` is the week-based year: `|2024-12-30| as String {format: "YYYY-MM-dd"}` is `"2025-12-30"`, and the 31st also became 2025. Which days of a year's last week belong to the next year depends on the locale's week rules. Use `yyyy`.
@@ -40,5 +41,5 @@ Measured with DataWeave 2.9 on Mule 4.9.9.
 
 - A number that must keep its decimals in the output, such as an amount, is a string with a format (`"6.00"`); as a number, JSON writes `6`.
 - A format follows a locale: `1234.5 as String {format: "#,##0.00", locale: "de"}` is `"1.234,50"`. Without `locale` it uses the default locale of the Java VM (English on the machine where this was measured), so set `locale: "en"` when the output must always use a decimal point. Write the locale as `"de"` or `"de-DE"`: `"de_DE"` is ignored without an error.
-- To read a number with a decimal comma, give the format and the locale: `"1.234,5" as Number {format: "#,##0.0", locale: "de"}` is `1234.5`.
+- To read a number with a decimal comma, give the format and the locale: `"1.234,5" as Number {format: "#,##0.0", locale: "de"}` is `1234.5`. Without the locale the comma is a thousands separator: `"1,5" as Number {format: "#,##0.0"}` is `15`. Text after the number is dropped: `"12abc" as Number {format: "0"}` is `12`. Both without an error (measured).
 - For a simple decimal comma without thousands separators, replacing the comma also works: `("1,5" replace "," with ".") as Number` is `1.5`.

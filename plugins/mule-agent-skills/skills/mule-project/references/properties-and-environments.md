@@ -27,7 +27,7 @@ YAML configuration properties only supports string values, make sure to wrap the
 
 | Value without quotes | Result |
 |---|---|
-| `8081`, `-5`, `0x1F` | does not start (a number) |
+| `8081`, `-5`, `0x1F`, `12:30` (read as 750) | does not start (a number) |
 | `0123` | does not start; read as the octal number 83 |
 | `1.5` | does not start (a number) |
 | `true`, `yes`, `no`, `on` | does not start (a boolean) |
@@ -36,7 +36,7 @@ YAML configuration properties only supports string values, make sure to wrap the
 | `dev`, `4.9.0`, `https://example.com/a` | works (text) |
 | `""` | works (empty text) |
 
-Write every value in double quotes: `port: "8081"`. The error appears only when that environment's file is loaded, so a number in `prod.yaml` passes every test that runs in `test`.
+Write every value in double quotes: `port: "8081"`. For a value with a backslash, such as a regular expression or a Windows path, use single quotes: `pattern: '\d+'`. Measured on Mule 4.9.22: in double quotes `"\d+"` stopped the start, and `"a\tb"` became a text with a tab, without an error; in single quotes the text stayed as written. The error appears only when that environment's file is loaded, so a number in `prod.yaml` passes every test that runs in `test`.
 
 A tab in the indentation also stops the start: "Couldn't read from file dev.yaml: while scanning for the next token".
 
@@ -72,7 +72,7 @@ When both files define a key, the file declared first wins. Measured in both ord
 
 ## Every key in every environment
 
-A key read by the configuration and missing in one environment's file stops the start there: "Couldn't find configuration property value for key ${carrier.sys.timeout}". When you add a key, add it to every environment's file, with that environment's value. Some teams set certain values on the platform instead (for example as Runtime Manager properties); keep to what the project already does for that kind of key.
+A key read by the configuration and missing in one environment's file stops the start there: "Couldn't find configuration property value for key ${carrier.sys.timeout}". This holds for `${key}`. A `p('key')` for a missing key does not stop the start: it gives `null` when the flow runs (measured), so `project_check.py --start` does not find it. When you add a key, add it to every environment's file, with that environment's value. Some teams set certain values on the platform instead (for example as Runtime Manager properties); keep to what the project already does for that kind of key.
 
 Port properties listed in the MUnit plugin's `dynamicPorts`, such as `http.port`, get a free port in the tests.
 
