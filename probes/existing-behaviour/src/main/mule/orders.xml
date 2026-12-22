@@ -13,6 +13,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
   <http:listener-config name="api"><http:listener-connection host="0.0.0.0" port="${http.port}"/></http:listener-config>
   <http:request-config name="customers" responseTimeout="5000"><http:request-connection host="${customers.host}" port="${customers.port}"/></http:request-config>
   <http:request-config name="billing" responseTimeout="5000"><http:request-connection host="${billing.host}" port="${billing.port}"/></http:request-config>
+  <http:request-config name="shipping" responseTimeout="5000"><http:request-connection protocol="${shipping.protocol}" host="${shipping.host}" port="${shipping.port}"/></http:request-config>
   <os:object-store name="sync-store" persistent="false"/>
   <kafka:producer-config name="producer"><kafka:producer-plaintext-connection producerAck="ALL"><kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers></kafka:producer-plaintext-connection></kafka:producer-config>
   <kafka:consumer-config name="consumer"><kafka:consumer-plaintext-connection groupId="orders"><kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="order-events"/></kafka:topic-patterns></kafka:consumer-plaintext-connection></kafka:consumer-config>
@@ -59,6 +60,14 @@ var lines = vars.order.lines default []
     </http:request>
     <set-variable variableName="httpStatus" value="#[201]"/>
     <set-payload value="#[output application/json --- payload ++ {invoice: vars.invoice.number}]"/>
+  </flow>
+
+  <flow name="book-shipment">
+    <http:request method="POST" config-ref="shipping" path="/shipments" doc:name="Book shipment">
+      <http:body>#[output application/json --- {order: payload.id, parcels: payload.parcels map {weight: $.kg}}]</http:body>
+      <http:headers>#[{'x-api-key': p('shipping.apiKey')}]</http:headers>
+    </http:request>
+    <set-payload value="#[output application/json --- {shipment: payload.number}]"/>
   </flow>
 
   <flow name="sync-orders">

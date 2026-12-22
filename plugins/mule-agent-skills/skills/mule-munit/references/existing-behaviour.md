@@ -8,6 +8,16 @@ Use this page before you change a flow that has no tests, or whose tests do not 
 2. **Check that the application starts.** `project_check.py --project . --start <env>` of the `mule-project` skill starts it without tests. The tests also need the MUnit setup in `pom.xml` and a property file for the test environment, with plain test values for secrets. When these are missing, propose them to the user first. Do not change `src/main/mule` to make a flow testable before its behaviour is recorded.
 3. **List the cases:** the main path, each branch, each error a called system can return, and the inputs at the edges (a missing field, an empty list, a value of the wrong type). Read the real shape of each reply from the contract or the code. Never copy production data into a test file.
 
+## The recording is complete when
+
+- every call that leaves these flows is in the recorded list: each `http:request` with its method, path, body and the headers that the flow sets, each publish, each database or file write, each commit and stored value;
+- every system that the flows call answers once with an error;
+- a flow that maps or sends a list gets a list with two different items;
+- every branch ran, and `coverage.uncovered` of `munit_run.py` no longer lists these flows;
+- your answer names each outbound call as recorded or not recorded, with the reason.
+
+A suite that checks only the reply is not enough. In a trial, such a suite with a mocked request failed for 5 of 7 planted changes in the reply and for none of 5 in the request (method, path, type of a field, a missing field, a missing header).
+
 ## Record what leaves, not only the result
 
 A scheduler or a Kafka flow often ends with a payload that says nothing. Its behaviour is what it sends and stores: requests, published records, commits, watermarks. Keep these in one list, in the order in which they leave, in MUnit's own storage, which needs no connector:
@@ -26,7 +36,7 @@ A scheduler or a Kafka flow often ends with a payload that says nothing. Its beh
 
 Start the list in the `munit:behavior` of every test: `<munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>`. Record a binary payload as text: `payload as String {encoding: 'UTF-8'}`. Without the start value, `munit-tools:retrieve` raises `MUNIT-TOOLS:MISSING_KEY`. After the flow, read the list with `<munit-tools:retrieve key="calls" target="calls"/>`.
 
-- **HTTP requests:** send them to a stub flow (see "One test without a mock" in [mocking.md](mocking.md)) that records the method, the path with its query, the body and the headers that matter, and then answers. A mock does not show the body or the headers.
+- **HTTP requests:** never mock them here, because a mock does not show what was sent. Send them to a stub flow in the suite: see "A suite for an HTTP call" below.
 - **Other operations,** such as `kafka:publish` or `kafka:commit`: mock the operation, and add a `spy` with the same attributes whose `before-call` calls the recording sub-flow. A mock without `then-return` fits only when no later step reads the result. For an operation such as `db:insert` or `sftp:read`, return what the real one returns ([mocking.md](mocking.md)).
 
   ```xml
@@ -40,6 +50,77 @@ Start the list in the `munit:behavior` of every test: `<munit-tools:store key="c
 - **What a spy cannot see.** It gets the event, not the parameters. When the operation sends `#[payload]` or a variable, the record is complete. When `kafka:message`, a key or `os:value` has its own expression, the test does not see a change in it. `verify-call` does not match such values either ([mocking.md](mocking.md)). Name each of these expressions in your answer as not covered. When the change touches one, record everything else first. Then, with the user's agreement, move the expression into a new variable before the operation (`<set-variable variableName="changeKey" .../>`, `key="#[vars.changeKey]"`), check that the recorded tests still pass, and record the variable too. In the sample application, the suite then noticed a changed key. Do not move it into the payload, which later steps can read.
 - **Parallel scopes:** in `parallel-foreach` the list loses calls: measured, 4 of 30 stayed. Expect the same in `scatter-gather` (not measured). Store each call under a key of its own there, such as `key="#['call-' ++ payload.id]"`, and compare them one by one (30 of 30).
 - **Object stores of the application:** do not mock them. Clear them in `munit:behavior`, store a start value when the case needs one, and read the stored value after the flow.
+
+### A suite for an HTTP call
+
+Copy this suite and change the names, the properties and the answers. It needs no change in `pom.xml`, in a property file or in `src/main`. The application has a `book-shipment` flow that sends a `POST` to the system `shipping`:
+
+```xml
+<munit:config name="book-shipment-suite.xml">
+  <munit:parameterizations><munit:parameterization name="stub"><munit:parameters>
+    <munit:parameter propertyName="shipping.protocol" value="HTTP"/>
+    <munit:parameter propertyName="shipping.host" value="localhost"/>
+    <munit:parameter propertyName="shipping.port" value="18091"/>
+  </munit:parameters></munit:parameterization></munit:parameterizations>
+</munit:config>
+<http:listener-config name="shipping-stub"><http:listener-connection host="localhost" port="${shipping.port}"/></http:listener-config>
+
+<flow name="shipping-stub-flow">
+  <http:listener config-ref="shipping-stub" path="/*"><http:response statusCode="#[vars.answer.status]"/></http:listener>
+  <munit-tools:retrieve key="calls" target="calls"/>
+  <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {
+    call: attributes.method ++ ' ' ++ attributes.requestUri,
+    headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains (name as String)),
+    body: payload}]</munit-tools:value></munit-tools:store>
+  <munit-tools:retrieve key="answer" target="answer"/>
+  <set-payload value="#[output application/json --- vars.answer.body]"/>
+</flow>
+
+<munit:test name="book-shipment-two-parcels" description="Recorded: the request to shipping and the reply">
+  <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+  <munit:behavior>
+    <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+    <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 200, body: {number: 'S1'}}]</munit-tools:value></munit-tools:store>
+  </munit:behavior>
+  <munit:execution>
+    <munit:set-event><munit:payload value="#[output application/json --- {id: 'A1', parcels: [{kg: 2}, {kg: 3.5}]}]"/></munit:set-event>
+    <flow-ref name="book-shipment"/>
+    <munit-tools:retrieve key="calls" target="calls"/>
+  </munit:execution>
+  <munit:validation>
+    <munit-tools:assert-equals actual="#[output application/json --- {reply: payload, calls: vars.calls}]" expected="#['SHOW']"/>
+  </munit:validation>
+</munit:test>
+
+<munit:test name="book-shipment-shipping-down" description="Recorded: shipping answers 503">
+  <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+  <munit:behavior>
+    <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+    <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 503, body: {message: 'down'}}]</munit-tools:value></munit-tools:store>
+  </munit:behavior>
+  <munit:execution>
+    <munit:set-event><munit:payload value="#[output application/json --- {id: 'A1', parcels: [{kg: 2}]}]"/></munit:set-event>
+    <set-variable variableName="result" value="no error"/>
+    <try>
+      <flow-ref name="book-shipment"/>
+      <error-handler><on-error-continue type="ANY">
+        <set-variable variableName="result" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/>
+      </on-error-continue></error-handler>
+    </try>
+    <munit-tools:retrieve key="calls" target="calls"/>
+  </munit:execution>
+  <munit:validation>
+    <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, calls: vars.calls}]" expected="#['SHOW']"/>
+  </munit:validation>
+</munit:test>
+```
+
+- **The parameters** replace properties of the application when this suite runs: protocol, host and port of the request configuration, and also `basePath` or an address when the application has them as properties. Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, also with `HTTPS` in the property file. MUnit then prints the suite's name with `[stub]`.
+- **The port** is a fixed number in the parameter. Take one that no other suite of the project and no local program uses. Write values, not `${...}`, into the parameters: with MUnit 3.7.5, a parameter that named a `munit:dynamic-port` worked when the suite ran alone, but the application did not start for the suites after it (`Couldn't find configuration property value`). `munit:dynamic-port` does not help here either: in a suite with parameters, the listener still opened the port from the property file (443 with MUnit 3.7.5, 8081 with 3.4.0).
+- **The headers:** name every header that the flow sets in the `contains` list. When the flow sends a header or a field only under a condition, such as `if (!isEmpty(vars.orderId))`, one case must meet it: set that variable in `munit:set-event`.
+- **OAuth client credentials:** set the token address to the stub too (`http://localhost:18091/token`), give test values for the client ID and the secret, and add a flow with `path="/token"` that answers `{access_token: 't', token_type: 'Bearer', expires_in: 3600}`. Enable it in every test. Measured on Mule 4.9.9 with MUnit 3.4.0.
+- **Several systems:** one stub flow per system, each with its own path or port. When the flows call one system several times, give the answers as a list and take the next one, or choose the answer by the path.
+- **When the request cannot reach the stub,** because the host or `HTTPS` is written into the configuration and not read from a property: mock the request, match `method` and `path` in the mock and in a `verify-call`, and name the body and the headers as not recorded in your answer.
 
 ## Read the values from a first run
 

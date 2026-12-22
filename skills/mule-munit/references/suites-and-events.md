@@ -176,7 +176,7 @@ Test through the listener when the behaviour is in the listener or the router: s
 </munit:test>
 ```
 
-- The listener port must be a dynamic port, so tests never clash with a port in use: `<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration of `pom.xml`, or `<munit:dynamic-port propertyName="http.port"/>` in the suite (both measured). Keep the form the project uses.
+- The listener port must be a dynamic port, so tests never clash with a port in use: `<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration of `pom.xml`, or `<munit:dynamic-port propertyName="http.port"/>` in the suite (both measured). In a suite with `munit:parameterizations`, the listener still opened the port from the property file with the second form (measured with MUnit 3.4.0 and 3.7.5): give the port as a parameter there. Keep the form the project uses.
 - The mock matches the request by `doc:name`, so the test's own `http:request` (no `doc:name`) is not mocked.
 - With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answered `APIKIT:NOT_IMPLEMENTED` when the implementation flow was in another file and no other test of the suite used that flow; in the same file as the router, the call worked. Enable both either way.
 - Keep the response validator: it accepts every status, so the validation can read error responses. To check a redirect, also set `followRedirects="false"` on the test's request: without it, the test got the 200 of the new location instead of the 302 (measured).

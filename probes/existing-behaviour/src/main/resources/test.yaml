@@ -5,5 +5,10 @@ billing:
   host: "localhost"
   port: "8092"
   apiKey: "test-only"
+shipping:
+  protocol: "HTTPS"
+  host: "shipping.example.com"
+  port: "443"
+  apiKey: "test-only"
 kafka:
   servers: "localhost:1"

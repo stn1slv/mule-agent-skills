@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="book-shipment-suite.xml">
+    <munit:parameterizations><munit:parameterization name="stub"><munit:parameters>
+      <munit:parameter propertyName="shipping.protocol" value="HTTP"/>
+      <munit:parameter propertyName="shipping.host" value="localhost"/>
+      <munit:parameter propertyName="shipping.port" value="18091"/>
+    </munit:parameters></munit:parameterization></munit:parameterizations>
+  </munit:config>
+  <http:listener-config name="shipping-stub"><http:listener-connection host="localhost" port="${shipping.port}"/></http:listener-config>
+
+  <flow name="shipping-stub-flow">
+    <http:listener config-ref="shipping-stub" path="/*"><http:response statusCode="#[vars.answer.status]"/></http:listener>
+    <munit-tools:retrieve key="calls" target="calls"/>
+    <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {
+      call: attributes.method ++ ' ' ++ attributes.requestUri,
+      headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains (name as String)),
+      body: payload}]</munit-tools:value></munit-tools:store>
+    <munit-tools:retrieve key="answer" target="answer"/>
+    <set-payload value="#[output application/json --- vars.answer.body]"/>
+  </flow>
+
+  <munit:test name="book-shipment-two-parcels" description="Recorded: the request to shipping and the reply">
+    <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+      <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 200, body: {number: 'S1'}}]</munit-tools:value></munit-tools:store>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[output application/json --- {id: 'A1', parcels: [{kg: 2}, {kg: 3.5}]}]"/></munit:set-event>
+      <flow-ref name="book-shipment"/>
+      <munit-tools:retrieve key="calls" target="calls"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/json --- {reply: payload, calls: vars.calls}]" expected="#[readUrl('classpath://testdata/existing-behaviour/book-shipment-two-parcels.dwl', 'application/dw')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="book-shipment-shipping-down" description="Recorded: shipping answers 503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="shipping-stub-flow"/></munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>
+      <munit-tools:store key="answer"><munit-tools:value>#[output application/java --- {status: 503, body: {message: 'down'}}]</munit-tools:value></munit-tools:store>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[output application/json --- {id: 'A1', parcels: [{kg: 2}]}]"/></munit:set-event>
+      <set-variable variableName="result" value="no error"/>
+      <try>
+        <flow-ref name="book-shipment"/>
+        <error-handler><on-error-continue type="ANY">
+          <set-variable variableName="result" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/>
+        </on-error-continue></error-handler>
+      </try>
+      <munit-tools:retrieve key="calls" target="calls"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, calls: vars.calls}]" expected="#[readUrl('classpath://testdata/existing-behaviour/book-shipment-shipping-down.dwl', 'application/dw')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
