@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import sys
 from pathlib import Path
 
@@ -75,6 +76,29 @@ def test_an_environment_result_is_not_run_not_a_mismatch(tmp_path, monkeypatch):
     report = probes.run_probe(folder, None)
     assert report["matched"] is None
     assert report["problems"] == ["artifact not in the local repository"]
+
+
+def test_a_probe_whose_service_does_not_answer_is_not_run(tmp_path, monkeypatch):
+    with socket.create_server(("localhost", 0)) as server:
+        address = f"localhost:{server.getsockname()[1]}"
+        assert probes.reachable(address)
+    folder = tmp_path / "probe"
+    folder.mkdir()
+    spec = {"check": "munit", "status": "passed", "needs": address}
+    (folder / "probe.json").write_text(json.dumps(spec), encoding="utf-8")
+    monkeypatch.setattr(probes, "run_script", lambda _command: pytest.fail("the script must not run"))
+    report = probes.run_probe(folder, None)
+    assert report["matched"] is None
+    assert report["problems"] == [f"nothing answers on {address}"]
+
+
+@pytest.mark.parametrize("needs", ["localhost", "localhost:x", 9092])
+def test_needs_must_be_host_and_port(tmp_path, needs):
+    (tmp_path / "p").mkdir()
+    spec = {"check": "munit", "status": "passed", "needs": needs}
+    (tmp_path / "p" / "probe.json").write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(probes.ProbeError, match="host:port"):
+        probes.load(tmp_path / "p")
 
 
 def test_a_script_that_runs_too_long_is_stopped_with_its_children(monkeypatch):

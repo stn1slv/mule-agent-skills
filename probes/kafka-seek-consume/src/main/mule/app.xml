@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd">
+  <!-- Each listener and its kafka:seek share one configuration, except in "separate". -->
+  <kafka:consumer-config name="replay">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.replay" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.replay"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="replay-listener">
+    <kafka:message-listener config-ref="replay"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('replay', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="beyond">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.beyond" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.beyond"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="beyond-listener">
+    <kafka:message-listener config-ref="beyond"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('beyond', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="busy">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.busy" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.busy"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="busy-listener">
+    <kafka:message-listener config-ref="busy"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('busy', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="negative">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.negative" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.negative"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="negative-listener">
+    <kafka:message-listener config-ref="negative"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('negative', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="stopped">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.stopped" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.stopped"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <kafka:consumer-config name="separate">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.separate" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.separate"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <kafka:consumer-config name="separate-seek">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.separate" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.separate"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="separate-listener">
+    <kafka:message-listener config-ref="separate"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('separate', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <!-- kafka:consume. -->
+  <kafka:consumer-config name="loop">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.loop" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.loop"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <kafka:consumer-config name="handled">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.handled" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.handled"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <kafka:consumer-config name="propagated">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.propagated" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.propagated"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <kafka:consumer-config name="first">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.first" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.first"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <kafka:consumer-config name="row">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.row" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.row"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="two-in-a-row">
+    <kafka:consume config-ref="row" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/>
+    <kafka:consume config-ref="row" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS" operationTimeout="3" operationTimeoutTimeUnit="SECONDS"/>
+  </flow>
+  <flow name="first-again"><kafka:consume config-ref="first" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/></flow>
+  <flow name="loop-three">
+    <foreach collection="#[1 to 3]"><kafka:consume config-ref="loop" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/></foreach>
+  </flow>
+  <flow name="handled-flow">
+    <try>
+      <kafka:consume config-ref="handled" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/>
+      <set-variable variableName="record" value="#[output application/java --- payload as String {encoding: 'UTF-8'}]"/>
+      <raise-error type="APP:BOOM"/>
+      <error-handler><on-error-continue logException="false" type="APP:BOOM"/></error-handler>
+    </try>
+    <set-payload value="#[output application/java --- vars.record]"/>
+  </flow>
+  <flow name="propagated-flow">
+    <kafka:consume config-ref="propagated" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/>
+    <raise-error type="APP:BOOM" description="#[payload as String {encoding: 'UTF-8'}]"/>
+  </flow>
+  <!-- A manual commit in on-error-propagate. -->
+  <kafka:consumer-config name="manual">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.manual" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.manual"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="manual-listener">
+    <kafka:message-listener config-ref="manual" ackMode="MANUAL"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('manual', payload as String {encoding: 'UTF-8'})]"/>
+    <choice><when expression="#[(payload as String {encoding: 'UTF-8'}) == 'a1']"><raise-error type="APP:BOOM"/></when></choice>
+    <kafka:commit config-ref="manual" commitKey="#[attributes.consumerCommitKey]"/>
+    <error-handler><on-error-propagate logException="false"><kafka:commit config-ref="manual" commitKey="#[attributes.consumerCommitKey]"/></on-error-propagate></error-handler>
+  </flow>
+  <!-- Several partitions. -->
+  <kafka:consumer-config name="blocked">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.blocked" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.blocked"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="blocked-listener">
+    <kafka:message-listener config-ref="blocked"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('blocked', payload as String {encoding: 'UTF-8'})]"/>
+    <choice><when expression="#[(payload as String {encoding: 'UTF-8'}) == 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+  </flow>
+  <kafka:consumer-config name="one-consumer">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.one-consumer" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.one-consumer"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="one-consumer-listener">
+    <kafka:message-listener config-ref="one-consumer" parallelConsumersAmount="3"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('one-consumer', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+  <kafka:consumer-config name="three-consumers">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.three-consumers" autoOffsetReset="EARLIEST" consumerAmount="3">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.three-consumers"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="three-consumers-listener">
+    <kafka:message-listener config-ref="three-consumers" parallelConsumersAmount="3"/>
+    <set-variable variableName="handled" value="#[output application/java --- java!com::example::probe::Broker::handle('three-consumers', payload as String {encoding: 'UTF-8'})]"/>
+  </flow>
+</mule>
