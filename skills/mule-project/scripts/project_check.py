@@ -187,9 +187,8 @@ SECURE = "{http://www.mulesoft.org/schema/mule/secure-properties}"
 AKV = "{http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider}"
 AKV_PREFIX = "azure-key-vault-properties-provider"
 # The Java versions of each Mule version, from the support matrix in mule-packager 4.10.3, which mule-maven-plugin
-# 4.10.3 and later compares with javaSpecificationVersions. 1.8 is written as 8.
+# 4.10.3 and later compares with javaSpecificationVersions. 1.8 is written as 8. Mule 4.1 and 4.2 are left out.
 SUPPORTED_JAVA = {
-    **{(4, minor): ("8",) for minor in (1, 2)},
     **{(4, minor): ("8", "11") for minor in (3, 4, 5)},
     **{(4, minor): ("8", "11", "17") for minor in (6, 7, 8)},
     **{(4, minor): ("17",) for minor in (9, 10, 11)},
