@@ -13,7 +13,7 @@ Use this page before you change a flow that has no tests, or whose tests do not 
 - every call that leaves these flows is in the recorded list: each `http:request` with its method, path, body and the headers that the flow sets, each publish, each database or file write, each commit and stored value;
 - every system that the flows call answers once with an error;
 - a flow that maps or sends a list gets a list with two different items;
-- every branch ran, and `coverage.uncovered` of `munit_run.py` no longer lists these flows;
+- every branch ran: when coverage is on, `coverage.uncovered` of `munit_run.py` no longer lists these flows;
 - your answer names each outbound call as recorded or not recorded, with the reason.
 
 A suite that checks only the reply is not enough. In a trial, such a suite with a mocked request failed for 5 of 7 planted changes in the reply and for none of 5 in the request (method, path, type of a field, a missing field, a missing header).
@@ -36,7 +36,7 @@ A scheduler or a Kafka flow often ends with a payload that says nothing. Its beh
 
 Start the list in the `munit:behavior` of every test: `<munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>`. Record a binary payload as text: `payload as String {encoding: 'UTF-8'}`. Without the start value, `munit-tools:retrieve` raises `MUNIT-TOOLS:MISSING_KEY`. After the flow, read the list with `<munit-tools:retrieve key="calls" target="calls"/>`.
 
-- **HTTP requests:** never mock them here, because a mock does not show what was sent. Send them to a stub flow in the suite: see "A suite for an HTTP call" below.
+- **HTTP requests:** do not start with a mock, because a mock does not show what was sent. Send them to a stub flow in the suite: see "A suite for an HTTP call" below. It also says what to do when a stub cannot be reached.
 - **Other operations,** such as `kafka:publish` or `kafka:commit`: mock the operation, and add a `spy` with the same attributes whose `before-call` calls the recording sub-flow. A mock without `then-return` fits only when no later step reads the result. For an operation such as `db:insert` or `sftp:read`, return what the real one returns ([mocking.md](mocking.md)).
 
   ```xml
@@ -70,8 +70,8 @@ Copy this suite and change the names, the properties and the answers. It needs n
   <munit-tools:retrieve key="calls" target="calls"/>
   <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {
     call: attributes.method ++ ' ' ++ attributes.requestUri,
-    headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains (name as String)),
-    body: payload}]</munit-tools:value></munit-tools:store>
+    headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains lower(name as String)),
+    body: if (isEmpty(payload)) null else payload}]</munit-tools:value></munit-tools:store>
   <munit-tools:retrieve key="answer" target="answer"/>
   <set-payload value="#[output application/json --- vars.answer.body]"/>
 </flow>
@@ -110,17 +110,48 @@ Copy this suite and change the names, the properties and the answers. It needs n
     <munit-tools:retrieve key="calls" target="calls"/>
   </munit:execution>
   <munit:validation>
-    <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, calls: vars.calls}]" expected="#['SHOW']"/>
+    <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, reply: payload, calls: vars.calls}]" expected="#['SHOW']"/>
   </munit:validation>
 </munit:test>
 ```
 
 - **The parameters** replace properties of the application when this suite runs: protocol, host and port of the request configuration, and also `basePath` or an address when the application has them as properties. Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, also with `HTTPS` in the property file. MUnit then prints the suite's name with `[stub]`.
-- **The port** is a fixed number in the parameter. Take one that no other suite of the project and no local program uses. Write values, not `${...}`, into the parameters: with MUnit 3.7.5, a parameter that named a `munit:dynamic-port` worked when the suite ran alone, but the application did not start for the suites after it (`Couldn't find configuration property value`). `munit:dynamic-port` does not help here either: in a suite with parameters, the listener still opened the port from the property file (443 with MUnit 3.7.5, 8081 with 3.4.0).
-- **The headers:** name every header that the flow sets in the `contains` list. When the flow sends a header or a field only under a condition, such as `if (!isEmpty(vars.orderId))`, one case must meet it: set that variable in `munit:set-event`.
-- **OAuth client credentials:** set the token address to the stub too (`http://localhost:18091/token`), give test values for the client ID and the secret, and add a flow with `path="/token"` that answers `{access_token: 't', token_type: 'Bearer', expires_in: 3600}`. Enable it in every test. Measured on Mule 4.9.9 with MUnit 3.4.0.
+- **The port** is a fixed number in the parameter. Take one that no other suite of the project and no local program uses. When the suite also calls a listener of the application, give that port as a parameter too. Write values, not `${...}`, into the parameters: with MUnit 3.7.5, a parameter that named a `munit:dynamic-port` worked when the suite ran alone, but the application did not start for the suites after it (`Couldn't find configuration property value`). `munit:dynamic-port` does not help here either: in a suite with parameters, the listener still opened the port from the property file (443 with MUnit 3.7.5, 8081 with 3.4.0).
+- **The headers:** name every header that the flow sets in the `contains` list, in lower case: they arrive like that (measured: `X-Mixed-Case` arrived as `x-mixed-case`). When the flow sends a header or a field only under a condition, such as `if (!isEmpty(vars.orderId))`, one case must meet it: set that variable in `munit:set-event`.
+- **OAuth client credentials:** set the token address to the stub too (`http://localhost:18091/token`), give test values for the client ID and the secret, and add a flow with `config-ref="shipping-stub"` and `path="/token"` that answers `{access_token: 't', token_type: 'Bearer', expires_in: 3600}`. Enable it in every test. Measured on Mule 4.9.9 with MUnit 3.4.0.
 - **Several systems:** one stub flow per system, each with its own path or port. When the flows call one system several times, give the answers as a list and take the next one, or choose the answer by the path.
-- **When the request cannot reach the stub,** because the host or `HTTPS` is written into the configuration and not read from a property: mock the request, match `method` and `path` in the mock and in a `verify-call`, and name the body and the headers as not recorded in your answer.
+
+Which way fits depends on the `http:request-connection` of the application:
+
+1. **`protocol` is a property or missing** (missing means HTTP), and host and port are properties: the suite above. Without a protocol property, leave that parameter out.
+2. **It has a `tlsContext` whose trust store is `insecure="true"`:** the protocol must stay `HTTPS`, or the application does not start (`TlsContext cannot be configured with protocol HTTP`). Leave the protocol parameter out and give the stub a certificate. Create it once with `keytool -genkeypair -alias stub -keyalg RSA -validity 3650 -dname CN=localhost -storetype PKCS12 -keystore src/test/resources/stub.p12 -storepass changeit`, and change the listener of the stub (measured on Mule 4.9.22 with MUnit 3.7.5):
+
+   ```xml
+   <http:listener-config name="customs-stub">
+     <http:listener-connection protocol="HTTPS" host="localhost" port="${customs.port}">
+       <tls:context><tls:key-store type="pkcs12" path="stub.p12" password="changeit" keyPassword="changeit"/></tls:context>
+     </http:listener-connection>
+   </http:listener-config>
+   ```
+
+3. **Everything else,** such as a host written into the configuration, or a trust store that does not accept the stub's certificate: a mock that matches the method and the path, and a spy that records the body. When the flow then sends another method or path, the mock no longer matches, the real request starts and the test fails. So set the host to `localhost` with a parameter when it is a property.
+
+   ```xml
+   <munit-tools:mock-when processor="http:request">
+     <munit-tools:with-attributes>
+       <munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/>
+       <munit-tools:with-attribute attributeName="method" whereValue="POST"/>
+       <munit-tools:with-attribute attributeName="path" whereValue="/declarations"/>
+     </munit-tools:with-attributes>
+     <munit-tools:then-return><munit-tools:payload value="#[output application/json --- {accepted: true}]" mediaType="application/json"/></munit-tools:then-return>
+   </munit-tools:mock-when>
+   <munit-tools:spy processor="http:request">
+     <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Declare parcel"/></munit-tools:with-attributes>
+     <munit-tools:before-call><flow-ref name="record-declaration"/></munit-tools:before-call>
+   </munit-tools:spy>
+   ```
+
+   The spy sees the payload before the request, which is the body only when the request has no `http:body` of its own. Name the headers, and such a body, as not recorded in your answer.
 
 ## Read the values from a first run
 

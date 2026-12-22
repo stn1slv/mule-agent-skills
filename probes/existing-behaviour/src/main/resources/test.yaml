@@ -10,5 +10,8 @@ shipping:
   host: "shipping.example.com"
   port: "443"
   apiKey: "test-only"
+customs:
+  host: "customs.example.com"
+  port: "443"
 kafka:
   servers: "localhost:1"

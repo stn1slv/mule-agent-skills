@@ -20,8 +20,8 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit-tools:retrieve key="calls" target="calls"/>
     <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {
       call: attributes.method ++ ' ' ++ attributes.requestUri,
-      headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains (name as String)),
-      body: payload}]</munit-tools:value></munit-tools:store>
+      headers: attributes.headers filterObject ((value, name) -> ['x-api-key'] contains lower(name as String)),
+      body: if (isEmpty(payload)) null else payload}]</munit-tools:value></munit-tools:store>
     <munit-tools:retrieve key="answer" target="answer"/>
     <set-payload value="#[output application/json --- vars.answer.body]"/>
   </flow>
@@ -60,7 +60,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <munit-tools:retrieve key="calls" target="calls"/>
     </munit:execution>
     <munit:validation>
-      <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, calls: vars.calls}]" expected="#[readUrl('classpath://testdata/existing-behaviour/book-shipment-shipping-down.dwl', 'application/dw')]"/>
+      <munit-tools:assert-equals actual="#[output application/json --- {result: vars.result, reply: payload, calls: vars.calls}]" expected="#[readUrl('classpath://testdata/existing-behaviour/book-shipment-shipping-down.dwl', 'application/dw')]"/>
     </munit:validation>
   </munit:test>
 </mule>

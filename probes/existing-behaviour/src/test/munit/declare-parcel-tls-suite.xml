@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:tls="http://www.mulesoft.org/schema/mule/tls" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="declare-parcel-tls-suite.xml">
+    <munit:parameterizations><munit:parameterization name="stub"><munit:parameters>
+      <munit:parameter propertyName="customs.host" value="localhost"/>
+      <munit:parameter propertyName="customs.port" value="18093"/>
+    </munit:parameters></munit:parameterization></munit:parameterizations>
+  </munit:config>
+  <http:listener-config name="customs-stub">
+    <http:listener-connection protocol="HTTPS" host="localhost" port="${customs.port}">
+      <tls:context><tls:key-store type="pkcs12" path="stub.p12" password="changeit" keyPassword="changeit"/></tls:context>
+    </http:listener-connection>
+  </http:listener-config>
+  <flow name="customs-stub-flow">
+    <http:listener config-ref="customs-stub" path="/*"/>
+    <munit-tools:retrieve key="calls" target="calls"/>
+    <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + {call: attributes.method ++ ' ' ++ attributes.requestUri, body: payload}]</munit-tools:value></munit-tools:store>
+    <set-payload value="#[output application/json --- {accepted: true}]"/>
+  </flow>
+  <munit:test name="declare-parcel-through-a-tls-stub">
+    <munit:enable-flow-sources><munit:enable-flow-source value="customs-stub-flow"/></munit:enable-flow-sources>
+    <munit:behavior><munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store></munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[output application/json --- {id: 'P1', amount: 12.5}]"/></munit:set-event>
+      <flow-ref name="declare-parcel"/>
+      <munit-tools:retrieve key="calls" target="calls"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/json --- {reply: payload, calls: vars.calls}]" expected="#[output application/json --- {reply: {accepted: true}, calls: [{call: 'POST /declarations', body: {parcel: 'P1', value: 12.5}}]}]"/></munit:validation>
+  </munit:test>
+</mule>

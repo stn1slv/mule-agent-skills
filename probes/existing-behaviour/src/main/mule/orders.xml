@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:tls="http://www.mulesoft.org/schema/mule/tls" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
       xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
       xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -7,13 +7,16 @@
 http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
 http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
 http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
-http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
   <configuration-properties file="${mule.env}.yaml"/>
   <configuration defaultErrorHandler-ref="shared-errors"/>
   <http:listener-config name="api"><http:listener-connection host="0.0.0.0" port="${http.port}"/></http:listener-config>
   <http:request-config name="customers" responseTimeout="5000"><http:request-connection host="${customers.host}" port="${customers.port}"/></http:request-config>
   <http:request-config name="billing" responseTimeout="5000"><http:request-connection host="${billing.host}" port="${billing.port}"/></http:request-config>
   <http:request-config name="shipping" responseTimeout="5000"><http:request-connection protocol="${shipping.protocol}" host="${shipping.host}" port="${shipping.port}"/></http:request-config>
+  <tls:context name="any-certificate"><tls:trust-store insecure="true"/></tls:context>
+  <http:request-config name="customs" responseTimeout="5000"><http:request-connection protocol="HTTPS" host="${customs.host}" port="${customs.port}" tlsContext="any-certificate"/></http:request-config>
   <os:object-store name="sync-store" persistent="false"/>
   <kafka:producer-config name="producer"><kafka:producer-plaintext-connection producerAck="ALL"><kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers></kafka:producer-plaintext-connection></kafka:producer-config>
   <kafka:consumer-config name="consumer"><kafka:consumer-plaintext-connection groupId="orders"><kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="order-events"/></kafka:topic-patterns></kafka:consumer-plaintext-connection></kafka:consumer-config>
@@ -68,6 +71,12 @@ var lines = vars.order.lines default []
       <http:headers>#[{'x-api-key': p('shipping.apiKey')}]</http:headers>
     </http:request>
     <set-payload value="#[output application/json --- {shipment: payload.number}]"/>
+  </flow>
+
+  <flow name="declare-parcel">
+    <set-payload value="#[output application/json --- {parcel: payload.id, value: payload.amount}]"/>
+    <http:request method="POST" config-ref="customs" path="/declarations" doc:name="Declare parcel"/>
+    <set-payload value="#[output application/json --- {accepted: payload.accepted}]"/>
   </flow>
 
   <flow name="sync-orders">
