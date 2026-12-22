@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="logging-test-suite"/>
+
+  <munit:test name="munit-uses-log4j2-test">
+    <munit:execution>
+      <flow-ref name="levels"/>
+      <set-variable variableName="logFile" value="main.log"/>
+      <flow-ref name="read-log"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload]" expected="NO FILE"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="levels-categories-and-context">
+    <munit:execution>
+      <flow-ref name="levels"/>
+      <set-variable variableName="expectedId" value="#[correlationId]"/>
+      <set-variable variableName="flow" value="levels"/>
+      <flow-ref name="events-of"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[(payload filter ($.message == 'default-level'))[0].level]" expected="#['INFO']"/>
+      <munit-tools:assert-equals actual="#[(payload filter ($.message == 'default-level'))[0].logger]" expected="#['org.mule.runtime.core.internal.processor.LoggerMessageProcessor']"/>
+      <munit-tools:assert-equals actual="#[(payload filter ($.message == 'default-level'))[0].correlationId]" expected="#[vars.expectedId]"/>
+      <munit-tools:assert-equals actual="#[(payload filter ($.message == 'default-level'))[0].processorPath]" expected="#['levels/processors/0']"/>
+      <munit-tools:assert-equals actual="#[sizeOf(payload filter ($.message == 'debug-without-category'))]" expected="#[0]"/>
+      <munit-tools:assert-equals actual="#[(payload filter ($.message == 'debug-in-child-category'))[0].logger]" expected="#['com.example.orders']"/>
+      <munit-tools:assert-equals actual="#[sizeOf(payload filter ($.message == '{id=O-1, amount=5}'))]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[sizeOf(payload filter ($.message == 'as-json {&quot;id&quot;: &quot;O-1&quot;,&quot;amount&quot;: 5}'))]" expected="#[1]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="null-in-a-logger-expression">
+    <munit:execution>
+      <set-variable variableName="concatenated" value="ok"/>
+      <try>
+        <flow-ref name="null-in-concatenation"/>
+        <error-handler><on-error-continue><set-variable variableName="concatenated" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+      </try>
+      <flow-ref name="null-in-template"/>
+      <set-variable variableName="flow" value="null-in-template"/>
+      <flow-ref name="events-of"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.concatenated]" expected="#['MULE:EXPRESSION']"/>
+      <munit-tools:assert-equals actual="#[payload[-1].message]" expected="#['template null end']"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="whole-attributes-and-headers">
+    <munit:enable-flow-sources><munit:enable-flow-source value="api"/></munit:enable-flow-sources>
+    <munit:execution>
+      <flow-ref name="call-api"/>
+      <set-variable variableName="flow" value="api"/>
+      <flow-ref name="events-of"/>
+      <set-variable variableName="attributes" value="#[(payload filter ($.processorPath == 'api/processors/0'))[-1].message]"/>
+      <set-variable variableName="whole" value="#[(payload filter ($.processorPath == 'api/processors/1'))[-1].message]"/>
+      <set-variable variableName="headers" value="#[(payload filter ($.processorPath == 'api/processors/2'))[-1].message]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[[vars.attributes, vars.whole] map ((m) -> (m contains 'authorization=****') and (m contains 'proxy-authorization=****') and (m contains 'client_secret=****'))]" expected="#[[true, true]]"/>
+      <munit-tools:assert-equals actual="#[[vars.attributes, vars.whole] map ((m) -> (m contains 'TOKEN-1') or (m contains 'PROXY-2') or (m contains 'SECRET-3'))]" expected="#[[false, false]]"/>
+      <munit-tools:assert-equals actual="#[[vars.attributes, vars.whole] map ((m) -> (m contains 'HEADER-KEY-4') and (m contains 'COOKIE-5') and (m contains 'QUERY-KEY-6'))]" expected="#[[true, true]]"/>
+      <munit-tools:assert-equals actual="#[vars.whole contains 'payload=']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.headers contains 'Bearer TOKEN-1']" expected="#[true]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="log4j-json-layouts">
+    <munit:execution>
+      <flow-ref name="levels"/>
+      <set-variable variableName="logFile" value="json-template.log"/>
+      <flow-ref name="read-log"/>
+      <set-variable variableName="template" value="#[payload]"/>
+      <set-variable variableName="logFile" value="json-layout.log"/>
+      <flow-ref name="read-log"/>
+      <set-variable variableName="layout" value="#[payload]"/>
+      <set-variable variableName="logFile" value="json-pattern.log"/>
+      <flow-ref name="read-log"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[(vars.template splitBy '\n') contains 'default-level']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[(vars.layout splitBy '\n') contains 'default-level']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[sizeOf((payload splitBy '\n') filter (!isEmpty($) and !(dw::Runtime::try(() -> read($, 'application/json')).success)))]" expected="#[0]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

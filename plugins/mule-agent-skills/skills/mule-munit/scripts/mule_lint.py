@@ -176,6 +176,20 @@ cheap to find before Maven runs:
   ``java.util.TimeZone`` and, for an unknown ID, logs a warning and runs in
   GMT (read from the runtime; the Java values measured with JDK 17).
 
+- ``logger-secret``: a core ``logger`` whose message reads a ``secure::``
+  property (``${secure::...}`` or ``p('secure::...')``). Warning: the log
+  gets the value in clear text. A check whether the value is set, such as
+  ``p('secure::key') != null``, is not reported.
+
+- ``logger-attributes``: a core ``logger`` at INFO or above (the default
+  level) without a message, or whose message is only ``#[message]``,
+  ``#[attributes]``, ``#[attributes.headers]`` or
+  ``#[attributes.queryParams]``, or that writes the headers or query
+  parameters as a whole inside a longer expression. Warning: measured on Mule 4.9.22, the text of
+  HTTP attributes shows API key headers, cookies and query parameters, and the
+  headers written as JSON show every value. DEBUG and TRACE loggers are not
+  reported.
+
 - ``schema-file``: the ``schema`` of a ``json:validate-schema`` or a file in
   the ``schemas`` of an ``xml-module:validate-schema`` (also one that a
   property file gives) that starts with ``classpath:`` or is not in
@@ -462,6 +476,8 @@ class ConfigFile:
     cron_zones: list[tuple[str, int]] = field(default_factory=list)  # (timeZone, line) per cron scheduling strategy
     # (element, schema value, line) per json:validate-schema and xml-module:validate-schema
     schema_files: list[tuple[str, str, int]] = field(default_factory=list)
+    # (message or None, level, line) per core logger
+    loggers: list[tuple[str | None, str, int]] = field(default_factory=list)
     cache_strategies: set[str] = field(default_factory=set)  # cachingStrategy-ref of every ee:cache
     # (element, cachingStrategy-ref, line) per ee:invalidate-cache and ee:invalidate-key
     cache_invalidations: list[tuple[str, str, int]] = field(default_factory=list)
@@ -678,6 +694,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.schema_files.append((element, attributes[SCHEMA_ATTRIBUTES[(uri, local)]].strip(), line))
         if uri == OAUTH and "refreshTokenWhen" in attributes:
             config.refresh_rules.append((attributes["refreshTokenWhen"], line))
+        if uri == CORE and local == "logger":
+            config.loggers.append((attributes.get("message"), attributes.get("level", "INFO").strip().upper(), line))
         variable_name = attributes.get("variableName", "").strip()
         dynamic = variable_name.startswith(("#[", "${"))
         if local == "set-variable" and uri in (CORE, EE) and not dynamic and re.search(r"\s", variable_name):
@@ -2317,6 +2335,52 @@ def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[st
     return findings
 
 
+# A logger message that writes the whole message, its attributes or its HTTP headers.
+WHOLE_LOGGED = re.compile(r"#\[\s*(?:message|attributes|attributes\.headers|attributes\.queryParams)\s*\]")
+# Inside a longer expression: the headers or query parameters as a whole, not one field of them.
+WHOLE_HEADERS = re.compile(
+    r"(?<!sizeOf\()(?<!keysOf\()(?<!isEmpty\()(?<!namesOf\()"
+    r"\battributes\.(?:headers|queryParams)\b(?!\s*(?:[.\[]|==|!=|\)\s*(?:==|!=|>|<)))"
+)
+QUIET_LEVELS = {"DEBUG", "TRACE"}
+# A secure property read into the message: a placeholder, or p() / Mule::p() in an expression.
+SECRET_READ = re.compile(r"\$\{\s*secure::|\bp\s*\(\s*['\"]secure::")
+# Only whether the value is set: p('secure::x') == null, != null, or isEmpty(p('secure::x')).
+SECRET_PRESENCE = re.compile(
+    r"\bp\s*\(\s*['\"]secure::[^'\"]*['\"]\s*\)\s*(?:==|!=)\s*null|isEmpty\s*\(\s*(?:Mule::)?p\s*\(\s*['\"]secure::"
+)
+
+
+def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
+    """Core loggers that write secrets, or whole attributes or messages at INFO and above."""
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar
+        for message, level, line in config.loggers:
+            if message is not None and SECRET_READ.search(message) and not SECRET_PRESENCE.search(message):
+                text = (
+                    "This logger writes a secure property: the log gets its value in clear text. Log that the value "
+                    "is set, never the value."
+                )
+                findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-secret"))
+            if level in QUIET_LEVELS:
+                continue
+            inside = " ".join(_expressions(message)) if message is not None else ""
+            if message is None or WHOLE_LOGGED.fullmatch(message.strip()) or WHOLE_HEADERS.search(inside):
+                what = (
+                    "has no message, so it writes the whole message" if message is None else f"writes {message.strip()}"
+                )
+                text = (
+                    f"This {level} logger {what}. Measured on Mule 4.9.22 with HTTP connector 1.11.1: the text of "
+                    "HTTP attributes masks Authorization, Proxy-Authorization and client_secret, but shows other API "
+                    "key headers, cookies and query parameters, and the headers written as JSON show every value. Log "
+                    "the fields you need."
+                )
+                findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-attributes"))
+    return findings
+
+
 def check_cache_invalidations(configs: list[ConfigFile], external: list[str]) -> list[Finding]:
     """An ee:invalidate-cache or ee:invalidate-key whose caching strategy no ee:cache of the project uses."""
     if external:
@@ -2794,6 +2858,8 @@ RULE_REFERENCES = {
     "sql-from-values": ("mule-flows", "database.md"),
     "cron-time-zone": ("mule-flows", "flows-and-properties.md"),
     "schema-file": ("mule-flows", "validation.md"),
+    "logger-secret": ("mule-flows", "logging.md"),
+    "logger-attributes": ("mule-flows", "logging.md"),
     "cache-invalidate-strategy": ("mule-flows", "object-store-and-batch.md"),
     "unreachable-handler": ("mule-flows", "error-handling.md"),
     "property": ("mule-flows", "flows-and-properties.md"),
@@ -2871,6 +2937,7 @@ def lint(project: Path) -> dict[str, Any]:
     findings += check_redirects(configs, values)
     findings += check_cron_zones(configs, values)
     findings += check_schema_files(configs, project, values)
+    findings += check_loggers(configs)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
