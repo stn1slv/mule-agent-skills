@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="kafka-seek-consume-suite"/>
+  <munit:before-suite name="topics">
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::start()]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('replay', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('replay', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('beyond', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('beyond', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('busy', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('busy', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('negative', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('negative', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('stopped', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('stopped', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('separate', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('separate', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('loop', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('loop', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('handled', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('handled', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('propagated', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('propagated', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('first', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('first', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('manual', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('manual', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('blocked', 2)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('blocked', 0, 'bad')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('blocked', 1, 'b0')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('one-consumer', 3)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('one-consumer', 0, 'a0,a1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('one-consumer', 1, 'b0,b1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('one-consumer', 2, 'c0,c1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('three-consumers', 3)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('three-consumers', 0, 'a0,a1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('three-consumers', 1, 'b0,b1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('three-consumers', 2, 'c0,c1')]"/>
+  </munit:before-suite>
+  <munit:after-suite name="clean">
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::stop()]"/>
+  </munit:after-suite>
+  <!-- The running listener goes back at once; the committed offset moves only when a record is processed again. -->
+  <munit:test name="seek-moves-the-running-listener">
+    <munit:enable-flow-sources><munit:enable-flow-source value="replay-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('replay', 5)]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('replay', '{0=5}')]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::pause('replay', 2000)]"/>
+      <kafka:seek config-ref="replay" topic="${kafka.prefix}.replay" partition="0" offset="1"/>
+      <set-variable variableName="afterSeek" value="#[output application/java --- java!com::example::probe::Broker::committed('replay')]"/>
+      <set-variable variableName="afterFirst" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('replay', '{0=2}')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- vars.afterSeek]" expected="#['{0=5}']"/>
+      <munit-tools:assert-equals actual="#[output application/java --- vars.afterFirst]" expected="#['{0=2}']"/>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::waitSeen('replay', 9)]" expected="#['a0,a1,a2,a3,a4,a1,a2,a3,a4']"/>
+    </munit:validation>
+  </munit:test>
+  <!-- An offset that does not exist gives no error: autoOffsetReset decides, here EARLIEST. -->
+  <munit:test name="seek-beyond-the-end-replays-the-topic">
+    <munit:enable-flow-sources><munit:enable-flow-source value="beyond-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('beyond', 5)]"/>
+      <kafka:seek config-ref="beyond" topic="${kafka.prefix}.beyond" partition="0" offset="1000"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::waitSeen('beyond', 10)]" expected="#['a0,a1,a2,a3,a4,a0,a1,a2,a3,a4']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="seek-waits-for-the-record-in-work" expectedErrorType="KAFKA:TIMEOUT">
+    <munit:enable-flow-sources><munit:enable-flow-source value="busy-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::pause('busy', 5000)]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('busy', 1)]"/>
+      <kafka:seek config-ref="busy" topic="${kafka.prefix}.busy" partition="0" offset="0" operationTimeout="1" operationTimeoutTimeUnit="SECONDS"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="seek-to-a-negative-offset" expectedErrorType="KAFKA:INVALID_OFFSET">
+    <munit:enable-flow-sources><munit:enable-flow-source value="negative-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('negative', 5)]"/>
+      <kafka:seek config-ref="negative" topic="${kafka.prefix}.negative" partition="0" offset="-1"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="seek-without-a-running-listener" expectedErrorType="KAFKA:NOT_FOUND">
+    <munit:execution>
+      <kafka:seek config-ref="stopped" topic="${kafka.prefix}.stopped" partition="0" offset="1"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="seek-through-another-configuration" expectedErrorType="KAFKA:NOT_FOUND">
+    <munit:enable-flow-sources><munit:enable-flow-source value="separate-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('separate', 5)]"/>
+      <kafka:seek config-ref="separate-seek" topic="${kafka.prefix}.separate" partition="0" offset="1"/>
+    </munit:execution>
+  </munit:test>
+  <!-- With AUTO, a record is committed by the next consume or at the end of the event, here after munit:execution. -->
+  <munit:test name="consume-auto-commits-with-the-next-consume-or-at-the-end">
+    <munit:execution>
+      <flow-ref name="loop-three"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::sleep(3000)]"/>
+      <set-variable variableName="afterLoop" value="#[output application/java --- java!com::example::probe::Broker::committed('loop')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- vars.afterLoop]" expected="#['{0=2}']"/>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::waitCommitted('loop', '{0=3}')]" expected="#['{0=3}']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="consume-auto-loses-a-record-whose-error-is-handled">
+    <munit:execution>
+      <flow-ref name="handled-flow" target="one"/>
+      <flow-ref name="handled-flow" target="two"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- vars.one ++ vars.two]" expected="#['a0a1']"/>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::waitCommitted('handled', '{0=2}')]" expected="#['{0=2}']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="consume-auto-gives-the-same-record-after-a-propagated-error">
+    <munit:execution>
+      <try>
+        <flow-ref name="propagated-flow"/>
+        <error-handler><on-error-continue logException="false" type="APP:BOOM"><set-variable variableName="one" value="#[error.description]"/></on-error-continue></error-handler>
+      </try>
+      <try>
+        <flow-ref name="propagated-flow"/>
+        <error-handler><on-error-continue logException="false" type="APP:BOOM"><set-variable variableName="two" value="#[error.description]"/></on-error-continue></error-handler>
+      </try>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- vars.one ++ vars.two]" expected="#['a0a0']"/>
+    </munit:validation>
+  </munit:test>
+  <!-- The first poll must join the group, which took about 3 seconds. -->
+  <munit:test name="first-poll-with-a-short-timeout" expectedErrorType="KAFKA:NOT_FOUND">
+    <munit:execution>
+      <kafka:consume config-ref="first" ackMode="AUTO" pollTimeout="1" pollTimeoutTimeUnit="SECONDS"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="manual-commit-in-on-error-propagate">
+    <munit:enable-flow-sources><munit:enable-flow-source value="manual-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('manual', '{0=5}')]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::sleep(2000)]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::committed('manual')]" expected="#['{0=5}']"/>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::waitSeen('manual', 5)]" expected="#['a0,a1,a2,a3,a4']"/>
+    </munit:validation>
+  </munit:test>
+  <!-- The record "bad" of partition 0 comes again and again; partition 1 goes on. -->
+  <munit:test name="a-failing-record-blocks-only-its-partition">
+    <munit:enable-flow-sources><munit:enable-flow-source value="blocked-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('blocked', 5)]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('blocked', 1, 'late')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::waitCommitted('blocked', '{1=2}')]" expected="#['{1=2}']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="parallel-3-with-one-consumer">
+    <munit:enable-flow-sources><munit:enable-flow-source value="one-consumer-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::pause('one-consumer', 700)]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('one-consumer', 6)]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::mostAtOnce('one-consumer')]" expected="#[1]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="parallel-3-with-three-consumers">
+    <munit:enable-flow-sources><munit:enable-flow-source value="three-consumers-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::pause('three-consumers', 700)]"/>
+      <set-payload value="#[output application/java --- java!com::example::probe::Broker::waitSeen('three-consumers', 6)]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- java!com::example::probe::Broker::mostAtOnce('three-consumers')]" expected="#[3]"/>
+    </munit:validation>
+  </munit:test>
+</mule>

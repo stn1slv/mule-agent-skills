@@ -1,6 +1,6 @@
 # Kafka
 
-This page lists what was read from the Kafka connector 4.12.2 (its schema, which gives the defaults below, and its classes) and what was measured. "Measured" means Mule 4.9.9 with connector 4.12.2 against a single Kafka 4.1.1 broker, one partition per topic, unless it says "without a broker". Seek, several partitions and several consumers were not measured: see the last list.
+This page lists what was read from the Kafka connector 4.12.2 (its schema, which gives the defaults below, and its classes) and what was measured. "Measured" means Mule 4.9.9 with connector 4.12.2 against a single Kafka 4.1.1 broker, one partition per topic, unless it says "without a broker". The parts marked "Mule 4.9.22" were measured on that version with the same connector and broker, and the probe `kafka-seek-consume` repeats most of them.
 
 ## Publish
 
@@ -61,7 +61,7 @@ Measured with two records per topic, for each mode, a flow that ends normally, o
 | `ackMode` | Flow ends normally | Error handled by `on-error-continue` | Error propagates |
 |---|---|---|---|
 | `AUTO` | committed | committed | not committed; the same record came again about every 0.5 seconds (154 times in 77 seconds), and the next record never came |
-| `MANUAL`, with `kafka:commit` | committed | committed (the commit was in the handler) | not measured |
+| `MANUAL`, with `kafka:commit` | committed | committed (the commit was in the handler) | committed, when the commit is in the `on-error-propagate` (Mule 4.9.22): the record did not come again |
 | `MANUAL`, without `kafka:commit` | not committed; the same record came again at once, without a pause (276,420 times in 20 seconds, with `maximumPollingInterval` at 20 seconds), until that interval ran out; then nothing more came for the rest of the run (50 seconds), and nothing was committed | as normally | as `AUTO` |
 | `IMMEDIATE` | committed | committed | committed: the record did not come again, so it is lost |
 | `DUPS_OK` | committed | committed | committed, as `IMMEDIATE` |
@@ -71,6 +71,13 @@ Measured with two records per topic, for each mode, a flow that ends normally, o
 - `IMMEDIATE` and `DUPS_OK` commit even when the flow fails. Use them only when losing a record on an error is acceptable.
 - `IMMEDIATE` also gives up the order: 5 records of one partition started within 10 milliseconds and ran at the same time. With `AUTO` they ran one after the other, in offset order.
 - `DUPS_OK` acted as `IMMEDIATE` with two records per topic. Its name says that it can deliver a record twice; when that happens was not measured.
+
+## Several partitions and consumers
+
+Measured on Mule 4.9.22 with a topic of 3 partitions and `AUTO`:
+
+- A record whose error propagates blocks only its own partition. It came again about every 0.5 seconds, while the records of the other partitions, also new ones, were processed and committed. This was the same with one consumer and with three.
+- `parallelConsumersAmount` on the listener needs as many consumers in `consumerAmount` on the connection, which defaults to 1. With `parallelConsumersAmount="3"` and the default, the 12 records ran one after the other, as with `parallelConsumersAmount="1"`. With `consumerAmount="3"` too, three records ran at the same time, one per partition, and each partition kept its order.
 
 ## Failed publish in an error handler
 
@@ -115,7 +122,23 @@ Read each record through its `payload` and `attributes`, not through `serByteArr
 
 - Its `ackMode` defaults to `IMMEDIATE`; it ignores `ackMode` on the consumer configuration. Measured: it returned the record with the same attributes as the listener and committed the offset at once.
 - In the default `IMMEDIATE` mode, the returned `consumerCommitKey` cannot be used: `kafka:commit` with it raised `KAFKA:SESSION_NOT_FOUND` ("Session matching ID ... on AckMode 'MANUAL' not found"), because the record was already committed.
-- A poll that finds no record raises `KAFKA:NOT_FOUND` ("No message was found when executing the poll on KafkaConsumer") after `pollTimeout`: 3.0 seconds with `pollTimeout="3" pollTimeoutTimeUnit="SECONDS"`. So `KAFKA:NOT_FOUND` means that nothing arrived within `pollTimeout`, not that the topic is empty: a short timeout can end a reading loop early. Whether the first poll of a new consumer group, which must join the group first, needs a longer timeout was not measured.
+- **`ackMode="AUTO"`** commits a record later (Mule 4.9.22): when the same flow runs the next `kafka:consume`, or when the flow ends, whichever comes first. In a scheduler flow with three `kafka:consume` in a `foreach`:
+  - an error that a `try` with `on-error-continue` handled counted as done: the record was committed and did not come again. Store or publish it in the handler if it must not be lost.
+  - an error that left the flow kept only the last record uncommitted. The next run read that record again, and the records before it stayed committed. A record that always fails therefore blocks every later run.
+- **`ackMode="MANUAL"`: at most one `kafka:consume` per flow run.** The second `kafka:consume` of the same flow run waited for ever (Mule 4.9.22, `consumerAmount` 1), also after `kafka:commit` of the first record, inside a flow called with `flow-ref`, and with `operationTimeout="3"`. No error came, and the application could not stop. The consumer stays taken until the flow ends. With `consumerAmount="2"` and one partition, the second call got `KAFKA:NOT_FOUND` instead, because the first consumer still held the partition. To read several records in one run, use `AUTO`, or a listener.
+- A poll that finds no record raises `KAFKA:NOT_FOUND` ("No message was found when executing the poll on KafkaConsumer") after `pollTimeout`: 3.0 seconds with `pollTimeout="3" pollTimeoutTimeUnit="SECONDS"`. So `KAFKA:NOT_FOUND` means that nothing arrived within `pollTimeout`, not that the topic is empty: a short timeout can end a reading loop early. The first poll must also join the group, which took about 3 seconds on this broker (Mule 4.9.22): with `pollTimeout="1"` the first three calls raised `KAFKA:NOT_FOUND` although the topic held records, and with `pollTimeout="5"` the first call returned a record. Give a scheduled consumer at least 5 seconds.
+
+## `kafka:seek`
+
+`kafka:seek` moves the consumers of its own `config-ref`, for example to process records again. Measured on Mule 4.9.22:
+
+- With a running listener on the same configuration, the listener continued from the new offset. A seek back repeated the records from there, and a seek forward skipped the records between.
+- The seek itself does not change the committed offset. The offset changed when the next record was committed, also backwards. If the application stops before that, the seek is lost.
+- An offset beyond the end of the partition raised no error: `autoOffsetReset` decided where the listener went on. With `EARLIEST` it processed the whole topic again, and with `LATEST` it waited for new records. So check an offset that comes from a caller before the seek.
+- The seek waits while the listener processes a record. With `operationTimeout="1"` it raised `KAFKA:TIMEOUT`, and with the default it returned after the record was done.
+- It raised `KAFKA:NOT_FOUND` ("There is no consumer for the topic") when no listener of that configuration was running, when it used another configuration with the same `groupId`, and for a partition that does not exist. A negative offset raised `KAFKA:INVALID_OFFSET`.
+
+Use the listener's own configuration in `config-ref`. In an application with several replicas, each replica holds only some partitions, so the request can reach a replica that does not hold the partition and get `KAFKA:NOT_FOUND` (concluded from the results above, not measured).
 
 ## Measured without a broker (Mule 4.9.9)
 
@@ -127,10 +150,8 @@ Read each record through its `payload` and `attributes`, not through `serByteArr
 
 Not measured:
 
-- whether `kafka:consume` in a loop, or `kafka:seek` after it, waits for the pooled consumer (`consumerAmount` defaults to 1);
-- whether a record skipped by a scheduled consumer is committed;
-- the behaviour with several partitions or several consumers in one group (rebalancing, order across partitions);
-- `kafka:consume` with `ackMode` `AUTO` or `MANUAL` (only the default `IMMEDIATE` was measured);
+- several replicas of the application in one group: rebalancing, and `kafka:seek` for a partition that another replica holds;
+- `kafka:seek` with `consumerAmount` above 1;
 - when `DUPS_OK` commits, or delivers a record twice, under load.
 
 ## MUnit
