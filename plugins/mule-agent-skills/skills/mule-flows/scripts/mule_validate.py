@@ -461,9 +461,9 @@ def classify_failure(output: str, version: str | None, project: Path | None = No
         message = (
             f"mule-artifact.json does not fit mule-maven-plugin 4.10.3 or later, so the build failed: {cause}, but "
             f"minMuleVersion {artifact['minimum']} supports only Java {artifact['supported']}. This is not the "
-            "installed JDK. Fix: list only supported versions in javaSpecificationVersions. When the application must "
-            "run on Java 17 and minMuleVersion is below 4.6.0, propose to the user to raise minMuleVersion; that also "
-            "changes feature flags (references/pom-and-artifact.md of the mule-project skill)."
+            'installed JDK. Fix for Mule 4.9: "minMuleVersion": "4.9.0" and "javaSpecificationVersions": ["17"]. In an '
+            "existing project, propose a higher minMuleVersion to the user first: it also changes feature flags "
+            "(references/pom-and-artifact.md of the mule-project skill)."
         )
         return "errors", [Finding(CHECK, "error", _cap(message), "mule-artifact.json")]
     for kind, pattern in ENVIRONMENT_PATTERNS:
