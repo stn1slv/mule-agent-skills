@@ -1,0 +1,9 @@
+{
+  "description": "An application without tests (HTTP API, scheduler, Kafka listener, shared error handler) and the suite that the recipe of existing-behaviour.md gives for it on Mule 4.9.22 with MUnit 3.7.5: replies, requests at stubs, published records, commits and the watermark, each case in one assertion. The second suite holds which parameters verify-call matches. With 14 planted changes, one per copy, the first suite failed for 12; it missed a changed expression in kafka:message and in the key.",
+  "claims": [
+    "skills/mule-munit/references/existing-behaviour.md",
+    "skills/mule-munit/references/mocking.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

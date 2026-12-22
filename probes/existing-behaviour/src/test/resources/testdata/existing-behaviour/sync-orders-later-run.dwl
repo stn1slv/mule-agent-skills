@@ -1,0 +1,1 @@
+{ calls: [ { call: "GET /changes?since=2026-01-20T00:00:00Z" }, { call: "publish order-changes", payload: { id: "O1", status: "OPEN", updated: "2026-02-01T00:00:00Z" } }, { call: "publish order-changes", payload: { id: "O3", status: "CLOSED", updated: "2026-02-02T00:00:00Z" } } ], watermark: "2026-02-03T00:00:00Z" }

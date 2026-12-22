@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <configuration-properties file="${mule.env}.yaml"/>
+  <configuration defaultErrorHandler-ref="shared-errors"/>
+  <http:listener-config name="api"><http:listener-connection host="0.0.0.0" port="${http.port}"/></http:listener-config>
+  <http:request-config name="customers" responseTimeout="5000"><http:request-connection host="${customers.host}" port="${customers.port}"/></http:request-config>
+  <http:request-config name="billing" responseTimeout="5000"><http:request-connection host="${billing.host}" port="${billing.port}"/></http:request-config>
+  <os:object-store name="sync-store" persistent="false"/>
+  <kafka:producer-config name="producer"><kafka:producer-plaintext-connection producerAck="ALL"><kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers></kafka:producer-plaintext-connection></kafka:producer-config>
+  <kafka:consumer-config name="consumer"><kafka:consumer-plaintext-connection groupId="orders"><kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.servers}"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="order-events"/></kafka:topic-patterns></kafka:consumer-plaintext-connection></kafka:consumer-config>
+
+  <error-handler name="shared-errors">
+    <on-error-propagate type="HTTP:NOT_FOUND">
+      <set-variable variableName="httpStatus" value="#[404]"/>
+      <set-payload value="#[output application/json --- {code: 'CUSTOMER', message: 'Customer not found'}]"/>
+    </on-error-propagate>
+    <on-error-propagate type="ANY">
+      <set-variable variableName="httpStatus" value="#[500]"/>
+      <set-payload value="#[output application/json --- {code: 'INTERNAL', message: error.errorType.identifier}]"/>
+    </on-error-propagate>
+  </error-handler>
+
+  <flow name="create-order">
+    <http:listener config-ref="api" path="/orders" allowedMethods="POST">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"><http:body>#[payload]</http:body></http:error-response>
+    </http:listener>
+    <set-variable variableName="order" value="#[output application/java --- payload]"/>
+    <http:request method="GET" config-ref="customers" path="/customers/{id}" target="customer" doc:name="Get customer"><http:uri-params>#[{id: vars.order.customerId}]</http:uri-params></http:request>
+    <choice doc:name="Shipping">
+      <when expression="#[vars.order.kind == 'EXPRESS']"><set-variable variableName="shipping" value="#[10]"/></when>
+      <when expression="#[vars.customer.level == 'GOLD']"><set-variable variableName="shipping" value="#[0]"/></when>
+      <otherwise><set-variable variableName="shipping" value="#[5]"/></otherwise>
+    </choice>
+    <ee:transform doc:name="Build order"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var lines = vars.order.lines default []
+---
+{
+  orderId: uuid(),
+  createdAt: now(),
+  customer: {id: vars.customer.id, name: upper(vars.customer.name)},
+  lines: lines map {sku: $.sku, amount: $.qty * $.price, checkedAt: now()},
+  shipping: vars.shipping,
+  // an old mistake: the shipping is not part of the total
+  total: sum(lines map ($.qty * $.price))
+}]]></ee:set-payload></ee:message></ee:transform>
+    <http:request method="POST" config-ref="billing" path="/invoices" target="invoice" doc:name="Create invoice">
+      <http:body>#[output application/json --- {customer: payload.customer.id, amount: payload.total, currency: 'EUR'}]</http:body>
+      <http:headers>#[{'x-api-key': p('billing.apiKey'), 'x-source': 'orders'}]</http:headers>
+    </http:request>
+    <set-variable variableName="httpStatus" value="#[201]"/>
+    <set-payload value="#[output application/json --- payload ++ {invoice: vars.invoice.number}]"/>
+  </flow>
+
+  <flow name="sync-orders">
+    <scheduler disallowConcurrentExecution="true"><scheduling-strategy><fixed-frequency frequency="1" timeUnit="HOURS"/></scheduling-strategy></scheduler>
+    <os:retrieve key="last-sync" objectStore="sync-store" target="lastSync" doc:name="Read watermark"><os:default-value>#['2026-01-01T00:00:00Z']</os:default-value></os:retrieve>
+    <http:request method="GET" config-ref="customers" path="/changes" doc:name="Get changes"><http:query-params>#[{since: vars.lastSync}]</http:query-params></http:request>
+    <set-variable variableName="changes" value="#[output application/java --- payload]"/>
+    <foreach collection="#[vars.changes filter ($.status != 'DRAFT')]">
+      <kafka:publish config-ref="producer" topic="order-changes" key="#[payload.id]" doc:name="Publish change"><kafka:message>#[output application/json --- {id: payload.id, state: lower(payload.status)}]</kafka:message></kafka:publish>
+    </foreach>
+    <choice><when expression="#[!isEmpty(vars.changes)]"><os:store key="last-sync" objectStore="sync-store" doc:name="Store watermark"><os:value>#[max(vars.changes.updated)]</os:value></os:store></when></choice>
+  </flow>
+
+  <flow name="order-events">
+    <kafka:message-listener config-ref="consumer" ackMode="MANUAL"/>
+    <set-variable variableName="event" value="#[output application/java --- read(payload, 'application/json')]"/>
+    <choice><when expression="#[vars.event.kind == 'CANCELLED']">
+      <http:request method="DELETE" config-ref="billing" path="/invoices/{id}" target="deleted" doc:name="Cancel invoice"><http:uri-params>#[{id: vars.event.invoice}]</http:uri-params></http:request>
+    </when></choice>
+    <kafka:commit config-ref="consumer" commitKey="#[attributes.consumerCommitKey]" doc:name="Commit"/>
+    <error-handler>
+      <on-error-continue type="HTTP:NOT_FOUND"><kafka:commit config-ref="consumer" commitKey="#[attributes.consumerCommitKey]" doc:name="Commit missing"/></on-error-continue>
+      <on-error-continue type="ANY">
+        <kafka:publish config-ref="producer" topic="order-events-dead" doc:name="Dead letter"><kafka:message>#[payload]</kafka:message></kafka:publish>
+        <kafka:commit config-ref="consumer" commitKey="#[attributes.consumerCommitKey]" doc:name="Commit dead"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

@@ -96,6 +96,7 @@ from typing import Any
 import mule_lint
 from mule_validate import (
     FORCED_PROPERTIES,
+    MESSAGE_LIMIT,
     TIMEOUT_SECONDS,
     Finding,
     MavenEnvironmentError,
@@ -142,6 +143,7 @@ COVERAGE_SUMMARY = re.compile(r"^\[INFO\]\s+MUnit Coverage Summary\s*$", re.MULT
 # The JVM's locale decides the decimal mark.
 APPLICATION_COVERAGE = re.compile(r"^\[INFO\]\s+\* Application Coverage: (?P<percent>\d+(?:[.,]\d+)?)%", re.MULTILINE)
 COVERAGE_DATA_GLOB = "*/munit-reports/coverage-report.data"
+CUT_VALUE = ' (cut; the whole value is in the file that "log" names)'
 # Measured with MUnit 3.7.5 on Mule 4.9.22: the build passed although the application had a coverage limit of 100.
 COVERAGE_SKIPPED = re.compile(r"^\[WARNING\]\s+Coverage is a EE only feature", re.MULTILINE)
 COVERAGE_SKIPPED_MESSAGE = (
@@ -368,6 +370,21 @@ def _report_root(report: Path, before: dict[Path, float]) -> ET.Element | None:
         return None
 
 
+def _compared_values(lines: list[str]) -> str | None:
+    """The expected and the actual value of a failed assertion, each on one line, without the stack trace.
+
+    MUnit prints an object or an array over many lines, and a line feed inside a text as \\n (measured with 3.7.5 for
+    assert-equals and assert-that), so joining the lines changes no value.
+    """
+    end = next((i for i, line in enumerate(lines) if line.startswith("\tat ")), len(lines))
+    expected = next((i for i, line in enumerate(lines[:end]) if line.startswith("Expected:")), end)
+    actual = next((i for i, line in enumerate(lines[:end]) if i > expected and line.strip().startswith("but:")), end)
+    if actual == end:
+        return None
+    parts = [lines[expected:actual], lines[actual:end]]
+    return "\n".join([*lines[:expected], *(" ".join(line.strip() for line in part) for part in parts)])
+
+
 def read_reports(project: Path, before: dict[Path, float], properties: dict[str, str]) -> list[tuple[Finding, bool]]:
     """Return a finding per failed or broken test in this run's MUnit reports, and whether its cause is the machine.
 
@@ -391,7 +408,8 @@ def read_reports(project: Path, before: dict[Path, float], properties: dict[str,
             file, line = _test_location(project, suite, text)
             kind = "ended with an error" if error else "failed"
             lines = _masked(text, properties).strip().splitlines()
-            first = "\n".join(lines[:4])
+            compared = None if error else _compared_values(lines)
+            first = compared or "\n".join(lines[:4])
             if file and line and not TEST_LOCATION.search(text):
                 # The location skips known warnings; keep the located problem in the shown text.
                 marks = (f"{Path(file).name}:{line}]", f"{Path(file).name}:{line};")
@@ -407,6 +425,8 @@ def read_reports(project: Path, before: dict[Path, float], properties: dict[str,
                 cause = _masked(causes[-1].removeprefix("Caused by: "), properties)
                 first = f"{cause} (the test could not be built: {_cap(first.splitlines()[0], 300)})"
             message = f"Test '{case.get('name')}' in {suite} {kind}: {first}"
+            if compared and len(message) > MESSAGE_LIMIT:
+                message = _cap(message, MESSAGE_LIMIT - len(CUT_VALUE)) + CUT_VALUE
             environment = error and bool(TEST_ENVIRONMENT.match(text.strip()))
             findings.append((Finding(CHECK, "error", _cap(message), file, line), environment))
     return findings

@@ -1,0 +1,9 @@
+customers:
+  host: "localhost"
+  port: "8091"
+billing:
+  host: "localhost"
+  port: "8092"
+  apiKey: "test-only"
+kafka:
+  servers: "localhost:1"

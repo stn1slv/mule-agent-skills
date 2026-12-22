@@ -100,4 +100,16 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><try><flow-ref name="handled-by-flow"/><error-handler><on-error-continue type="APP:X"/></error-handler></try></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['from handler']"/><munit-tools:assert-equals actual="#[vars.status]" expected="#[409]"/></munit:validation>
   </munit:test>
+  <flow name="answer-nothing"><logger level="DEBUG" message="x"/></flow>
+  <sub-flow name="recorder"><set-variable variableName="ignored" value="#[1]"/><os:store key="seen"><os:value>#['by spy']</os:value></os:store></sub-flow>
+  <munit:test name="t-then-call-in-an-error-handler-fails">
+    <munit:behavior><munit-tools:mock-when processor="os:store"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Dead letter"/></munit-tools:with-attributes><munit-tools:then-call flow="answer-nothing"/></munit-tools:mock-when></munit:behavior>
+    <munit:execution><try><flow-ref name="store-in-handler"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['UNKNOWN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-spy-in-an-error-handler-records">
+    <munit:behavior><munit-tools:mock-when processor="os:store"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Dead letter"/></munit-tools:with-attributes></munit-tools:mock-when><munit-tools:spy processor="os:store"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Dead letter"/></munit-tools:with-attributes><munit-tools:before-call><flow-ref name="recorder"/></munit-tools:before-call></munit-tools:spy></munit:behavior>
+    <munit:execution><flow-ref name="store-in-handler"/><os:retrieve key="seen" target="seen"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload ++ ' ' ++ vars.seen]" expected="#['handled by spy']"/></munit:validation>
+  </munit:test>
 </mule>

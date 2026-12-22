@@ -1,0 +1,1 @@
+{ status: 500, reply: { code: "INTERNAL", message: "INTERNAL_SERVER_ERROR" }, calls: [ { call: "GET /customers/C7" }, { call: "POST /invoices", body: { customer: "C7", amount: 24, currency: "EUR" }, key: "test-only", source: "orders" } ] }
