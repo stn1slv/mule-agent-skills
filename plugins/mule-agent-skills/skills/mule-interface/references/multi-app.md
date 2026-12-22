@@ -16,8 +16,8 @@ Applications of one team often inherit from a parent POM, which can hold the run
 
 - A plugin or a version that is missing from the application's `pom.xml` can come from the parent, so do not add it again. `mvn help:effective-pom` shows what Maven uses. Measured with Maven 3.9.16: an application whose `pom.xml` held only the parent, its `artifactId` and its packaging built, and its MUnit tests ran.
 - For a new application, copy the `<parent>` element from an existing application of the same team, with its version and `relativePath`.
-- A change in the parent reaches every application that uses it. To change one application, override the property in its own `pom.xml`. Change the parent only when the task asks for it, and name the other applications it affects.
-- Maven looks for the parent at `relativePath` (by default `../pom.xml`), then in the repositories. When it finds none, no check can run: the scripts report `environment` with "Non-resolvable parent POM". Report the missing parent, and do not copy guessed versions into the application.
+- A change in the parent reaches every application that uses it. To change one application, override the property or the setting in its own `pom.xml`. Change the parent only when the task asks for it, and name the other applications it affects.
+- Maven looks for the parent at `relativePath` (by default `../pom.xml`), then in the repositories. When it finds none, the checks that run Maven stop: `mule_validate.py` and `munit_run.py` report `environment` with "Non-resolvable parent POM". `mule_lint.py` and `project_check.py` without `--start` do not run Maven and still work. Report the missing parent, and do not copy guessed versions into the application.
 
 ## Build order
 

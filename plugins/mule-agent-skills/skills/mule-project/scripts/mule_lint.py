@@ -2623,9 +2623,6 @@ def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
-MAX_PLACES = 5  # places of further requests that one credentials-redirect finding names
-
-
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -2636,7 +2633,7 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
     request_configs = {name: value for config in configs for name, value in config.request_configs.items()}
     credential_variables = {name for config in configs for name in config.credential_variables}
     findings = []
-    shared: dict[str, tuple[Finding, list[str]]] = {}  # config-ref: its finding, the places of its other requests
+    shared: dict[str, tuple[Finding, dict[str, list[int]]]] = {}  # config-ref: its finding, its other requests
     for config in configs:
         for reference, follow, inline, line, variable in config.requests:
             whole = PLACEHOLDER.fullmatch((reference or "").strip())
@@ -2659,7 +2656,7 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
                 continue
             by_config = bool(reference) and follow is None and not (inline or from_variable)
             if by_config and reference in shared:
-                shared[reference][1].append(f"{config.path}:{line}")
+                shared[reference][1].setdefault(config.path, []).append(line)
                 continue
             if inline:
                 source = "its headers"
@@ -2680,13 +2677,15 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
             finding = Finding(CHECK, "warning", message, config.path, line, rule="credentials-redirect")
             findings.append(finding)
             if by_config:
-                shared[reference] = (finding, [])
+                shared[reference] = (finding, {})
     for reference, (finding, others) in shared.items():
         if others:
-            places = ", ".join(others[:MAX_PLACES]) + (", ..." if len(others) > MAX_PLACES else "")
+            # Every place is named: a request that the current task added may not be the first one.
+            places = "; ".join(f"{path}:{', '.join(map(str, lines))}" for path, lines in others.items())
+            target = "every configuration it can name" if "${" in reference else "the configuration"
             finding.message += (
-                f" {len(others)} more http:request element(s) with config-ref {reference} do the same ({places}); "
-                "the attribute on the configuration covers them all."
+                f" {sum(map(len, others.values()))} more http:request element(s) with config-ref {reference} do the "
+                f'same ({places}). Setting followRedirects="false" on {target} covers them all.'
             )
     return findings
 
