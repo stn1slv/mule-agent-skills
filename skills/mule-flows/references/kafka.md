@@ -109,7 +109,7 @@ Read from the connector classes (`KafkaRecordAttributes`) and measured:
 
 So one record that cannot be read blocks the whole batch. Read each record inside `dw::Runtime::try`, and send a record that fails to the dead-letter topic with its raw value, then process the others. `read(...) default null` does not help: `default` does not catch a read error. Measured without a broker: a record value that is not JSON stopped the reading script (`ReadExecutionException`), a record without a key failed on `as String` ("Cannot coerce Null to String"), and in MUnit the `MULE:EXPRESSION` error left the batch flow. A tombstone (null payload, see above) needs the same check.
 
-Read each record through its `payload` and `attributes`, not through `serByteArray`: that field belongs to a class in an `internal` package of the connector, and the connector reference lists it without a description, so it can change between connector versions. Build the test data of a mocked batch in the same shape: an array of objects with a binary `payload` and record `attributes`.
+Read each record through its `payload` and `attributes`, not through `serByteArray`: the type of that field (`SerByteArray`) is in an `internal` package of the connector, and the connector reference lists the field without a description, so it can change between connector versions. Build the test data of a mocked batch in the same shape: an array of objects with a binary `payload` and record `attributes`.
 
 ## `kafka:consume`
 

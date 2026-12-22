@@ -10,7 +10,7 @@ What `foreach`, `parallel-foreach`, `scatter-gather` and `idempotent-message-val
 - Variables that the loop set before the error kept their values.
 - In the handler and after the `try`, `payload` was what the loop held at the error: the failed item (`2`), or the value a step in the loop had set before the error. It was not the collection and not the payload from before the loop.
 
-A variable set inside one round keeps its value in the following rounds and after the loop. Measured on Mule 4.9.22 over `[1, 2, 3]`, with a flag set only for item 2: the flag was still `true` for item 3 and after the loop. Set such a flag at the start of each round (`set-variable` to `false` as the first step in the loop) when it belongs to one item; then it was `[false, true, false]`.
+A variable set inside one round keeps its value in the following rounds and after the loop. Measured on Mule 4.9.22 over `[1, 2, 3]`, with a flag set only for item 2: the flag was still `true` for item 3 and after the loop. Set such a flag at the start of each round (`set-variable` to `false` as the first step in the loop) when it belongs to one item; then the three rounds saw `false`, `true` and `false`.
 
 To process every item and report the failed ones, put a `try` inside the loop and start the list before it:
 

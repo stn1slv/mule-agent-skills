@@ -79,13 +79,19 @@
     <munit:enable-flow-sources><munit:enable-flow-source value="api"/></munit:enable-flow-sources>
     <munit:execution>
       <flow-ref name="call-api"/>
-      <set-variable variableName="logFile" value="http-debug.log"/>
+      <set-variable variableName="logFile" value="http-service-debug.log"/>
       <flow-ref name="read-log"/>
+      <set-variable variableName="service" value="#[payload]"/>
+      <set-variable variableName="logFile" value="http-extension-debug.log"/>
+      <flow-ref name="read-log"/>
+      <set-variable variableName="extension" value="#[payload]"/>
     </munit:execution>
     <munit:validation>
-      <!-- #[attributes] masks the first three; this log writes all six in clear. -->
-      <munit-tools:assert-equals actual="#[['TOKEN-1', 'PROXY-2', 'SECRET-3', 'HEADER-KEY-4', 'COOKIE-5', 'QUERY-KEY-6'] map ((s) -> payload contains s)]" expected="#[[true, true, true, true, true, true]]"/>
-      <munit-tools:assert-equals actual="#[payload contains 'org.mule.service.http.impl.service.HttpMessageLogger']" expected="#[true]"/>
+      <!-- org.mule.service.http writes all six in clear, also the three that #[attributes] masks; org.mule.extension.http none. -->
+      <munit-tools:assert-equals actual="#[['TOKEN-1', 'PROXY-2', 'SECRET-3', 'HEADER-KEY-4', 'COOKIE-5', 'QUERY-KEY-6'] map ((s) -> vars.service contains s)]" expected="#[[true, true, true, true, true, true]]"/>
+      <munit-tools:assert-equals actual="#[['TOKEN-1', 'PROXY-2', 'SECRET-3', 'HEADER-KEY-4', 'COOKIE-5', 'QUERY-KEY-6'] map ((s) -> vars.extension contains s)]" expected="#[[false, false, false, false, false, false]]"/>
+      <!-- The headers come from the message logger of the requester and of the listener. -->
+      <munit-tools:assert-equals actual="#[['org.mule.service.http.impl.service.HttpMessageLogger.http.requester.Request ', 'org.mule.service.http.impl.service.HttpMessageLogger.Listener '] map ((s) -> vars.service contains s)]" expected="#[[true, true]]"/>
     </munit:validation>
   </munit:test>
 
