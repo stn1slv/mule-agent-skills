@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="kafka-modes-suite"/>
+  <munit:before-suite name="topics">
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::start()]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('skipped', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('dups', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('dups-fail', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('auto-commit', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('tx', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('x.a', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('x-a', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('redelivery', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('header', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('skipped', 0, 'a0')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('dups', 0, 'a0,a1,a2,a3,a4')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('dups-fail', 0, 'a0,a1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('auto-commit', 0, 'a0,a1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::sendTransactions('tx', 'aborted', 'kept')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('x.a', 0, 'dot')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('x-a', 0, 'hyphen')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('redelivery', 0, 'a0,a1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('header', 0, 'a0')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::pause('dups', 700)]"/>
+  </munit:before-suite>
+  <munit:after-suite name="cleanup"><set-payload value="#[output application/java --- java!com::example::probe::Broker::stop()]"/></munit:after-suite>
+  <munit:test name="t-manual-without-commit-loses-the-record">
+    <munit:enable-flow-sources><munit:enable-flow-source value="skipped-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="x" value="#[output application/java --- java!com::example::probe::Broker::sleep(9000)]"/><set-variable variableName="n1" value="#[output application/java --- java!com::example::probe::Broker::count('skipped', 'a0')]"/><set-variable variableName="c1" value="#[output application/java --- java!com::example::probe::Broker::committed('skipped')]"/><set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::send('skipped', 0, 'a1')]"/><set-variable variableName="c2" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('skipped', '{0=2}')]"/><set-variable variableName="y" value="#[output application/java --- java!com::example::probe::Broker::sleep(7000)]"/><set-variable variableName="n2" value="#[output application/java --- java!com::example::probe::Broker::count('skipped', 'a0')]"/><set-variable variableName="m" value="#[output application/java --- java!com::example::probe::Broker::count('skipped', 'a1')]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[vars.n1 &gt; 1]" expected="#[true]"/><munit-tools:assert-equals message="1" actual="#[vars.c1]" expected="#['{}']"/><munit-tools:assert-equals message="2" actual="#[vars.c2]" expected="#['{0=2}']"/><munit-tools:assert-equals message="3" actual="#[vars.n2 - vars.n1]" expected="#[0]"/><munit-tools:assert-equals message="4" actual="#[vars.m]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-dups-ok">
+    <munit:enable-flow-sources><munit:enable-flow-source value="dups-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('dups', 5)]"/><set-variable variableName="m" value="#[output application/java --- java!com::example::probe::Broker::mostAtOnce('dups')]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[vars.m &gt; 1]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-dups-ok-fails">
+    <munit:enable-flow-sources><munit:enable-flow-source value="dups-fail-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="c" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('dups-fail', '{0=2}')]"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('dups-fail', 2)]"/><set-variable variableName="y" value="#[output application/java --- java!com::example::probe::Broker::sleep(2000)]"/><set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::count('dups-fail', 'a0')]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[vars.c]" expected="#['{0=2}']"/><munit-tools:assert-equals message="1" actual="#[vars.n]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-commit-in-auto">
+    <munit:enable-flow-sources><munit:enable-flow-source value="auto-commit-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('auto-commit-error', 3)]"/><set-variable variableName="c" value="#[output application/java --- java!com::example::probe::Broker::committed('auto-commit')]"/><set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::count('auto-commit', 'a1')]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[(vars.v splitBy ',')[0]]" expected="#['KAFKA:INVALID_ACK_MODE']"/><munit-tools:assert-equals message="1" actual="#[vars.c]" expected="#['{}']"/><munit-tools:assert-equals message="2" actual="#[vars.n]" expected="#[0]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-isolation">
+    <munit:enable-flow-sources><munit:enable-flow-source value="tx-default-listener"/><munit:enable-flow-source value="tx-committed-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="a" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('tx-default', 2)]"/><set-variable variableName="b" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('tx-committed', 1)]"/><set-variable variableName="y" value="#[output application/java --- java!com::example::probe::Broker::sleep(2000)]"/><set-variable variableName="b2" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('tx-committed', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[vars.a]" expected="#['aborted,kept']"/><munit-tools:assert-equals message="1" actual="#[vars.b2]" expected="#['kept']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-pattern-dot">
+    <munit:enable-flow-sources><munit:enable-flow-source value="dot-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="a" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('dot', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[((vars.a splitBy ',') orderBy $) joinBy ',']" expected="#['dot,hyphen']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-redelivery-policy">
+    <munit:enable-flow-sources><munit:enable-flow-source value="redelivery-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="e" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('exhausted', 1)]"/><set-variable variableName="c" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('redelivery', '{0=2}')]"/><set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::count('redelivery', 'a0')]"/><set-variable variableName="m" value="#[output application/java --- java!com::example::probe::Broker::count('redelivery', 'a1')]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[vars.e]" expected="#['REDELIVERY_EXHAUSTED']"/><munit-tools:assert-equals message="1" actual="#[vars.c]" expected="#['{0=2}']"/><munit-tools:assert-equals message="2" actual="#[vars.n]" expected="#[3]"/><munit-tools:assert-equals message="3" actual="#[vars.m]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-missing-header">
+    <munit:enable-flow-sources><munit:enable-flow-source value="header-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="a" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('header', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals message="0" actual="#[vars.a]" expected="#['failed,0']"/></munit:validation>
+  </munit:test>
+</mule>
