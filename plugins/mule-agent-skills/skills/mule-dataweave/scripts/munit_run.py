@@ -65,7 +65,8 @@ measures no coverage. It then holds the application coverage from MUnit's summar
 that failed, and the flows with processors no test ran, with their lines.
 Those flows come from ``coverage-report.data``, an internal file of the MUnit
 Maven plugin (read as written by 3.4.0); when the file is missing, old or in
-another shape, "uncovered" is null and the rest stays. With ``--test`` the
+another shape, "uncovered" is null and the rest stays. "note" says what to do before
+one of those flows is changed. With ``--test`` the
 numbers count only the selected tests. Known limits: one Maven module per run (no multi-module
 builds); with ``redirectTestOutputToFile`` the startup cause is not in Maven's
 output, so the finding is less precise; MUnit itself writes the -D values into
@@ -146,6 +147,10 @@ COVERAGE_DATA_GLOB = "*/munit-reports/coverage-report.data"
 CUT_VALUE = ' (cut; the whole value is in the file that "log" names)'
 # Measured with MUnit 3.7.5 on Mule 4.9.22: the build passed although the application had a coverage limit of 100.
 COVERAGE_SKIPPED = re.compile(r"^\[WARNING\]\s+Coverage is a EE only feature", re.MULTILINE)
+RECORD_FIRST = (
+    "Before you change a flow that no test covers, record what it does today: existing-behaviour.md of the "
+    "mule-munit skill."
+)
 COVERAGE_SKIPPED_MESSAGE = (
     "pom.xml switches MUnit coverage on, but the tests ran on the Mule Kernel, where MUnit measures no coverage and "
     "checks no limit: the build passes below the limit too. The build chooses the Kernel for an application without an "
@@ -348,13 +353,16 @@ def coverage(output: str, project: Path, before: dict[Path, float], test: str | 
         return None
     application = APPLICATION_COVERAGE.search(output)
     uncovered = _uncovered(project, before)
-    return {
+    result: dict[str, Any] = {
         "application_percent": float(application.group("percent").replace(",", ".")) if application else None,
         "below_limit": [match.group("message").strip() for match in COVERAGE_BELOW.finditer(output)],
         "uncovered": None if uncovered is None else uncovered[0],
         "uncovered_truncated": False if uncovered is None else uncovered[1],
         "selected_tests_only": test is not None,
     }
+    if uncovered and uncovered[0] and test is None:
+        result["note"] = RECORD_FIRST
+    return result
 
 
 def _report_root(report: Path, before: dict[Path, float]) -> ET.Element | None:
@@ -1123,7 +1131,7 @@ def _run_once(
                 "as api/orders-suite.xml: a bare file name did not find a suite in a subfolder (MUnit 3.4.0 and "
                 "3.7.5), or no suite has this name."
                 if test and not test.startswith("\\Q")
-                else "MUnit found no test suite in src/test/munit, so nothing was checked."
+                else "MUnit found no test suite in src/test/munit, so nothing was checked. " + RECORD_FIRST
             )
             findings = [Finding(CHECK, "error", message)]
         elif completed.returncode != 0 and GOAL_RAN.search(output) and fallback[0]:
@@ -1143,7 +1151,8 @@ def _run_once(
                 skipped.group(0) if skipped else "the MUnit plugin did not run; check munit-maven-plugin in pom.xml"
             )
             status = "environment"
-            findings = [Finding(CHECK, "error", f"No MUnit test ran, so nothing was checked: {reason}.")]
+            hint = f" {RECORD_FIRST}" if "no MUnit suites found" in reason and test is None else ""
+            findings = [Finding(CHECK, "error", f"No MUnit test ran, so nothing was checked: {reason}.{hint}")]
     else:
         reported = read_reports(project, before, properties)
         findings = [finding for finding, _ in reported]

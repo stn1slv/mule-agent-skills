@@ -19,14 +19,23 @@ Run each command below as a separate call, exactly as shown, with `<skill-dir>` 
 
 When the task also reaches flows and global elements (`mule-flows`), MUnit tests (`mule-munit`) or the project setup: `pom.xml`, `mule-artifact.json`, property files (`mule-project`), load that skill if it is installed and follow its steps and checks too.
 
+## Step 0: Start with the tests
+
+When you change a script in an existing project whose `pom.xml` has the MUnit plugin, your first command, before any edit, is this one, exactly as shown. This holds for a small mapping change too:
+
+```
+python3 <skill-dir>/scripts/munit_run.py --project .
+```
+
+Note which tests pass and which fail already. Then check whether a test covers each flow that runs the script:
+
+- `coverage.uncovered` lists the flow, or there are no tests at all: record its present behaviour before you edit. Load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md`.
+- `coverage` is `null`: look for a test in `src/test/munit` that calls the flow. When there is none, record the behaviour in the same way.
+- A test covers it: go on.
+
+Run the tests again after the change. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
+
 ## Step 1: Read before you write
-
-In an existing project, do this before you edit a script:
-
-- When `src/test/munit` has tests, run them with the MUnit check of Step 4 and note which pass and which fail already. Run them again after you change a script in a sub-flow that more than one flow calls. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
-- When no test covers a flow that runs the script you will change, and the project has MUnit set up, record its present behaviour first: load the `mule-munit` skill, if it is installed, and follow its `existing-behaviour.md`. This holds for a small mapping change too.
-
-Then read:
 
 - The flow around the script: what reaches it (`payload`, `vars`, `attributes`) and with which media type. A payload from an HTTP request or a listener is read with its `Content-Type`; a variable set with `target` holds what that processor returned.
 - The modules in `src/main/resources` (for example `dw/*.dwl`) and the scripts that already exist: reuse their functions and keep their style.
