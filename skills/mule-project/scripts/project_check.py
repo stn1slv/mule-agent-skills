@@ -128,9 +128,10 @@ global-property sets the environment property to it. It reports:
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
-  (the application does not start), and a javaSpecificationVersions other than
-  ["17"] with minMuleVersion 4.9 (warning: mule-maven-plugin 4.10.3 and later
-  fails the build).
+  (the application does not start), and, from minMuleVersion 4.9 on, a missing
+  javaSpecificationVersions or one with a Java version that the runtime does
+  not support or that is older than 17 (warning: mule-maven-plugin 4.10.3 and
+  later fails the build).
 
 --start ENV (repeatable) also starts the application once per environment, in
 a throwaway copy under target/ that is deleted afterwards. The copy has no
@@ -186,6 +187,10 @@ CORE = "{http://www.mulesoft.org/schema/mule/core}"
 SECURE = "{http://www.mulesoft.org/schema/mule/secure-properties}"
 AKV = "{http://www.mulesoft.org/schema/mule/azure-key-vault-properties-provider}"
 AKV_PREFIX = "azure-key-vault-properties-provider"
+# The Java versions of each Mule LTS version. Add the next LTS version here when it is released. A newer version that
+# is not listed may name any Java from 17 on.
+OLDEST_JAVA = 17
+LTS_JAVA = {(4, 9): ("17",)}
 AKV_ARTIFACT = "mule4-azure-key-vault-properties-provider"
 AKV_CERTIFICATE_EMPTY = (2, 2, 4)  # the last version measured to give an empty text for a certificate
 AKV_ASSETS = ("secret", "certificate")  # the asset types of provider 2.2.4
@@ -1624,15 +1629,24 @@ def check_artifact(project: Path) -> list[Finding]:
     findings = []
     java = data.get("javaSpecificationVersions")
     version = re.match(r"(\d+)\.(\d+)", str(data.get("minMuleVersion", "")))
-    on_lts = version is not None and version.groups() == ("4", "9")
-    if on_lts and (not isinstance(java, list) or [str(v) for v in java] != ["17"]):
+    minor = (int(version.group(1)), int(version.group(2))) if version else (0, 0)
+    javas = [str(v) for v in java] if isinstance(java, list) else []
+    supported = LTS_JAVA.get(minor)
+    if minor >= min(LTS_JAVA) and (
+        not javas or any(not v.isdigit() or int(v) < OLDEST_JAVA or (supported and v not in supported) for v in javas)
+    ):
+        allowed = (
+            f"Java {', '.join(supported)}"
+            if supported
+            else f"the Java versions of that runtime, {OLDEST_JAVA} or later"
+        )
         findings.append(
             Finding(
                 "warning",
                 "artifact",
-                'Mule 4.9 runs on Java 17 only: write "javaSpecificationVersions": ["17"]. mule-maven-plugin 4.10.3 '
-                "and later fails the build when the field is missing or lists another version; older versions do not "
-                "check it.",
+                f"With minMuleVersion {data['minMuleVersion']}, javaSpecificationVersions must list only {allowed}, "
+                f'such as ["{OLDEST_JAVA}"]. mule-maven-plugin 4.10.3 and later fails the build when the field is '
+                "missing or lists an unsupported version; older plugin versions do not check it.",
                 "mule-artifact.json",
             )
         )
