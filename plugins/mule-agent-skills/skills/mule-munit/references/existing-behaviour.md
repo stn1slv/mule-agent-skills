@@ -10,14 +10,12 @@ Use this page before you change a flow that has no tests, or whose tests do not 
 
 ## Record what leaves, not only the result
 
-A scheduler or a Kafka flow often ends with a payload that says nothing. Its behaviour is what it sends and stores: requests, published records, commits, watermarks. Keep these in one list, in the order in which they leave, in an object store of the suite:
+A scheduler or a Kafka flow often ends with a payload that says nothing. Its behaviour is what it sends and stores: requests, published records, commits, watermarks. Keep these in one list, in the order in which they leave, in MUnit's own storage, which needs no connector:
 
 ```xml
-<os:object-store name="seen" persistent="false"/>
-
 <sub-flow name="record">
-  <os:retrieve key="calls" objectStore="seen" target="calls"><os:default-value>#[[]]</os:default-value></os:retrieve>
-  <os:store key="calls" objectStore="seen"><os:value>#[output application/java --- vars.calls + vars.record]</os:value></os:store>
+  <munit-tools:retrieve key="calls" target="calls"/>
+  <munit-tools:store key="calls"><munit-tools:value>#[output application/java --- vars.calls + vars.record]</munit-tools:value></munit-tools:store>
 </sub-flow>
 
 <sub-flow name="record-change">
@@ -26,8 +24,10 @@ A scheduler or a Kafka flow often ends with a payload that says nothing. Its beh
 </sub-flow>
 ```
 
+Start the list in the `munit:behavior` of every test: `<munit-tools:store key="calls"><munit-tools:value>#[[]]</munit-tools:value></munit-tools:store>`. Record a binary payload as text: `payload as String {encoding: 'UTF-8'}`. Without the start value, `munit-tools:retrieve` raises `MUNIT-TOOLS:MISSING_KEY`. After the flow, read the list with `<munit-tools:retrieve key="calls" target="calls"/>`.
+
 - **HTTP requests:** send them to a stub flow (see "One test without a mock" in [mocking.md](mocking.md)) that records the method, the path with its query, the body and the headers that matter, and then answers. A mock does not show the body or the headers.
-- **Other operations,** such as `kafka:publish`, `kafka:commit` or `db:insert`: mock the operation without `then-return`, and add a `spy` with the same attributes whose `before-call` calls the recording sub-flow:
+- **Other operations,** such as `kafka:publish` or `kafka:commit`: mock the operation, and add a `spy` with the same attributes whose `before-call` calls the recording sub-flow. A mock without `then-return` fits only when no later step reads the result. For an operation such as `db:insert` or `sftp:read`, return what the real one returns ([mocking.md](mocking.md)).
 
   ```xml
   <munit-tools:spy processor="kafka:publish">
@@ -37,7 +37,8 @@ A scheduler or a Kafka flow often ends with a payload that says nothing. Its beh
   ```
 
 - **Do not record with `then-call`.** Inside an error handler, a mock with `then-call` failed with `MULE:UNKNOWN`, also when its answer flow did nothing, so a dead-letter publish looked broken. The spy worked there and in the normal flow.
-- **What a spy cannot see.** It gets the event, not the parameters. When the operation sends `#[payload]` or a variable, the record is complete. When `kafka:message`, a key or `os:value` has its own expression, the test does not see a change in it. `verify-call` does not match such values either ([mocking.md](mocking.md)). Name each of these expressions in your answer as not covered. When the change touches one, propose to the user to build the value in a step of its own before the operation.
+- **What a spy cannot see.** It gets the event, not the parameters. When the operation sends `#[payload]` or a variable, the record is complete. When `kafka:message`, a key or `os:value` has its own expression, the test does not see a change in it. `verify-call` does not match such values either ([mocking.md](mocking.md)). Name each of these expressions in your answer as not covered. When the change touches one, record everything else first. Then, with the user's agreement, move the expression into a new variable before the operation (`<set-variable variableName="changeKey" .../>`, `key="#[vars.changeKey]"`), check that the recorded tests still pass, and record the variable too. In the sample application, the suite then noticed a changed key. Do not move it into the payload, which later steps can read.
+- **Parallel scopes:** in `parallel-foreach` the list loses calls: measured, 4 of 30 stayed. Expect the same in `scatter-gather` (not measured). Store each call under a key of its own there, such as `key="#['call-' ++ payload.id]"`, and compare them one by one (30 of 30).
 - **Object stores of the application:** do not mock them. Clear them in `munit:behavior`, store a start value when the case needs one, and read the stored value after the flow.
 
 ## Read the values from a first run
@@ -48,7 +49,17 @@ Compare everything of one case in **one** assertion against a placeholder. The f
 <munit-tools:assert-equals actual="#[output application/json --- {status: attributes.statusCode, reply: payload, calls: vars.calls}]" expected="#['SHOW']"/>
 ```
 
-Keep `output application/json` in the expression: a Java value is printed with the class of every field, and a binary one in Base64. Run the suite. Each finding of `munit_run.py` shows the actual value after `but:`. Read it critically, then copy it as the expected value, up to the last ` as Object {encoding`. When a value is long, the message says that it is cut; the whole value is in the file that `log` names.
+Keep `output application/json` in the expression: a Java value is printed with the class of every field, and a binary one in Base64. For a reply in XML, compare `write(payload, 'application/xml')`: as JSON it loses its attributes.
+
+Run the suite. Each finding of `munit_run.py` shows the actual value after `but:`. Read it critically. Then copy it, up to the last ` as Object {encoding`, without a change into a file of its own, and compare with that file. The printed value is DataWeave, so nothing needs escaping:
+
+```xml
+expected="#[readUrl('classpath://existing-behaviour/create-order-standard.dwl', 'application/dw')]"
+```
+
+From then on, a failure names the place and both values, for example `Expected: 24 ... but: 29 at (root).calls[1].body.amount`.
+
+When a value is long, the message says that it is cut; the whole value is in the file that `log` names.
 
 Values that change on every run (`uuid()`, `now()`, a generated number) need a fixed text, also inside lists. Replace a value only when it has the right form, so that a value that turns into `null` still fails the test:
 
@@ -58,7 +69,7 @@ output application/json
 ---
 payload mapLeafValues ((value, path) ->
   if (['createdAt', 'checkedAt'] contains (path[-1].selector as String))
-    (if (value matches /\d{4}-\d\d-\d\dT.*/) '<time>' else value)
+    (if (value is String and (value matches /\d{4}-\d\d-\d\dT.*/)) '<time>' else value)
   else value)
 ```
 
@@ -66,7 +77,7 @@ payload mapLeafValues ((value, path) ->
 
 - **HTTP:** call the listener when status codes, headers or error replies matter, otherwise the implementation flow.
 - **Scheduler:** call the flow with `flow-ref`. Record a first run, a later run with a stored watermark, and a run without data.
-- **Kafka listener:** call the flow with `flow-ref`, a binary payload and the attributes the flow reads. Record a normal end, an error that a handler takes and an error that leaves the flow, with the commits of each. Redelivery does not happen in such a test ([mocking.md](mocking.md)).
+- **Kafka listener:** call the flow with `flow-ref`, a binary payload and the attributes the flow reads. Record a normal end, an error that a handler takes and an error that leaves the flow, with the commits of each. For an error that leaves the flow, put the `flow-ref` in a `try` with an `on-error-continue` for exactly that type and record the type: with `expectedErrorType` the validation does not run. Redelivery does not happen in such a test ([mocking.md](mocking.md)).
 - **Batch job:** test the flows that the steps call. Tell the user about logic that sits directly in a step.
 
 ## Before and after the change

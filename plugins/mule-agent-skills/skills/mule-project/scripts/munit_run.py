@@ -373,16 +373,14 @@ def _report_root(report: Path, before: dict[Path, float]) -> ET.Element | None:
 def _compared_values(lines: list[str]) -> str | None:
     """The expected and the actual value of a failed assertion, each on one line, without the stack trace.
 
-    MUnit prints an object or an array over many lines (measured with 3.7.5); a line feed inside a text is escaped,
-    so joining the lines changes no value.
+    MUnit prints an object or an array over many lines, and a line feed inside a text as \\n (measured with 3.7.5 for
+    assert-equals and assert-that), so joining the lines changes no value.
     """
     end = next((i for i, line in enumerate(lines) if line.startswith("\tat ")), len(lines))
-    starts = [
-        i for i, line in enumerate(lines[:end]) if line.startswith("Expected:") or line.strip().startswith("but:")
-    ]
-    if len(starts) < 2:
+    expected = next((i for i, line in enumerate(lines[:end]) if line.startswith("Expected:")), end)
+    actual = next((i for i, line in enumerate(lines[:end]) if i > expected and line.strip().startswith("but:")), end)
+    if actual == end:
         return None
-    expected, actual = starts[0], starts[-1]
     parts = [lines[expected:actual], lines[actual:end]]
     return "\n".join([*lines[:expected], *(" ".join(line.strip() for line in part) for part in parts)])
 

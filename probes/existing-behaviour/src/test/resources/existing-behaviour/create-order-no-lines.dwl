@@ -1,0 +1,1 @@
+{ status: 201, reply: { orderId: "<uuid>", createdAt: "<time>", customer: { id: "C7", name: "ADA" }, lines: [], shipping: 5, total: 0, invoice: "INV-1" }, calls: [ { call: "GET /customers/C7" }, { call: "POST /invoices", body: { customer: "C7", amount: 0, currency: "EUR" }, key: "test-only", source: "orders" } ] }
