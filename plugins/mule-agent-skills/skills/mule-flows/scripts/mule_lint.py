@@ -120,7 +120,9 @@ cheap to find before Maven runs:
   variable, with ``set-variable`` or ``ee:set-variable``, to a map that names
   credentials; headers built in other ways are not seen. A ``config-ref`` that
   is one placeholder, such as ``${target.config}``, counts as every
-  configuration that the project's property files set that key to.
+  configuration that the project's property files set that key to. Requests
+  that send credentials only through the same ``config-ref`` and do not set
+  ``followRedirects`` themselves share one finding, at the first of them.
 
 - ``parallel-unbounded``: a ``parallel-foreach`` without ``maxConcurrency``
   whose body calls a connector operation (an element with ``config-ref``, not
@@ -2621,14 +2623,20 @@ def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+MAX_PLACES = 5  # places of further requests that one credentials-redirect finding names
+
+
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
     values holds what the property files set each key to: a config-ref="${key}" can name each of them.
+    Requests that only take over the credentials and the redirect setting of one configuration share one finding,
+    at the first of them, because one change on the configuration fixes them all.
     """
     request_configs = {name: value for config in configs for name, value in config.request_configs.items()}
     credential_variables = {name for config in configs for name in config.credential_variables}
     findings = []
+    shared: dict[str, tuple[Finding, list[str]]] = {}  # config-ref: its finding, the places of its other requests
     for config in configs:
         for reference, follow, inline, line, variable in config.requests:
             whole = PLACEHOLDER.fullmatch((reference or "").strip())
@@ -2649,6 +2657,10 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
                 defaults.append(effective is None)
             if not defaults:
                 continue
+            by_config = bool(reference) and follow is None and not (inline or from_variable)
+            if by_config and reference in shared:
+                shared[reference][1].append(f"{config.path}:{line}")
+                continue
             if inline:
                 source = "its headers"
             elif from_variable:
@@ -2665,7 +2677,17 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
                 'basic authentication and an OAuth client-credentials token). Set followRedirects="false" on the '
                 "request or on its http:request-config, and handle a 3xx status like any other unexpected status."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="credentials-redirect"))
+            finding = Finding(CHECK, "warning", message, config.path, line, rule="credentials-redirect")
+            findings.append(finding)
+            if by_config:
+                shared[reference] = (finding, [])
+    for reference, (finding, others) in shared.items():
+        if others:
+            places = ", ".join(others[:MAX_PLACES]) + (", ..." if len(others) > MAX_PLACES else "")
+            finding.message += (
+                f" {len(others)} more http:request element(s) with config-ref {reference} do the same ({places}); "
+                "the attribute on the configuration covers them all."
+            )
     return findings
 
 
