@@ -60,6 +60,9 @@ def load(folder: Path) -> dict[str, Any]:
         raise ProbeError(f"{folder.name}: probe.json is not valid JSON") from err
     if not isinstance(spec, dict) or spec.get("check") not in SCRIPTS or not isinstance(spec.get("status"), str):
         raise ProbeError(f"{folder.name}: probe.json needs check (munit or validate) and status")
+    needs = spec.get("needs")
+    if needs is not None and not (isinstance(needs, str) and re.fullmatch(r"[^\s:]+:[0-9]{1,5}", needs)):
+        raise ProbeError(f"{folder.name}: needs must be host:port")
     return spec
 
 
@@ -119,7 +122,7 @@ def reachable(address: str) -> bool:
     try:
         with socket.create_connection((host, int(port)), timeout=1):
             return True
-    except OSError:
+    except (OSError, OverflowError):  # OverflowError: a port above 65535
         return False
 
 

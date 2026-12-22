@@ -92,6 +92,15 @@ def test_a_probe_whose_service_does_not_answer_is_not_run(tmp_path, monkeypatch)
     assert report["problems"] == [f"nothing answers on {address}"]
 
 
+@pytest.mark.parametrize("needs", ["localhost", "localhost:x", 9092])
+def test_needs_must_be_host_and_port(tmp_path, needs):
+    (tmp_path / "p").mkdir()
+    spec = {"check": "munit", "status": "passed", "needs": needs}
+    (tmp_path / "p" / "probe.json").write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(probes.ProbeError, match="host:port"):
+        probes.load(tmp_path / "p")
+
+
 def test_a_script_that_runs_too_long_is_stopped_with_its_children(monkeypatch):
     monkeypatch.setattr(probes, "TIMEOUT", 1)
     assert probes.run_script([sys.executable, "-c", "import time; time.sleep(30)"]) is None

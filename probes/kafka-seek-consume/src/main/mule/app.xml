@@ -91,6 +91,17 @@ http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/ka
       <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.first"/></kafka:topic-patterns>
     </kafka:consumer-plaintext-connection>
   </kafka:consumer-config>
+  <kafka:consumer-config name="row">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.row" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.row"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="two-in-a-row">
+    <kafka:consume config-ref="row" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/>
+    <kafka:consume config-ref="row" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS" operationTimeout="3" operationTimeoutTimeUnit="SECONDS"/>
+  </flow>
+  <flow name="first-again"><kafka:consume config-ref="first" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/></flow>
   <flow name="loop-three">
     <foreach collection="#[1 to 3]"><kafka:consume config-ref="loop" ackMode="AUTO" pollTimeout="10" pollTimeoutTimeUnit="SECONDS"/></foreach>
   </flow>
