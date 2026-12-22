@@ -161,6 +161,17 @@ NUMBER_CAST_ADVICE = (
     "propose it to the user first."
 )
 ENVIRONMENT_PATTERNS = (
+    # Measured with mule-maven-plugin 4.3.0 in an agent sandbox that could not write to ~/.m2: the plugin checks the
+    # metadata of a version range once a day, also with -o, and stops when it cannot write the result.
+    (
+        "local-repository",
+        re.compile(
+            r"^\[ERROR\] Failed to execute goal [^\n]*(?:FileSystemException: [^\n]*resolver-status\.properties"
+            r"[^\n]*: (?:Operation not permitted|Read-only file system)"
+            r"|AccessDeniedException: [^\n]*resolver-status\.properties)",
+            re.MULTILINE,
+        ),
+    ),
     (
         "java",
         re.compile(
@@ -190,6 +201,11 @@ REFUSED_REPOSITORY = re.compile(r"from/to ([\w.-]+) \(([^)\s]+)\): status code: 
 # Offline Maven names the artifact it could not find as group:artifact:type[:classifier]:version.
 NOT_DOWNLOADED = re.compile(r"the artifact ([\w.-]+:[\w.-]+:[\w.-]+(?::[\w.-]+)?:[\w.-]+) has not been downloaded")
 ENVIRONMENT_ADVICE = {
+    "local-repository": (
+        "This session may not write to the local Maven repository. The application and the tests are not the cause. "
+        "The Mule Maven plugin checks version ranges there once a day and writes down the result, also with --offline. "
+        "Ask the user to allow the write, or to run the same command once outside the sandbox."
+    ),
     "java": "Set JAVA_HOME to a JDK 17 installation, the version Mule 4.9 requires.",
     "maven-incompatible": (
         "Maven {version} does not work with the Mule Maven plugin; use Maven 3.9.x (pass its path with --maven). "

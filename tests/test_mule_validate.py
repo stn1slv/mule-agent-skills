@@ -551,6 +551,19 @@ def test_java_compile_error_is_an_application_error(project, monkeypatch):
     assert "cannot find symbol" in result["findings"][0]["message"]
 
 
+def test_a_blocked_local_repository_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("local-repository-blocked"), 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert "may not write to the local Maven repository" in result["findings"][0]["message"]
+
+
+def test_a_warning_about_the_local_repository_does_not_hide_the_real_error(project, monkeypatch):
+    blocked = fixture("local-repository-blocked").split("[INFO] BUILD FAILURE")[0]
+    fake_maven(monkeypatch, blocked + fixture("java-compile-error"), 1)
+    assert validate(project)["status"] == "errors"
+
+
 def test_broken_java_home_is_an_environment_problem(project, monkeypatch):
     fake_maven(monkeypatch, fixture("java-home"), 1, version_output=fixture("java-home"))
     result = validate(project)
