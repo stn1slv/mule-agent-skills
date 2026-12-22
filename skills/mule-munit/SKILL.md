@@ -57,6 +57,7 @@ Load only the reference you need:
 | `mock-when`, `then-return`, `then-call` for a different answer on each call, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
 | `assert-that`, `assert`, expected errors, error responses | [assertions-and-errors.md](references/assertions-and-errors.md) |
 | Coverage results, limits, uncovered lines, flows of a library that the project imports | [coverage.md](references/coverage.md) |
+| A flow without tests that is about to change: record what it does today first | [existing-behaviour.md](references/existing-behaviour.md) |
 
 Put the elements of a test in schema order: `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Never add `ignore="true"` to a test.
 

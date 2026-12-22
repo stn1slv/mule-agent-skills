@@ -102,6 +102,8 @@ A `then-return` expression does not see the variables of the flow under test. Me
 
 The `mock-when` goes in `munit:behavior` as usual; the answer flow is a normal flow at the top level of the suite file, outside `munit:test`. Use it to return the next page of a paged API, so a test can follow the paging loop to its end.
 
+Do not use `then-call` for a processor inside an error handler. Measured on Mule 4.9.22 with MUnit 3.7.5: the mocked processor failed with `MULE:UNKNOWN`, also when the answer flow did nothing, and the test ended with an error that the application had handled. A mock without `then-return`, with a spy when you need the event, worked.
+
 An answer flow cannot end a sequence with a typed error. Measured on Mule 4.9.9 with MUnit 3.4.0, in a loop that must get a record and then an empty `kafka:consume` poll (`KAFKA:NOT_FOUND`):
 
 - `raise-error type="KAFKA:NOT_FOUND"` in the answer flow stops the application start: "Cannot use error type 'KAFKA:NOT_FOUND': namespace already exists". `raise-error` refuses a connector namespace; an application namespace such as `APP` works, and so does a core `MULE` type such as `MULE:RETRY_EXHAUSTED` (measured).
@@ -169,6 +171,7 @@ Put a spy where the checked property could still break. A check that the payload
 - `atLeast` and `atMost` give a range.
 - A wrong count fails the test: `On http:request. Expected 2 but got 1 calls`.
 - Every attribute of the matcher must equal the processor's attribute exactly. Measured with MUnit 3.7.5: a prefix, a suffix or a regular expression of `doc:name` matched nothing, and the right `doc:id` together with a wrong `doc:name` matched nothing. A `doc:id` that two processors share counted both (`Expected 1 but got 2 calls`).
+- MUnit compares a parameter with `whereValue` by `equals` (its code). Measured on Mule 4.9.22 with MUnit 3.7.5: `topic`, `path`, `method`, an object for `queryParams` and the `key` of `os:store` matched. The key and the message of `kafka:publish` and the value of `os:store` never matched, and a matcher such as `notNullValue()` matched nothing, also for `queryParams`. To check a published record, use a spy on the event before the call ([existing-behaviour.md](existing-behaviour.md)).
 - A matcher that matches nothing fails `times="1"` and `atLeast="1"`, but passes `times="0"` without checking anything. A `spy` that matches nothing never runs its assertions. `munit_run.py` warns about such a `mock-when`, `spy` or `verify-call`.
 
 ## One test without a mock
