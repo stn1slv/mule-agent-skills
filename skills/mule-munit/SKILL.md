@@ -39,7 +39,7 @@ Change files in `src/main/mule`, `pom.xml` and existing tests only when the task
 
 ## Step 3: Plan the tests
 
-When the tests must record what a flow does today, before a change, read [existing-behaviour.md](references/existing-behaviour.md) now, before you plan. It replaces "What to mock" and "The request that leaves" below for HTTP requests, also when the neighbouring tests mock them, and it says which cases to write.
+When the tests must record what a flow does today, before a change, read [existing-behaviour.md](references/existing-behaviour.md) now, before you plan. It replaces "What to mock", "The request that leaves" and "What to assert" below, also when the neighbouring tests do it in another way, and it says which cases to write.
 
 Write one test per behaviour: the main path, each branch, each error the flow raises or maps, and each handler that changes the response. Include the inputs at the edges: a missing or `null` required field, an empty list, a value of the wrong form, and a reply from a mocked system that is readable but lacks a field. When the flow handles several items, add one test where some items fail and the others succeed. For each test, decide:
 

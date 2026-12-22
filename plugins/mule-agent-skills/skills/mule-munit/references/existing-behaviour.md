@@ -129,7 +129,7 @@ Copy this suite and change the names, the properties and the answers. It needs n
 Which way fits depends on the `http:request-connection` of the application:
 
 1. **No `tlsContext`, `protocol` is a property or missing** (missing means HTTP), and host and port are properties: the suite above. Without a protocol property, leave that parameter out.
-2. **It has a `tlsContext` whose trust store is `insecure="true"`:** and host and port are properties: the protocol must stay `HTTPS`, or the application does not start (`TlsContext cannot be configured with protocol HTTP`, measured). Leave the protocol parameter out and give the stub a certificate. Create it once with `keytool -genkeypair -alias stub -keyalg RSA -validity 3650 -dname CN=localhost -storetype PKCS12 -keystore src/test/resources/stub.p12 -storepass changeit`, and change the listener of the stub (measured on Mule 4.9.22 with MUnit 3.7.5):
+2. **It has a `tlsContext` whose trust store is `insecure="true"`,** and host and port are properties: the protocol must stay `HTTPS`, or the application does not start (`TlsContext cannot be configured with protocol HTTP`, measured). Leave the protocol parameter out and give the stub a certificate. Create it once with `keytool -genkeypair -alias stub -keyalg RSA -validity 3650 -dname CN=localhost -storetype PKCS12 -keystore src/test/resources/stub.p12 -storepass changeit`, and change the listener of the stub (measured on Mule 4.9.22 with MUnit 3.7.5):
 
    ```xml
    <http:listener-config name="customs-stub">
@@ -164,7 +164,7 @@ Which way fits depends on the `http:request-connection` of the application:
    </munit-tools:verify-call>
    ```
 
-   `record-declaration` is a sub-flow like `record-change` above; record an XML payload with `write(payload, 'application/xml')`. For a request with a `target`, let the mock return a variable, not a payload ([mocking.md](mocking.md)). Name in your answer what this way does not record: the headers, a body that the request builds in `http:body`, and the values of `http:uri-params` (the path is compared as it is written, such as `/orders/{id}`).
+   `record-declaration` is a sub-flow like `record-change` above; record an XML payload with `write(payload, 'application/xml')`. For a request with a `target`, let the mock return a variable, not a payload ([mocking.md](mocking.md)). Name in your answer what this way does not record: the headers, a body that the request builds in `http:body`, the values of `http:uri-params` (the path is compared as it is written, such as `/orders/{id}`) and `http:query-params`.
 
 ## Read the values from a first run
 
