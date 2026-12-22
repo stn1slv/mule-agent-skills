@@ -54,7 +54,7 @@ Keep `output application/json` in the expression: a Java value is printed with t
 Run the suite. Each finding of `munit_run.py` shows the actual value after `but:`. Read it critically. Then copy it, up to the last ` as Object {encoding`, without a change into a file of its own, and compare with that file. The printed value is DataWeave, so nothing needs escaping:
 
 ```xml
-expected="#[readUrl('classpath://existing-behaviour/create-order-standard.dwl', 'application/dw')]"
+expected="#[readUrl('classpath://testdata/existing-behaviour/create-order-standard.dwl', 'application/dw')]"
 ```
 
 From then on, a failure names the place and both values, for example `Expected: 24 ... but: 29 at (root).calls[1].body.amount`.
