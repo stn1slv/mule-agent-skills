@@ -54,6 +54,7 @@ jobs:
 
   windows:
     # The hooks and the lint that they run. Windows runs the hook commands in Git Bash or in PowerShell 5.1 or 7.
+    # The schema tests use invented schemas: generating real ones needs the libraries of the Mule Maven plugin.
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -64,4 +65,4 @@ jobs:
         with:
           python-version: "3.14"
       - run: uv sync
-      - run: uv run pytest tests/test_edit_hook.py tests/test_session_hook.py tests/test_mule_lint.py
+      - run: uv run pytest tests/test_edit_hook.py tests/test_session_hook.py tests/test_mule_lint.py tests/test_mule_schema.py
