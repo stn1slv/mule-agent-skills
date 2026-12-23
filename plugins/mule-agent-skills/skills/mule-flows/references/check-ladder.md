@@ -43,6 +43,10 @@ No Maven, so it is fast. Output: `check`, `status` (`clean` or `errors`), `compl
 
 `complete: false` means a file could not be analysed; the findings say which.
 
+## mule_schema.py: what a schema allows
+
+Not a step of the ladder. `describe NAME...` prints the attributes and the children of an element, from the schemas of the connector versions in `pom.xml`. `check [FILE...]` validates the configuration files and the MUnit suites against the same schemas in less than a second and names what is allowed; `mule_validate.py` finds the same errors and more, but stops at the first file. The schemas are generated on the first use, without a build of the project, into `target/mule-agent-skills/schemas`. That needs a `mule-maven-plugin` 4.10 or later in the local Maven repository, which the project itself does not have to use. Exit 3 names what is missing: then use the references and `mule_validate.py`. Measured with 11 connectors and MUnit modules, the schemas of Mule 4.13.0 that `mule-maven-plugin` 4.10.3 and 4.10.5 bring, on macOS.
+
 ## mule_validate.py: Maven validation
 
 Runs `mvn process-classes`. The Mule Maven plugin validates every configuration file against the schemas of the connector versions in `pom.xml`, reports unknown error types and missing `flow-ref` targets, and the script then reports each literal `config-ref` that names no global element.

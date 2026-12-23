@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,7 @@ from typing import Any
 import pytest
 
 from tests.hook_shells import SHELLS, WINDOWS, add_python, command_line, environment
+from tests.test_mule_schema import HEAD, add_plugin, add_schemas, needs_java
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures" / "hooks"
@@ -550,3 +553,43 @@ def test_parallel_hooks_leave_a_whole_state(app, plugin):
         assert [result(done) for done in runs] == [(0, "", "")] * 6
     [state] = (plugin.parent / "data" / "edit-check").iterdir()  # no temporary file is left
     assert json.loads(state.read_text(encoding="utf-8"))["complete"] is True
+
+
+@needs_java
+def test_an_error_against_the_schemas_is_told_once_and_later_when_they_were_not_there(app, monkeypatch, tmp_path):
+    started: list[Path] = []
+    monkeypatch.setattr(hook, "prepare_schemas", started.append)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    connector = ("com.example", "mail-connector", "1.0.0")
+    monkeypatch.setattr("mule_lint._local_repository", lambda: tmp_path / "repository")
+    add_plugin(app, tmp_path / "repository", connector)
+    first, second = (app / "src/main/mule" / name for name in ("first.xml", "second.xml"))
+    before(first)
+    first.write_text(f'{HEAD}\n<flow name="a"><loger/></flow>\n</mule>', encoding="utf-8")
+    assert after(first) == ""
+    assert started == [app]  # the schemas are generated in the background
+    add_schemas(app)
+    before(second)
+    second.write_text(f'{HEAD}\n<flow><mail:send to="a" x="1"><note/></mail:send></flow>\n</mule>', encoding="utf-8")
+    lines = after(second).splitlines()
+    assert lines[0].startswith("mule_lint: 3 new findings")
+    assert [re.findall(r"(\w+\.xml:\d+) \[schema\]", line) for line in lines[1:]] == [
+        ["first.xml:2"],
+        ["second.xml:2"],
+        ["second.xml:2"],
+    ]
+    assert "[schema] <flow> needs the attribute name." in "\n".join(lines)
+    assert started == [app]
+    assert after(second) == ""
+
+
+@needs_java
+def test_the_advice_of_the_lint_replaces_the_error_of_the_schemas(app, monkeypatch, tmp_path):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    add_schemas(app)
+    file = app / "src/main/mule/a.xml"
+    before(file)
+    file.write_text(f'{HEAD}\n<flow name="a"><set-payload mediaType="a"/></flow>\n</mule>', encoding="utf-8")
+    text = after(file)
+    assert text.count("[schema]") == 1
+    assert "Write mimeType" in text

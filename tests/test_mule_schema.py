@@ -1,0 +1,219 @@
+"""The schemas here are invented; the real ones come from the Mule Maven plugin and are not in this repository."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared" / "scripts"))
+import mule_lint
+import mule_schema
+
+NS = "http://www.mulesoft.org/schema/mule/"
+HEAD = (
+    f'<mule xmlns="{NS}core" xmlns:mail="{NS}mail" xmlns:gone="{NS}gone" '
+    f'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="'
+    f"{NS}core {NS}core/current/mule.xsd {NS}mail {NS}mail/current/mule-mail.xsd "
+    f'{NS}gone {NS}gone/current/mule-gone.xsd">'
+)
+CORE = f"""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="{NS}core" targetNamespace="{NS}core"
+ elementFormDefault="qualified">
+<xs:element name="abstract-processor" abstract="true" type="processorType"/>
+<xs:element name="abstract-retry" abstract="true"/>
+<xs:element name="retry" substitutionGroup="abstract-retry"/>
+<xs:element name="note"/>
+<xs:element name="retry-forever" substitutionGroup="abstract-retry"/>
+<xs:element name="logger" type="processorType" substitutionGroup="abstract-processor"/>
+<xs:complexType name="processorType"><xs:sequence>
+ <xs:element name="annotations" minOccurs="0"/></xs:sequence><xs:attributeGroup ref="named"/></xs:complexType>
+<xs:attributeGroup name="named"><xs:attribute name="config-ref" type="xs:string"/></xs:attributeGroup>
+<xs:simpleType name="expression"><xs:restriction base="xs:string">
+ <xs:pattern value="#\\[.*\\]"/></xs:restriction></xs:simpleType>
+<xs:element name="flow"><xs:complexType><xs:sequence>
+ <xs:element ref="abstract-processor" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+ <xs:attribute name="name" type="xs:string" use="required"/></xs:complexType></xs:element>
+<xs:element name="mule"><xs:complexType><xs:choice maxOccurs="unbounded">
+ <xs:element ref="flow"/></xs:choice></xs:complexType></xs:element>
+</xs:schema>"""
+MAIL = (
+    f"""<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:c="{NS}core" targetNamespace="{NS}mail"
+ elementFormDefault="qualified">
+<xs:import namespace="{NS}core" schemaLocation="{NS}core/current/mule.xsd"/>
+<xs:simpleType name="Policy"><xs:union><xs:simpleType><xs:restriction base="xs:string">
+ <xs:enumeration value="ONLY"/><xs:enumeration value="NEVER"/></xs:restriction></xs:simpleType>
+ <xs:simpleType><xs:restriction base="c:expression"/></xs:simpleType></xs:union></xs:simpleType>
+<xs:element name="send" type="SendType" substitutionGroup="c:abstract-processor"/>
+<xs:complexType name="SendType"><xs:complexContent><xs:extension base="c:processorType"><xs:sequence>
+ <xs:element ref="c:abstract-retry" minOccurs="0"/>
+ <xs:element name="body" minOccurs="0"><xs:complexType><xs:sequence>
+  <xs:element name="content" type="c:expression" minOccurs="0"/></xs:sequence>
+  <xs:attribute name="contentType" type="xs:string"/></xs:complexType></xs:element>
+ <xs:choice><xs:sequence><xs:element ref="c:logger"/><xs:element ref="c:note" minOccurs="0"/></xs:sequence>
+  <xs:element ref="c:note"/></xs:choice></xs:sequence>
+ <xs:attribute name="subject" type="xs:string" default="none"/>
+ <xs:attribute name="seen" type="Policy"/><xs:attribute name="to" type="xs:string" use="required"/>
+</xs:extension></xs:complexContent></xs:complexType>
+</xs:schema>""".replace('type="SendType"', 'type="m:SendType"')
+    .replace('type="Policy"', 'type="m:Policy"')
+    .replace("<xs:schema ", f'<xs:schema xmlns:m="{NS}mail" ', 1)
+)
+needs_java = pytest.mark.skipif(shutil.which("javac") is None, reason="needs a JDK")
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    """An application with one connector, whose schemas are already there."""
+    repository = tmp_path / "repository"
+    monkeypatch.setattr(mule_lint, "_local_repository", lambda: repository)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    app = tmp_path / "app"
+    (app / "src/main/mule").mkdir(parents=True)
+    add_plugin(app, repository, ("com.example", "mail-connector", "1.0.0"))
+    add_schemas(app)
+    return app
+
+
+def add_schemas(app: Path) -> None:
+    schemas = app / "target/mule-agent-skills/schemas"
+    for folder, name, text in (("mule-4.9.0", "core", CORE), ("mail-connector-1.0.0", "mail", MAIL)):
+        (schemas / folder).mkdir(parents=True)
+        (schemas / folder / f"mule-{name}.xsd").write_text(text, encoding="utf-8")
+
+
+def add_plugin(app: Path, repository: Path, *plugins: tuple[str, str, str], pom_version: str = "") -> None:
+    dependencies = ""
+    for group, artifact, version in plugins:
+        folder = repository.joinpath(*group.split("."), artifact, version)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{artifact}-{version}-mule-plugin.jar").touch()
+        dependencies += (
+            f"<dependency><groupId>{group}</groupId><artifactId>{artifact}</artifactId>"
+            f"<version>{pom_version or version}</version><classifier>mule-plugin</classifier></dependency>"
+        )
+    (app / "pom.xml").write_text(f"<project><dependencies>{dependencies}</dependencies></project>", encoding="utf-8")
+
+
+def write(app: Path, body: str, head: str = HEAD) -> Path:
+    path = app / "src/main/mule/a.xml"
+    path.write_text(f"{head}\n{body}\n</mule>\n", encoding="utf-8")
+    return path
+
+
+def texts(app: Path) -> list[tuple[int, str]]:
+    found = mule_schema.check(app, mule_schema.configuration_files(app))
+    assert found is not None
+    return [(line, text) for _, line, text in found]
+
+
+def described(app: Path, name: str) -> str:
+    schemas = mule_schema.Schemas(mule_schema.folders(app))
+    return "\n".join(line for element in schemas.find(name) for line in schemas.describe(element))
+
+
+def test_describe_shows_attributes_values_and_the_order_of_the_children(project):
+    assert described(project, "mail:send") == (
+        "<mail:send>\n"
+        "  to: required\n"
+        "  config-ref\n"
+        "  subject: default none\n"
+        "  seen: ONLY | NEVER\n"
+        "  child elements, in this order:\n"
+        "    <retry> | <retry-forever> (optional)\n"
+        "    <mail:body> (optional)\n"
+        "      contentType\n"
+        "      child elements, in this order:\n"
+        "        <mail:content> (optional)\n"
+        "          text, such as an expression\n"
+        "    one of these:\n"
+        "      <logger>, then <note> (optional)\n"
+        "      <note>"
+    )
+
+
+def test_describe_finds_an_element_that_exists_only_inside_another_one(project):
+    assert described(project, "mail:body").startswith("<mail:body> inside mail:SendType\n  contentType\n")
+
+
+def test_describe_lists_a_namespace_and_names_similar_elements(project, capsys):
+    assert mule_schema.main(["describe", "mail:", "mail:sent", "--project", str(project)]) == 1
+    assert capsys.readouterr().out == "mail: send\nNo schema has <mail:sent>. Similar: send.\n"
+
+
+@needs_java
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ('<mail:send to="a" body="x"><note/></mail:send>', "It is a child element: <mail:body>."),
+        ('<mail:send to="a" contentType="x"><note/></mail:send>', "an attribute of the child element <mail:body>."),
+        ('<mail:send to="a" subjct="x"><note/></mail:send>', "Did you mean subject? Attributes: config-ref, seen, "),
+        ("<mail:send><note/></mail:send>", "<mail:send> needs the attribute to."),
+        ('<mail:send to="a" seen="no"><note/></mail:send>', 'cannot have seen="no". Allowed: ONLY | NEVER.'),
+        (
+            '<mail:send to="a"><mail:body>x</mail:body><note/></mail:send>',
+            "holds no text, only child elements: <mail:",
+        ),
+        ('<mail:send to="a"/>', "<mail:send> needs another child element: <retry>, <retry-forever>, <mail:body>, <log"),
+        (
+            '<mail:send to="a"><note/><mail:x/></mail:send>',
+            "<mail:x> cannot stand here. No further element is allowed.",
+        ),
+    ],
+)
+def test_check_names_what_is_allowed(project, body, message):
+    write(project, f'<flow name="a">\n{body}</flow>')
+    [(line, text)] = texts(project)
+    assert line == 3
+    assert message in text
+
+
+@needs_java
+def test_a_right_file_and_a_connector_without_a_schema_have_no_finding(project):
+    write(project, '<flow name="a"><gone:read x="1"><gone:y/></gone:read><mail:send to="a"><note/></mail:send></flow>')
+    assert texts(project) == []
+
+
+@needs_java
+def test_a_namespace_without_a_schema_location_is_one_finding(project):
+    write(project, '<flow name="a"><mail:send to="a"><note/></mail:send></flow>', HEAD.replace(f"{NS}mail {NS}", "x x"))
+    [(line, text)] = texts(project)
+    assert (line, text.endswith(f"{NS}mail {NS}mail/current/mule-mail.xsd")) == (1, True)
+
+
+@needs_java
+def test_a_file_that_is_not_well_formed_or_has_a_doctype_does_not_stop_the_others(project):
+    (project / "src/main/mule/0.xml").write_text("<mule>", encoding="utf-8")
+    (project / "src/main/mule/1.xml").write_text(
+        '<!DOCTYPE mule [<!ENTITY x SYSTEM "file:///etc/passwd">]><mule>&x;</mule>', encoding="utf-8"
+    )
+    write(project, '<flow name="a"><mail:send/></flow>')
+    assert {line for line, _ in texts(project)} == {2}
+
+
+def test_plugins_with_an_unknown_version_are_not_judged(project, tmp_path):
+    repository = tmp_path / "repository"
+    old, new = (("com.example", "mail-connector", v) for v in ("1.0.0", "2.0.0"))
+    add_plugin(project, repository, old, new, pom_version="${unknown}")
+    assert mule_schema.plugins(project) == []
+    add_plugin(project, repository, new)
+    assert mule_schema.plugins(project) == mule_schema.missing(project) == [new]
+
+
+def test_without_a_framework_the_reason_is_told(project, tmp_path, capsys):
+    add_plugin(project, tmp_path / "repository", ("com.example", "other-connector", "1.0.0"))
+    shutil.rmtree(project / "target")
+    assert mule_schema.main(["check", "--project", str(project)]) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "environment"
+    assert "no mule-maven-plugin 4.10 or later" in result["findings"][0]["message"]
+
+
+def test_a_tools_folder_that_others_can_change_is_not_used(project, tmp_path):
+    folder = mule_schema._tools()
+    folder.chmod(0o777)
+    with pytest.raises(mule_schema.SchemaError, match="open to others"):
+        mule_schema._tools()
