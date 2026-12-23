@@ -306,7 +306,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 import zipfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -449,6 +449,18 @@ class Finding:
     line: int | None = None
     column: int | None = None
     rule: str | None = None
+    # For comparing two runs, not part of the output. subject: what the finding is about, without the parts of the
+    # message that an unrelated edit changes. keys: (file, subject, line) of each place the finding stands for; the
+    # file is "" when only the first of several places is known. unreadable: the file that could not be read.
+    subject: str = ""
+    keys: list[tuple[str, str, int | None]] = field(default_factory=list)
+    unreadable: str | None = None
+
+    def __post_init__(self) -> None:
+        self.keys = self.keys or [(self.file or "", self.subject or self.message, self.line)]
+
+    def output(self) -> dict[str, Any]:
+        return {name: value for name, value in vars(self).items() if name not in {"subject", "keys", "unreadable"}}
 
 
 @dataclass
@@ -993,9 +1005,11 @@ def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
         return parse_config(path, project)
     except xml.parsers.expat.ExpatError as err:
         message = f"Not well-formed XML: {xml.parsers.expat.ErrorString(err.code)}"
-        return Finding(CHECK, "error", message, _relative(project, path), err.lineno, err.offset + 1, "xml")
+        file = _relative(project, path)
+        return Finding(CHECK, "error", message, file, err.lineno, err.offset + 1, "xml", unreadable=file)
     except (_UnsupportedError, OSError) as err:
-        return Finding(CHECK, "warning", f"File not analysed: {err}", _relative(project, path), rule="xml")
+        file = _relative(project, path)
+        return Finding(CHECK, "warning", f"File not analysed: {err}", file, rule="xml", unreadable=file)
 
 
 def _identity(path: Path) -> tuple[int, int]:
@@ -1143,7 +1157,8 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
             "checks this with certainty."
         )
         _, _, file, line = missing[0]
-        return [Finding(CHECK, "warning", message, file, line, rule="config-ref")]
+        keys: list[tuple[str, str, int | None]] = [(path, target, at) for target, _, path, at in missing]
+        return [Finding(CHECK, "warning", message, file, line, rule="config-ref", keys=keys)]
     return [
         Finding(
             CHECK,
@@ -1152,6 +1167,7 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
             file,
             line,
             rule="config-ref",
+            subject=target,
         )
         for target, uri, file, line in missing
     ]
@@ -1159,6 +1175,11 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
 
 def _count(items: list[str], one: str, many: str) -> str:
     return f"1 {one}" if len(items) == 1 else f"{len(items)} {many}"
+
+
+def _names_only(names: list[str], line: int) -> list[tuple[str, str, int | None]]:
+    """The keys of a finding that shows only the first place of each name: that place can move to another file."""
+    return [("", name, line) for name in names]
 
 
 def _listed(names: list[str], limit: int = 10) -> str:
@@ -1214,7 +1235,8 @@ def check_properties(
                     else:
                         where += ", so property keys were not checked"
                     message = f"Property file '{name}' {where}."
-                    problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
+                    subject = f"file {name}"
+                    problems.append(Finding(CHECK, "warning", message, config.path, rule="property", subject=subject))
                     continue
                 for path in files:
                     keys = _keys_or_error(path)
@@ -1229,7 +1251,11 @@ def check_properties(
                             f"Property file '{_relative(project, path)}' could not be read ({keys}), so property keys "
                             "were not checked."
                         )
-                        problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
+                        problem = Finding(
+                            CHECK, "warning", message, config.path, rule="property", subject=f"file {name}"
+                        )
+                        problem.unreadable = _relative(project, path)
+                        problems.append(problem)
                     else:
                         target |= keys
     if problems:
@@ -1261,7 +1287,8 @@ def check_properties(
             "using such a property does not start without a value (measured on Mule 4.9.22); the value can come "
             f"from a test property file or systemPropertyVariables of the MUnit plugin{other}."
         )
-        found.append(Finding(CHECK, "warning", message, file, line, rule="property"))
+        places = _names_only(by_deployment, line)
+        found.append(Finding(CHECK, "warning", message, file, line, rule="property", keys=places))
         for key in by_deployment:
             del first[key]
     if first and unreadable:
@@ -1275,7 +1302,8 @@ def check_properties(
             f"nor from a dependency jar in the local Maven repository ({_listed(unreadable)}), or from the "
             "deployment."
         )
-        return [*found, Finding(CHECK, "warning", message, file, line, rule="property")], True
+        places = _names_only(undefined, line)
+        return [*found, Finding(CHECK, "warning", message, file, line, rule="property", keys=places)], True
     findings = found
     for key, (file, line) in sorted(first.items(), key=lambda item: item[1]):
         source = "a secure properties file" if key.startswith("secure::") else "a property file, a global-property"
@@ -1284,7 +1312,8 @@ def check_properties(
             f"Property '{key}'{uses} is not defined in {source} or a built-in property; "
             "it must come from the deployment."
         )
-        findings.append(Finding(CHECK, "warning", message, file, line, rule="property"))
+        places = _names_only([key], line)
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="property", keys=places))
     return findings, True
 
 
@@ -1581,7 +1610,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
         text = _read_text(path)
         if text is None:
             message = "File not analysed: it could not be read as UTF-8 text, so its imports were not checked."
-            findings.append(Finding(CHECK, "warning", message, _relative(project, path), rule="dw-module"))
+            name = _relative(project, path)
+            findings.append(Finding(CHECK, "warning", message, name, rule="dw-module", unreadable=name))
         else:
             sources.append((_relative(project, path), text, 1, True))
     read_all = not findings
@@ -1613,7 +1643,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             f"the check again; unless a dependency supplies {'it' if one else 'these modules'}, the scripts that "
             f"import {'it' if one else 'them'} fail when they run."
         )
-        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+        keys = _names_only([module for module, _ in missing], line)
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module", keys=keys))
         missing = []
     for module, (file, line) in missing:
         count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
@@ -1621,7 +1652,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "
             "src/main/resources; unless a dependency supplies it, the scripts that import it fail when they run."
         )
-        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+        keys = _names_only([module], line)
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module", keys=keys))
     for module, (file, line) in sorted(hyphens.items(), key=lambda item: item[1]):
         message = (
             f"DataWeave module name '{module}' contains a hyphen, so the script that imports it does not compile "
@@ -1629,7 +1661,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             "the import, with letters, digits and underscores only. A hyphen is allowed in a script loaded with "
             "resource=, not in an imported module."
         )
-        findings.append(Finding(CHECK, "error", message, file, line, rule="dw-module"))
+        keys = _names_only([module], line)
+        findings.append(Finding(CHECK, "error", message, file, line, rule="dw-module", keys=keys))
     return findings, read_all
 
 
@@ -1976,6 +2009,7 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
                             config.path,
                             line,
                             rule="unreachable-handler",
+                            subject=f"{local} {type_ or ''}",
                         )
                     )
                 if not judged or conditional:
@@ -2058,7 +2092,10 @@ def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) ->
                 "Move the type to one of them, also in the handlers and tests that name it, or add "
                 f"{namespace.upper()} to errors.custom-namespace in mule-conventions.yaml."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-namespace"))
+            subject = f"{element} {type_}"
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="error-namespace", subject=subject)
+            )
         for handlers in config.error_handlers:
             for local, type_, _, line in handlers:
                 for listed in (type_ or "").split(","):
@@ -2400,7 +2437,9 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
                     "key headers, cookies and query parameters, and the headers written as JSON show every value. Log "
                     "the fields you need."
                 )
-                findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-attributes"))
+                findings.append(
+                    Finding(CHECK, "warning", text, config.path, line, rule="logger-attributes", subject=what)
+                )
     return findings
 
 
@@ -2603,7 +2642,9 @@ def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[s
                     "Kafka connector 4.12.2). Lower the timeout or raise maximumPollingInterval, and make the "
                     "processing safe to repeat."
                 )
-                findings.append(Finding(CHECK, "warning", message, file, request_line, rule="kafka-poll-timeout"))
+                findings.append(
+                    Finding(CHECK, "warning", message, file, request_line, rule="kafka-poll-timeout", subject=flow)
+                )
     return findings
 
 
@@ -2625,7 +2666,10 @@ def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
                 "(measured on Mule 4.9.9). Catch the errors that a retry cannot fix inside the scope with a try and "
                 f"on-error-continue, and raise them after it.{duplicate}"
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered"))
+            subject = " ".join(["until-successful", *unsafe])
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered", subject=subject)
+            )
     return findings
 
 
@@ -2640,7 +2684,10 @@ def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
                 "4.9.22: the body ran once). Give it the types that a retry cannot fix, or raise the error again "
                 "inside it, so that the other errors reach the until-successful."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all"))
+            subject = "on-error-continue"
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all", subject=subject)
+            )
     return findings
 
 
@@ -2678,6 +2725,7 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
             by_config = bool(reference) and follow is None and not (inline or from_variable)
             if by_config and reference in shared:
                 shared[reference][1].setdefault(config.path, []).append(line)
+                shared[reference][0].keys.append((config.path, reference, line))
                 continue
             if inline:
                 source = "its headers"
@@ -2695,7 +2743,10 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
                 'basic authentication and an OAuth client-credentials token). Set followRedirects="false" on the '
                 "request or on its http:request-config, and handle a 3xx status like any other unexpected status."
             )
-            finding = Finding(CHECK, "warning", message, config.path, line, rule="credentials-redirect")
+            subject = source if inline or from_variable else reference or ""
+            finding = Finding(
+                CHECK, "warning", message, config.path, line, rule="credentials-redirect", subject=subject
+            )
             findings.append(finding)
             if by_config:
                 shared[reference] = (finding, {})
@@ -2757,7 +2808,9 @@ def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[st
                     f"{setting}, rule RES-01). Without one it fails with HTTP:TIMEOUT after 10 seconds (measured on "
                     "Mule 4.9.22). Set responseTimeout on the request or its http:request-config."
                 )
-                findings.append(Finding(CHECK, "warning", message, config.path, line, rule="http-timeout"))
+                findings.append(
+                    Finding(CHECK, "warning", message, config.path, line, rule="http-timeout", subject=problem)
+                )
     return findings
 
 
@@ -2802,7 +2855,10 @@ def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> 
                 f'(messaging.kafka-producer-ack). {loss} Set producerAck="{required}", or lower '
                 "messaging.kafka-producer-ack in mule-conventions.yaml when the team accepts the loss."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="kafka-producer-ack"))
+            subject = f"{element} {value}"
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="kafka-producer-ack", subject=subject)
+            )
     return findings
 
 
@@ -2944,8 +3000,8 @@ def _point_to_references(findings: list[Finding]) -> None:
             finding.message += f" See references/{reference[1]} of the {reference[0]} skill."
 
 
-def lint(project: Path) -> dict[str, Any]:
-    """Run every check on the project and return the result as a JSON-ready dictionary."""
+def find_problems(project: Path) -> tuple[list[Finding], bool]:
+    """Run every check on the project; return (findings, whether every file and property source could be read)."""
     root = project / "src" / "main" / "mule"
     findings: list[Finding] = []
     configs: list[ConfigFile] = []
@@ -3000,9 +3056,15 @@ def lint(project: Path) -> dict[str, Any]:
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read
+    return findings, complete
+
+
+def lint(project: Path) -> dict[str, Any]:
+    """Run every check on the project and return the result as a JSON-ready dictionary."""
+    findings, complete = find_problems(project)
     _point_to_references(findings)
     status = "errors" if any(finding.severity == "error" for finding in findings) else "clean"
-    return {"check": CHECK, "status": status, "complete": complete, "findings": [asdict(f) for f in findings]}
+    return {"check": CHECK, "status": status, "complete": complete, "findings": [f.output() for f in findings]}
 
 
 def main(argv: list[str] | None = None) -> int:

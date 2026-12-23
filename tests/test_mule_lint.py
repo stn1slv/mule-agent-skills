@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -33,8 +34,27 @@ def config(project: Path, body: str, name: str = "extra.xml") -> Path:
     return write(project, f"src/main/mule/{name}", f"<mule {NAMESPACES}>\n{body}\n</mule>\n")
 
 
+def keys(project: Path, rule: str) -> list[tuple[str, str]]:
+    """What two runs compare: the file and the subject of every place, without the line."""
+    problems, _ = mule_lint.find_problems(project)
+    return sorted((file, subject) for finding in problems if finding.rule == rule for file, subject, _ in finding.keys)
+
+
 def findings(project: Path, rule: str) -> list[dict[str, Any]]:
-    return [finding for finding in mule_lint.lint(project)["findings"] if finding["rule"] == rule]
+    """The findings of a rule, after a check that an unrelated edit does not change their keys."""
+    result = [finding for finding in mule_lint.lint(project)["findings"] if finding["rule"] == rule]
+    before = keys(project, rule)
+    main = project / "src" / "main"
+    originals = {path: path.read_bytes() for suffix in ("xml", "dwl") for path in main.rglob(f"*.{suffix}")}
+    for path, content in originals.items():
+        start = b"\n\n\n" + content if path.suffix == ".dwl" else re.sub(rb"(<mule\b[^>]*>)", rb"\1\n\n\n", content)
+        path.write_bytes(start)
+    unrelated = config(project, '<http:request-config name="aaa-unrelated"/>', "aaa-unrelated.xml")
+    assert keys(project, rule) == before
+    unrelated.unlink()
+    for path, content in originals.items():
+        path.write_bytes(content)
+    return result
 
 
 def test_the_minimal_application_is_clean(project):
@@ -192,6 +212,18 @@ def test_an_unreadable_import_gives_one_finding_per_rule(project):
     [props] = findings(project, "property")
     assert props["message"].startswith("2 properties are not defined")
     assert ": first.key, second.key." in props["message"]
+
+
+def test_an_unreadable_import_does_not_change_the_keys(project):
+    flows = "".join(f'<http:request config-ref="c{n}" path="/"/><logger message="${{k{n}}}"/>\n' for n in range(12))
+    config(project, f'<flow name="a">\n{flows}<http:request config-ref="c0" path="/"/>\n</flow>')
+    config(project, '<flow name="b"><http:request config-ref="c0" path="/"/><logger message="${k0}"/></flow>', "b.xml")
+    refs, names = keys(project, "config-ref"), keys(project, "property")
+    assert len(refs) == 14  # every reference, also the second one in a file
+    assert names == sorted(("", f"k{n}") for n in range(12))  # one per name, without the file of its first use
+    config(project, '<import file="from-a-missing-library.xml"/>', "imports.xml")
+    assert len(findings(project, "config-ref")) == len(findings(project, "property")) == 1
+    assert (keys(project, "config-ref"), keys(project, "property")) == (refs, names)
 
 
 @pytest.mark.parametrize(
@@ -1495,6 +1527,7 @@ def test_a_shared_finding_names_requests_in_other_files_and_every_configuration(
     assert finding["file"].endswith("a.xml")
     assert "src/main/mule/z.xml:" in finding["message"]
     assert "every configuration it can name" in finding["message"]
+    assert [subject for _, subject in keys(project, "credentials-redirect")] == ["${target}", "${target}"]
 
 
 def test_a_request_without_credentials_or_with_paging_tokens_is_not_reported(project):
