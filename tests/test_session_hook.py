@@ -48,6 +48,14 @@ def test_other_folders_get_nothing(tmp_path):
     assert run_hook(session(tmp_path)) == ""
 
 
+def test_a_folder_name_outside_ascii(tmp_path):
+    folder = tmp_path / "\u0437\u0430\u043a\u0430\u0437 \u00e9"
+    (folder / "src" / "main" / "mule").mkdir(parents=True)
+    data = json.dumps({"cwd": str(folder)}, ensure_ascii=False).encode()
+    done = subprocess.run([sys.executable, str(HOOK)], input=data, capture_output=True, check=True)  # noqa: S603
+    assert b"mule-agent-skills" in done.stdout
+
+
 def test_folder_with_many_subfolders_gets_nothing(tmp_path):
     for index in range(21):
         (tmp_path / f"repo{index}").mkdir()
@@ -67,6 +75,7 @@ COMMANDS = HOOKS_JSON["hooks"]["SessionStart"][0]["hooks"][0]
 CASES = {
     "works": {"python3": "works"},
     "stub": {"python3": "stub", "python": "works"},
+    "broken": {"python3": "broken", "python": "works"},
     "py": {"py": "launcher"},
 }
 

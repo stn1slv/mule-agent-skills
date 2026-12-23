@@ -447,7 +447,7 @@ def test_a_folder_that_others_can_open_is_not_used(app, data_folder):
 
 # The commands of hooks.json, in the layout of the built plugin.
 COMMANDS = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-PYTHONS = ("works", "stub", "missing", "old")
+PYTHONS = ("works", "stub", "missing", "broken", "old")
 
 
 @pytest.fixture
@@ -500,7 +500,9 @@ def test_the_commands_report_a_new_finding_in_both_forms(shell, app, plugin):
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("problem", ["stub", "missing", "old", "crash", "no state folder", "bad input", "off"])
+@pytest.mark.parametrize(
+    "problem", ["stub", "missing", "broken", "old", "crash", "no state folder", "bad input", "off"]
+)
 def test_the_commands_never_fail_and_say_nothing_on_a_problem(shell, problem, app, plugin):
     """In Copilot CLI a hook before the edit that ends with another code denies the edit."""
     env = {}

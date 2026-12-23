@@ -24,19 +24,19 @@ SHELLS = {
     "command": ("command", _git_bash() if WINDOWS else "/bin/sh", ["-c"]),
     "pwsh": ("powershell", shutil.which("pwsh") or "", ["-NoProfile", "-Command"]),
 }
+# On Windows without Git Bash, Claude Code runs "command" in PowerShell (code.claude.com/docs/en/hooks.md).
+SHELLS["command-in-pwsh"] = ("command", *SHELLS["pwsh"][1:])
 if WINDOWS:
     SHELLS["powershell-5.1"] = ("powershell", shutil.which("powershell") or "", ["-NoProfile", "-Command"])
-    # Without Git Bash, Claude Code runs "command" in PowerShell (code.claude.com/docs/en/hooks.md).
-    SHELLS["command-in-pwsh"] = ("command", *SHELLS["pwsh"][1:])
     SHELLS["command-in-powershell-5.1"] = ("command", *SHELLS["powershell-5.1"][1:])
 
 
 def command_line(shell: str, hook: dict[str, str], plugin: Path) -> list[str]:
     """The program and its arguments for a hook of hooks.json. On Windows, Claude Code puts the folder of the plugin
-    in the text: with slashes for Git Bash, with backslashes for PowerShell."""
+    in the text, with slashes for Git Bash and backslashes for PowerShell, and in the environment."""
     key, program, options = SHELLS[shell]
     text = hook[key]
-    if WINDOWS and key == "command":
+    if key == "command" and (WINDOWS or shell != "command"):
         text = text.replace("${CLAUDE_PLUGIN_ROOT}", plugin.as_posix() if shell == "command" else str(plugin))
     return [program, *options, text]
 
@@ -49,8 +49,13 @@ def environment(path: Path, home: Path, **more: str) -> dict[str, str]:
 
 def add_python(folder: Path, name: str, kind: str) -> None:
     """A command with this name. works: this Python. stub: fails like the alias of the Microsoft Store.
+    broken: cannot start.
     old: says that it is Python 3.8. launcher: takes -3 first, like py."""
     folder.mkdir(exist_ok=True)
+    if kind == "broken":
+        (folder / (f"{name}.exe" if WINDOWS else name)).write_bytes(b"#!/no/such/interpreter\n")
+        (folder / (f"{name}.exe" if WINDOWS else name)).chmod(0o755)
+        return
     if WINDOWS and kind == "works":  # an .exe, like an installed Python
         shutil.copy(sys.executable, folder / f"{name}.exe")
         settings = Path(sys.executable).parent.parent / "pyvenv.cfg"
