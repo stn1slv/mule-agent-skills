@@ -16,4 +16,15 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><http:request config-ref="suite-client" method="GET" path="/x"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload as String]" expected="#['ok']"/></munit:validation>
   </munit:test>
+  <!-- the usual status variable is set, and the listener does not read it -->
+  <flow name="own-status"><http:listener config-ref="suite-listener" path="/own"><http:response statusCode="202"/></http:listener><set-variable variableName="httpStatus" value="#[418]"/></flow>
+  <flow name="no-status"><http:listener config-ref="suite-listener" path="/none"/><set-variable variableName="httpStatus" value="#[418]"/></flow>
+  <munit:test name="a-listener-that-does-not-read-the-status-variable">
+    <munit:enable-flow-sources><munit:enable-flow-source value="own-status"/><munit:enable-flow-source value="no-status"/></munit:enable-flow-sources>
+    <munit:execution>
+      <http:request config-ref="suite-client" method="GET" path="/own"/><set-variable variableName="own" value="#[attributes.statusCode]"/>
+      <http:request config-ref="suite-client" method="GET" path="/none"/><set-variable variableName="none" value="#[attributes.statusCode]"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[[vars.own, vars.none]]" expected="#[[202, 200]]"/></munit:validation>
+  </munit:test>
 </mule>
