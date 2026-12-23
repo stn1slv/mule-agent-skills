@@ -12,7 +12,7 @@ A `type` can list several types: `type="HTTP:CONNECTIVITY, HTTP:TIMEOUT"`. Insid
 ## Where handlers live
 
 - A flow can have an `error-handler` at its end. A sub-flow cannot: errors in a sub-flow go to the flow that called it. To handle an error inside a sub-flow, wrap the processors in a `try` scope.
-- A global handler is an `error-handler` with a `name` at the top level of a configuration file. A flow uses it with `<error-handler ref="name"/>`, and `<configuration defaultErrorHandler-ref="name"/>` makes it the default for every flow without its own handler. In a `try` of a sub-flow that a `foreach` calls, a handler used with `ref` can hang on Mule before 4.9.12, see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md).
+- A global handler is an `error-handler` with a `name` at the top level of a configuration file. A flow uses it with `<error-handler ref="name"/>`, and `<configuration defaultErrorHandler-ref="name"/>` makes it the default for every flow without its own handler. In a `try` of a sub-flow that a `foreach` calls, a handler used with `ref` can hang on Mule 4.9.9 to 4.9.11 and maybe later, see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md).
 - An error inside an `async` scope reaches neither of them. Measured on Mule 4.9.22: the caller went on, and neither the flow's own `error-handler` nor the handler of `defaultErrorHandler-ref` ran; the same error outside `async` went to the default handler. The MuleSoft documentation says: "To handle errors in an Async scope, use the Try scope." Put a `try` inside the `async` scope around the work that can fail.
 
 ## Your own error types

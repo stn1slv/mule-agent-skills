@@ -8,7 +8,7 @@
     </on-error-continue>
   </error-handler>
 
-  <!-- A shared handler in a try of a sub-flow that a foreach calls: hangs before Mule 4.9.12. -->
+  <!-- A shared handler in a try of a sub-flow that a foreach calls: hangs on Mule 4.9.9 to 4.9.11. -->
   <sub-flow name="transform-shared">
     <try>
       <ee:transform><ee:variables><ee:set-variable variableName="order"><![CDATA[#[read("not json", "application/json").id]]]></ee:set-variable></ee:variables></ee:transform>
