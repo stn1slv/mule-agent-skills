@@ -3,12 +3,25 @@ import com.mulesoft.mule.framework.api.dsl.xml.Schema;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.TreeSet;
 import org.mule.maven.client.api.model.MavenConfiguration;
+import org.mule.metadata.api.model.ArrayType;
+import org.mule.metadata.api.model.MetadataType;
+import org.mule.metadata.api.model.ObjectType;
+import org.mule.metadata.api.model.UnionType;
+import org.mule.metadata.api.model.VoidType;
 import org.mule.runtime.api.meta.MuleVersion;
+import org.mule.runtime.api.meta.model.ExtensionModel;
+import org.mule.runtime.api.meta.model.HasOutputModel;
+import org.mule.runtime.api.meta.model.operation.OperationModel;
+import org.mule.runtime.api.meta.model.source.SourceModel;
+import org.mule.runtime.api.meta.model.util.IdempotentExtensionWalker;
 
 /**
  * Writes the schemas of the Mule runtime and of connectors, as the Mule Maven plugin generates them. mule_schema.py
  * runs it with the classes of that plugin: OUT RUNTIME FRAMEWORK VERSION REPOSITORY group:artifact:version...
+ * For each connector it also writes output.tsv: what every operation and source returns as payload and attributes.
  */
 class MuleSchemas {
   public static void main(String[] args) throws Exception {
@@ -33,6 +46,7 @@ class MuleSchemas {
               write(out.resolve(plugin[1] + "-" + plugin[2]), schema);
             }
           }
+          writeOutput(out.resolve(plugin[1] + "-" + plugin[2]), model);
         }
       } catch (Exception | LinkageError e) {
         Throwable cause = e;
@@ -41,6 +55,52 @@ class MuleSchemas {
       }
     }
     System.exit(0); // threads of the framework stay alive
+  }
+
+  private static void writeOutput(Path folder, ExtensionModel model) throws Exception {
+    if (!Files.isDirectory(folder)) return; // no schema
+    Set<String> lines = new TreeSet<>();
+    new IdempotentExtensionWalker() {
+      private void add(String name, HasOutputModel component) {
+        String element = model.getXmlDslModel().getPrefix() + ":" + name;
+        MetadataType payload = component.getOutput().getType();
+        MetadataType attributes = component.getOutputAttributes().getType();
+        if (!(payload instanceof VoidType)) lines.add(element + "\tpayload\t" + show(payload, 2));
+        if (!(attributes instanceof VoidType)) lines.add(element + "\tattributes\t" + show(attributes, 2));
+      }
+
+      @Override
+      protected void onOperation(OperationModel operation) {
+        add(operation.getName(), operation);
+      }
+
+      @Override
+      protected void onSource(SourceModel source) {
+        add(source.getName(), source);
+      }
+    }.walk(model);
+    Files.write(folder.resolve("output.tsv"), lines);
+  }
+
+  /**
+   * A type as text. The fields of an object inside an object are left out, except in a message, which has a payload and
+   * attributes. The levels end a type that holds itself.
+   */
+  private static String show(MetadataType type, int levels) {
+    if (type instanceof ArrayType) return "list of " + show(((ArrayType) type).getType(), levels);
+    if (type instanceof UnionType) {
+      return String.join(" or ", ((UnionType) type).getTypes().stream().map(t -> show(t, levels)).toList());
+    }
+    if (type instanceof ObjectType) {
+      var all = ((ObjectType) type).getFields();
+      if (levels < 1 || all.isEmpty()) return "object";
+      Set<String> names = new TreeSet<>();
+      all.forEach(f -> names.add(f.getKey().getName().getLocalPart()));
+      boolean message = names.contains("payload") && names.contains("attributes");
+      return "{" + String.join(", ", all.stream()
+          .map(f -> f.getKey().getName().getLocalPart() + ": " + show(f.getValue(), message ? levels - 1 : 0)).toList()) + "}";
+    }
+    return type.getClass().getSimpleName().replaceAll("^Default|Type$", "").toLowerCase();
   }
 
   private static void write(Path folder, Schema schema) throws Exception {

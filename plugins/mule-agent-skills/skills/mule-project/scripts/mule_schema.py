@@ -5,8 +5,9 @@ Usage:
     python3 mule_schema.py check [FILE...] [--project DIR]
 
 ``describe email:send`` prints the attributes of an element (required ones, allowed values, defaults) and its
-children in their order; ``describe email:`` lists the elements of a namespace. A name without a prefix is a core
-element, such as ``flow``. ``check`` validates configuration files and MUnit suites (default: all of them) as the
+children in their order, and for an operation or a source what it returns: the payload, and the fields of
+``attributes``. ``describe email:`` lists the elements of a namespace. A name without a prefix is a core element, such
+as ``flow``. ``check`` validates configuration files and MUnit suites (default: all of them) as the
 Mule Maven plugin does, by the schemaLocation of each file, and names what is allowed.
 
 The schemas are those of the connector versions in pom.xml. Most connector jars hold none: the Mule Maven plugin
@@ -52,6 +53,13 @@ import mule_validate
 
 CHECK = "mule-schema"
 HERE = Path(__file__).resolve().parent
+OUTPUT = "output.tsv"  # what the operations and sources of a connector return
+# MuleSoft's Maven client fails when the resolver of Maven 3.9.16 stands next to its own older one, which happens where
+# no build has downloaded all jars of the older one. This switch of the client avoids it. It writes a folder .locks into
+# the local repository, so it is only the second try.
+OWN_LOCKS = "-Dmule.maven.client.concurrent.local.repository=true"
+RESOLVER_ERROR = re.compile(r"NameMapper|getCause\(\)")  # the client itself fails while it reports the first one
+NATIVE = "mbcs" if os.name == "nt" else "utf-8"  # what Java reads in an argument file and writes to a pipe
 NAMESPACE = "http://www.mulesoft.org/schema/mule/"
 CORE = NAMESPACE + "core"
 XS = "{http://www.w3.org/2001/XMLSchema}"
@@ -100,7 +108,10 @@ def _failed(project: Path) -> dict[str, str]:
 def missing(project: Path) -> list[Coordinates]:
     """The plugins of pom.xml whose schemas are not there yet and were not tried."""
     out, failed = _output(project), _failed(project)
-    return [p for p in plugins(project) if not (out / f"{p[1]}-{p[2]}").is_dir() and ":".join(p) not in failed]
+    # Without the output file, the folder is from an earlier version of this script.
+    return [
+        p for p in plugins(project) if not (out / f"{p[1]}-{p[2]}" / OUTPUT).is_file() and ":".join(p) not in failed
+    ]
 
 
 def folders(project: Path) -> list[Path]:
@@ -140,7 +151,7 @@ def _run(command: list[str], folder: Path) -> str:
             cwd=folder,
             capture_output=True,
             text=True,
-            encoding="utf-8",
+            encoding=NATIVE,
             errors="replace",
             timeout=120,
             check=False,
@@ -227,7 +238,10 @@ def _class_path(tools: Path, plugin: str, repository: Path) -> list[str]:
         maven = mule_validate.select_maven(folder, None)
     except mule_validate.MavenEnvironmentError as err:
         raise SchemaError(str(err)) from err
-    log = _run([*maven, "-o", "-B", "-X", "-f", str(folder / "pom.xml"), "validate"], folder)
+    # Maven notes for each file from which repository it came, and offline it refuses a file from one that this pom.xml
+    # does not name. With another name for that note it takes every file that is there.
+    tracking = "-Daether.enhancedLocalRepository.trackingFilename=not-used"
+    log = _run([*maven, "-o", "-B", "-X", tracking, "-f", str(folder / "pom.xml"), "validate"], folder)
     realm = re.search(
         r"Populating class realm extension>org\.mule\.tools\.maven:mule-maven-plugin:.*\n((?:.*Included:.*\n)+)", log
     )
@@ -285,6 +299,34 @@ def _lock(out: Path) -> Iterator[None]:
         path.unlink(missing_ok=True)
 
 
+def _generate(
+    needed: list[Coordinates], options: list[str], framework: _Framework, unpacked: tuple[Path, Path], out: Path
+) -> dict[str, str]:
+    """Write the schemas of the plugins into the folder; return the plugins that failed, with the reason."""
+    repository, tools = mule_lint._local_repository(), _tools()
+    arguments = tools / f"arguments-{os.getpid()}"
+    with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
+        words = [*options, str(HERE / "MuleSchemas.java"), part, *map(str, unpacked)]
+        words += [framework.version, str(repository), *(":".join(p) for p in needed)]
+        quoted = ('"' + word.replace("\\", "\\\\").replace('"', '\\"') + '"' for word in words)
+        try:
+            arguments.write_text("\n".join(quoted), encoding=NATIVE)  # too long for a Windows command line
+            log = _run([_java("java"), f"@{arguments}"], tools)
+        except UnicodeEncodeError as err:
+            raise SchemaError(
+                f"Java cannot read this path with the code page of this Windows: {err.object[:300]}"
+            ) from err
+        finally:
+            arguments.unlink(missing_ok=True)
+        # The runtime first: when the script is stopped here, the next call sees which connectors are missing.
+        for folder in sorted(Path(part).iterdir(), key=lambda p: p.name != f"mule-{framework.version}"):
+            if not (out / folder.name).exists():
+                folder.rename(out / folder.name)
+            elif (folder / OUTPUT).is_file():
+                (folder / OUTPUT).replace(out / folder.name / OUTPUT)
+    return dict(line.split(" ", 2)[1:] for line in log.splitlines() if line.startswith("failed "))
+
+
 def prepare(project: Path) -> None:
     """Generate the schemas that are missing. Raises SchemaError when that is not possible here."""
     out = _output(project)
@@ -305,21 +347,10 @@ def prepare(project: Path) -> None:
             jars = _class_path(tools, framework.plugin, repository)
             runtime = _unpack(framework.runtime, tools / framework.runtime.stem)
             implementation = _unpack(framework.implementation, tools / framework.implementation.stem)
-        arguments = tools / f"arguments-{os.getpid()}"
-        with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
-            words = ["-cp", os.pathsep.join(jars), str(HERE / "MuleSchemas.java"), part, str(runtime)]
-            words += [str(implementation), framework.version, str(repository), *(":".join(p) for p in needed)]
-            quoted = ('"' + word.replace("\\", "\\\\").replace('"', '\\"') + '"' for word in words)
-            arguments.write_text("\n".join(quoted), encoding="utf-8")  # too long for a Windows command line
-            try:
-                log = _run([_java("java"), f"@{arguments}"], tools)
-            finally:
-                arguments.unlink(missing_ok=True)
-            # The runtime first: when the script is stopped here, the next call sees which connectors are missing.
-            for folder in sorted(Path(part).iterdir(), key=lambda p: p.name != f"mule-{framework.version}"):
-                if not (out / folder.name).exists():
-                    folder.rename(out / folder.name)
-        failed = dict(line[len("failed ") :].split(" ", 1) for line in log.splitlines() if line.startswith("failed "))
+        java = ["-cp", os.pathsep.join(jars)]
+        failed = _generate(needed, java, framework, (runtime, implementation), out)
+        if any(RESOLVER_ERROR.search(reason) for reason in failed.values()) and os.access(repository, os.W_OK):
+            failed = _generate(needed, [OWN_LOCKS, *java], framework, (runtime, implementation), out)
         if failed and not folders(project):  # not the fault of one connector: try again next time
             raise SchemaError(f"no schema could be generated: {next(iter(failed.values()))[:300]}")
         if failed:
@@ -379,7 +410,12 @@ class Schemas:
         self.source: dict[str, str] = {}  # namespace: the folder that its schema comes from
         self.files: dict[str, str] = {}  # namespace: the name of its file
         self.prefixes: dict[str, str] = {}
+        self.output: dict[str, list[str]] = {}  # element, as _plain writes it: its payload and attributes
         for folder in found:
+            with contextlib.suppress(OSError):
+                for line in (folder / OUTPUT).read_text(encoding="utf-8").splitlines():
+                    name, part, text = line.split("\t")
+                    self.output.setdefault(_plain(name), []).append(f"{part}: {text}")
             for path in sorted(folder.glob("*.xsd")):
                 self._read(path, folder.name)
 
@@ -595,6 +631,9 @@ class Schemas:
         inner = [line for part in self.children(element) for line in self._describe_part(part, depth + 2)]
         if inner:
             lines += [f"{pad}  child elements, in this order:", *inner]
+        returned = [] if element.parent or depth else self.output.get(_plain(self.shown(element)), [])
+        if returned:
+            lines += ["  returns:", *(f"    {line}" for line in sorted(returned))]
         return lines
 
     def _describe_part(self, part: Particle, depth: int) -> list[str]:
@@ -666,6 +705,11 @@ def _family(name: str) -> str:
 def _key(name: str) -> tuple[str, str]:
     space, _, local = name.partition(" ")
     return space, local
+
+
+def _plain(name: str) -> str:
+    """The extension model calls an operation bulkInsert, its element is bulk-insert."""
+    return name.replace("-", "").lower()
 
 
 def _prefix(space: str) -> str:

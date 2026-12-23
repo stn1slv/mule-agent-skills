@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared" / "scripts"))
 import mule_lint
 import mule_schema
+import mule_validate
 
 NS = "http://www.mulesoft.org/schema/mule/"
 HEAD = (
@@ -288,3 +290,113 @@ def test_a_tools_folder_that_others_can_change_is_not_used(project, tmp_path):
     folder.chmod(0o777)
     with pytest.raises(mule_schema.SchemaError, match="open to others"):
         mule_schema._tools()
+
+
+@pytest.fixture
+def fake_framework(project, tmp_path, monkeypatch):
+    """The parts of the Mule Maven plugin, without Java: each test says what the Java program does."""
+    framework = mule_schema._Framework("4.10.3", "4.13.0", tmp_path / "runtime.zip", tmp_path / "framework.zip")
+    monkeypatch.setattr(mule_schema, "_framework", lambda _: framework)
+    monkeypatch.setattr(mule_schema, "_class_path", lambda *_: ["plugin.jar"])
+    monkeypatch.setattr(mule_schema, "_unpack", lambda _, target: target)
+    monkeypatch.setattr(mule_schema, "_java", lambda name: name)
+    return project
+
+
+def java_program(monkeypatch: pytest.MonkeyPatch, works: Callable[[list[str]], bool]) -> list[list[str]]:
+    """Stands for MuleSchemas.java: writes a schema when works(arguments) is true. Returns the arguments it got."""
+    calls = []
+
+    def run(command, _):
+        words = [line.strip('"') for line in Path(command[1][1:]).read_text(encoding="utf-8").splitlines()]
+        calls.append(words)
+        plugin = words[-1].split(":")
+        if not works(words):
+            return f"failed {words[-1]} Unknown NameMapper name: 'gaecv'\n"
+        folder = Path(words[next(i for i, w in enumerate(words) if w.endswith("MuleSchemas.java")) + 1])
+        for name in ("mule-4.13.0", f"{plugin[1]}-{plugin[2]}"):
+            (folder / name).mkdir()
+        (folder / name / mule_schema.OUTPUT).touch()
+        return ""
+
+    monkeypatch.setattr(mule_schema, "_run", run)
+    return calls
+
+
+def test_a_second_try_uses_the_locks_of_the_maven_client(fake_framework, tmp_path, monkeypatch):
+    """A new connector next to schemas that are there: the first try fails where jars of the resolver are missing."""
+    add_plugin(fake_framework, tmp_path / "repository", ("com.example", "chat-connector", "2.0.0"))
+    calls = java_program(monkeypatch, lambda words: mule_schema.OWN_LOCKS in words)
+    mule_schema.prepare(fake_framework)
+    assert [mule_schema.OWN_LOCKS in words for words in calls] == [False, True]
+    assert (fake_framework / "target/mule-agent-skills/schemas/chat-connector-2.0.0").is_dir()
+    assert not mule_schema._failed(fake_framework)
+
+
+def test_the_local_repository_is_not_changed_when_the_first_try_works(fake_framework, tmp_path, monkeypatch):
+    add_plugin(fake_framework, tmp_path / "repository", ("com.example", "chat-connector", "2.0.0"))
+    calls = java_program(monkeypatch, lambda _: True)
+    mule_schema.prepare(fake_framework)
+    assert [mule_schema.OWN_LOCKS in words for words in calls] == [False]
+
+
+def test_maven_takes_the_plugin_from_any_repository(project, tmp_path, monkeypatch):
+    """A plugin that came from a repository which only the project names is refused offline without this option."""
+    commands = []
+
+    def run(command, _):
+        commands.append(command)
+        return ""
+
+    monkeypatch.setattr(mule_validate, "select_maven", lambda *_: ["mvn"])
+    monkeypatch.setattr(mule_schema, "_run", run)
+    with pytest.raises(mule_schema.SchemaError):
+        mule_schema._class_path(tmp_path, "4.10.3", tmp_path)
+    assert any(word.startswith("-Daether.enhancedLocalRepository.trackingFilename=") for word in commands[0])
+
+
+def test_describe_shows_what_an_operation_returns(project):
+    """The connector names the operation sendAll, its element is send-all."""
+    folder = project / "target/mule-agent-skills/schemas/mail-connector-1.0.0"
+    text = "mail:send\tpayload\tlist of {payload: string}\nmail:send\tattributes\t{sentAt: datetime}\n"
+    (folder / mule_schema.OUTPUT).write_text(text, encoding="utf-8")
+    lines = described(project, "mail:send").splitlines()
+    start = lines.index("  returns:")
+    assert lines[start + 1 :] == ["    attributes: {sentAt: datetime}", "    payload: list of {payload: string}"]
+    assert mule_schema._plain("mail:sendAll") == mule_schema._plain("mail:send-all")
+
+
+def test_schemas_of_an_earlier_version_get_the_output_too(fake_framework, monkeypatch):
+    """A folder without the output file is made again; its schema stays."""
+    folder = fake_framework / "target/mule-agent-skills/schemas/mail-connector-1.0.0"
+    assert mule_schema.missing(fake_framework) == [("com.example", "mail-connector", "1.0.0")]
+    java_program(monkeypatch, lambda _: True)
+    mule_schema.prepare(fake_framework)
+    assert (folder / "mule-mail.xsd").is_file()
+    assert (folder / mule_schema.OUTPUT).is_file()
+    assert not mule_schema.missing(fake_framework)
+
+
+def test_a_path_that_java_cannot_read_is_named(fake_framework, tmp_path, monkeypatch):
+    """Windows with a western code page and a folder with Cyrillic letters."""
+    add_plugin(fake_framework, tmp_path / "repository", ("com.example", "chat-connector", "2.0.0"))
+    monkeypatch.setattr(mule_schema, "NATIVE", "cp1252")
+    monkeypatch.setattr(mule_schema, "_class_path", lambda *_: ["\u043f\u0440\u043e\u0435\u043a\u0442.jar"])
+    java_program(monkeypatch, lambda _: True)
+    with pytest.raises(mule_schema.SchemaError, match="code page"):
+        mule_schema.prepare(fake_framework)
+
+
+def test_another_error_gets_no_second_try(fake_framework, tmp_path, monkeypatch):
+    """The second try writes into the local repository, so it is only for the error that it helps against."""
+    add_plugin(fake_framework, tmp_path / "repository", ("com.example", "old-connector", "1.0.0"))
+    calls = []
+
+    def run(command, _):
+        calls.append(command)
+        return "failed com.example:old-connector:1.0.0 Extension 'Old' does not support Java 17\n"
+
+    monkeypatch.setattr(mule_schema, "_run", run)
+    mule_schema.prepare(fake_framework)
+    assert len(calls) == 1
+    assert "Java 17" in mule_schema._failed(fake_framework)["com.example:old-connector:1.0.0"]

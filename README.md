@@ -100,7 +100,7 @@ Most connector jars do not contain the XML schema, so an agent has to guess how 
 python3 <skill folder>/scripts/mule_schema.py describe email:send --project .
 ```
 
-It prints the attributes, the allowed values and the child elements in their order. The `mule-flows` skill tells the agent to use it, and you can run it yourself.
+It prints the attributes, the allowed values and the child elements in their order. For an operation or a source it also prints what comes back: the payload and the fields of `attributes`. The `mule-flows` skill tells the agent to use it, and you can run it yourself.
 
 The script uses the Mule Maven plugin to generate the schemas. It needs version 4.10 or later of `mule-maven-plugin` in the local Maven repository. Your project can use an older one. The script downloads nothing: if the plugin is missing, it says so, and the other checks work as before.
 

@@ -68,8 +68,10 @@ Keep the change small. Put every element in the order its schema requires: the r
 
 When you are not sure how to write an element of a connector, ask for its attributes, allowed values and children instead of guessing or unpacking the connector's jar. The answer comes from the schema of the version in `pom.xml`. `email:` lists all elements of a namespace. The first call takes about ten seconds.
 
+For an operation or a source, the answer ends with what it returns: the payload and the names of the fields in `attributes`. Ask for them before a flow or a mock reads a field of `attributes` that the references do not name. A wrong name is null at runtime, and a test whose mock has the same wrong name still passes.
+
 ```
-python3 <skill-dir>/scripts/mule_schema.py describe email:send email:listener-imap --project .
+python3 <skill-dir>/scripts/mule_schema.py describe email:send sftp:list --project .
 ```
 
 When the task needs DataWeave scripts and `.dwl` modules, MUnit tests, new projects, `pom.xml` or property files, load the matching related skill above before you write them.
