@@ -528,13 +528,17 @@ def _repository_hint(output: str) -> str:
     return "".join(hints)
 
 
+def _split_options(options: str, *, windows: bool) -> list[str]:
+    """The options of MAVEN_OPTS. On Windows only " is a quote, and a backslash is part of a path."""
+    if not windows:
+        return shlex.split(options)
+    return [option.replace('"', "") for option in re.findall(r'(?:"[^"]*"|[^\s"])+', options)]
+
+
 def _local_repository() -> Path:
     """Maven's local repository: -Dmaven.repo.local in MAVEN_OPTS, else ~/.m2/repository."""
-    options = os.environ.get("MAVEN_OPTS", "")
-    if os.name == "nt":  # a backslash is part of the path there
-        options = options.replace("\\", "\\\\")
     with contextlib.suppress(ValueError):  # unbalanced quotes
-        for option in shlex.split(options):
+        for option in _split_options(os.environ.get("MAVEN_OPTS", ""), windows=os.name == "nt"):
             if option.startswith("-Dmaven.repo.local="):
                 return Path(option.split("=", 1)[1]).expanduser()
     return Path.home() / ".m2" / "repository"
