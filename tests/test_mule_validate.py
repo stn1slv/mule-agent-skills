@@ -296,6 +296,7 @@ def test_model_checks_are_never_skipped_by_inherited_settings(project, monkeypat
     monkeypatch.setattr(mule_validate, "_run", run)
     validate(project)
     assert "-DskipAST=false" in commands[-1]
+    assert "-Dorg.slf4j.simpleLogger.showDateTime=false" in commands[-1]
     assert "-DskipASTValidation=false" in commands[-1]
     assert "-DskipValidation=false" in commands[-1]
 

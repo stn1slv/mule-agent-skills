@@ -88,8 +88,14 @@ MODEL_FILE = Path("target", "META-INF", "mule-artifact", "artifact.ast")
 # The build directory can be renamed (<build><directory>), so look in every first-level folder.
 MODEL_GLOB = "*/META-INF/mule-artifact/artifact.ast"
 PACKAGING_BANNER = re.compile(r"^\[INFO\] -+\[ ([\w.-]+) \]-+\s*$", re.MULTILINE)
-# Passed to every Maven command, so profiles activated by these properties match in all of them.
-FORCED_PROPERTIES = ("-DskipAST=false", "-DskipASTValidation=false", "-DskipValidation=false")
+# Passed to every Maven command, so profiles activated by these properties match in all of them. The last one: with a
+# time in front of each line (MAVEN_OPTS), the scripts recognised no line and said that no test ran.
+FORCED_PROPERTIES = (
+    "-DskipAST=false",
+    "-DskipASTValidation=false",
+    "-DskipValidation=false",
+    "-Dorg.slf4j.simpleLogger.showDateTime=false",
+)
 REFUSED = "this check validates Mule applications; the plugin does not validate the model of a mule-plugin"
 TIMEOUT_SECONDS = 900
 MESSAGE_LIMIT = 1000
