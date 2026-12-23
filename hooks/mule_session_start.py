@@ -48,7 +48,7 @@ def is_mule_project(folder: Path) -> bool:
 
 
 def main() -> int:
-    raw = sys.stdin.read()
+    raw = sys.stdin.buffer.read()  # UTF-8, whatever the code page of Windows is
     try:
         data = json.loads(raw) if raw.strip() else {}
     except ValueError:

@@ -7,12 +7,13 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.hook_shells import SHELLS, WINDOWS, add_python, command_line, environment
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures" / "hooks"
@@ -181,8 +182,8 @@ def test_one_edit_in_two_applications(app):
     for folder, name in ((app, "new.xml"), (other, "stock.xml")):
         write(folder, name, f'<flow name="f">{GET.format("nowhere")}</flow>')
     text = after(*files)
-    assert f"{app}/src/main/mule/new.xml:2 [config-ref]" in text  # the session runs in a folder below
-    assert f"{other}/src/main/mule/stock.xml:2 [config-ref]" in text
+    assert f"{app.as_posix()}/src/main/mule/new.xml:2 [config-ref]" in text  # the session runs in a folder below
+    assert f"{other.as_posix()}/src/main/mule/stock.xml:2 [config-ref]" in text
 
 
 def test_paths_are_shown_relative_to_the_folder_of_the_session(app):
@@ -430,11 +431,12 @@ def test_the_state_holds_no_text_of_the_application_and_old_ones_are_deleted(app
     before(app / "src/main/mule/orders.xml")
     [state] = [path for path in states.iterdir() if path != other]
     assert "old-missing" not in state.read_text(encoding="utf-8")
-    assert state.stat().st_mode & 0o777 == 0o600
+    assert WINDOWS or state.stat().st_mode & 0o777 == 0o600
     assert not old.exists()
     assert other.exists()
 
 
+@pytest.mark.skipif(WINDOWS, reason="Windows has no such mode; the folder is in the profile of the user")
 def test_a_folder_that_others_can_open_is_not_used(app, data_folder):
     (data_folder / "edit-check").mkdir(parents=True, mode=0o755)
     file = app / "src/main/mule/orders.xml"
@@ -443,16 +445,28 @@ def test_a_folder_that_others_can_open_is_not_used(app, data_folder):
     assert not list((data_folder / "edit-check").iterdir())
 
 
+@pytest.mark.parametrize("failures", [2, 9])
+def test_a_state_file_that_another_hook_has_open(failures, app, data_folder, monkeypatch):
+    """Windows refuses to replace an open file. The finding is shown even when it stays open."""
+    file = app / "src/main/mule/orders.xml"
+    before(file)
+    write(app, "orders.xml", f'<flow name="orders">{GET.format("nowhere")}</flow>')
+    replace, calls = os.replace, []
+
+    def refuse(source: str, target: Path) -> None:
+        calls.append(source)
+        if len(calls) <= failures:
+            raise PermissionError
+        replace(source, target)
+
+    monkeypatch.setattr(hook.os, "replace", refuse)
+    assert "'nowhere'" in after(file)
+    assert len(list((data_folder / "edit-check").iterdir())) == 1  # no temporary file is left
+
+
 # The commands of hooks.json, in the layout of the built plugin.
 COMMANDS = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-SHELLS = {"command": ["/bin/sh", "-c"], "powershell": [shutil.which("pwsh") or "pwsh", "-NoProfile", "-Command"]}
-PYTHONS = {
-    "works": f'exec "{sys.executable}" "$@"',
-    "stub": "echo 'Python was not found' >&2; exit 1",  # like the Windows Store alias
-    "missing": None,
-    "old": f'exec "{sys.executable}" -c "import sys; sys.version_info = (3, 8); sys.argv = sys.argv[1:]; '
-    'import runpy; runpy.run_path(sys.argv[0], run_name=\'__main__\')" "$@"',
-}
+PYTHONS = ("works", "stub", "missing", "broken", "old")
 
 
 @pytest.fixture
@@ -468,25 +482,22 @@ def plugin(tmp_path):
 def run_command(
     shell: str, name: str, file: Path, plugin: Path, python: str = "works", **env: str
 ) -> subprocess.CompletedProcess[str]:
-    if shell == "powershell" and not shutil.which("pwsh"):
-        pytest.skip("pwsh is not installed")
+    if not SHELLS[shell][1]:
+        pytest.skip(f"the shell for {shell} is not installed")
     folder = plugin.parent / f"bin-{python}"
-    folder.mkdir(exist_ok=True)
-    body = PYTHONS[python]
-    if body:
-        (folder / "python3").write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
-        (folder / "python3").chmod(0o755)
+    if python != "missing" and not folder.exists():
+        add_python(folder, "python3", python)
     data = {"hook_event_name": name, "session_id": "s1", "cwd": str(file.parent), "tool_input": {"path": str(file)}}
     [group] = COMMANDS[name]
     assert (group["matcher"], group["hooks"][0]["timeout"]) == ("Edit|Write", 10)
     variables = {"CLAUDE_PLUGIN_ROOT": str(plugin), "CLAUDE_PLUGIN_DATA": str(plugin.parent / "data")}
     return subprocess.run(  # noqa: S603  # the hook command of this repository, in a fixed shell
-        [*SHELLS[shell], group["hooks"][0][shell]],
+        command_line(shell, group["hooks"][0], plugin),
         input=env.pop("stdin", json.dumps(data)),
         capture_output=True,
         text=True,
         check=False,
-        env={"PATH": str(folder), "HOME": str(plugin.parent), **variables, **env},
+        env=environment(folder, plugin.parent, **{**variables, **env}),
     )
 
 
@@ -508,7 +519,9 @@ def test_the_commands_report_a_new_finding_in_both_forms(shell, app, plugin):
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-@pytest.mark.parametrize("problem", ["stub", "missing", "old", "crash", "no state folder", "bad input", "off"])
+@pytest.mark.parametrize(
+    "problem", ["stub", "missing", "broken", "old", "crash", "no state folder", "bad input", "off"]
+)
 def test_the_commands_never_fail_and_say_nothing_on_a_problem(shell, problem, app, plugin):
     """In Copilot CLI a hook before the edit that ends with another code denies the edit."""
     env = {}
@@ -530,6 +543,7 @@ def test_the_commands_never_fail_and_say_nothing_on_a_problem(shell, problem, ap
 
 def test_parallel_hooks_leave_a_whole_state(app, plugin):
     file = app / "src/main/mule/orders.xml"
+    add_python(plugin.parent / "bin-works", "python3", "works")
     for name in ("PreToolUse", "PostToolUse"):
         with ThreadPoolExecutor(6) as pool:
             runs = list(pool.map(lambda _, event_name=name: run_command("command", event_name, file, plugin), range(6)))

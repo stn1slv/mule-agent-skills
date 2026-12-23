@@ -102,9 +102,13 @@ def _save(path: Path, state: dict[str, Any], *, replace: bool) -> None:
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         json.dump(state, file)
     if replace or not path.exists():
-        os.replace(name, path)
-    else:
-        os.unlink(name)
+        for wait in (0.02, 0.1, 0.3, 0.0):
+            try:
+                os.replace(name, path)
+                return
+            except PermissionError:  # noqa: PERF203  # Windows, while another hook has the file open
+                time.sleep(wait)
+    os.unlink(name)
 
 
 def _delete_old(states: Path) -> None:
