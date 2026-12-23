@@ -282,6 +282,7 @@ def test_a_new_connector_without_a_schema_is_told_and_the_others_are_described(p
     assert "Some schemas are missing: the local Maven repository has no mule-maven-plugin 4.10 or later" in shown.err
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no such permissions; the temporary folder is the user's own")
 def test_a_tools_folder_that_others_can_change_is_not_used(project, tmp_path):
     folder = mule_schema._tools()
     folder.chmod(0o777)
