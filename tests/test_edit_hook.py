@@ -445,6 +445,25 @@ def test_a_folder_that_others_can_open_is_not_used(app, data_folder):
     assert not list((data_folder / "edit-check").iterdir())
 
 
+@pytest.mark.parametrize("failures", [2, 9])
+def test_a_state_file_that_another_hook_has_open(failures, app, data_folder, monkeypatch):
+    """Windows refuses to replace an open file. The finding is shown even when it stays open."""
+    file = app / "src/main/mule/orders.xml"
+    before(file)
+    write(app, "orders.xml", f'<flow name="orders">{GET.format("nowhere")}</flow>')
+    replace, calls = os.replace, []
+
+    def refuse(source: str, target: Path) -> None:
+        calls.append(source)
+        if len(calls) <= failures:
+            raise PermissionError
+        replace(source, target)
+
+    monkeypatch.setattr(hook.os, "replace", refuse)
+    assert "'nowhere'" in after(file)
+    assert len(list((data_folder / "edit-check").iterdir())) == 1  # no temporary file is left
+
+
 # The commands of hooks.json, in the layout of the built plugin.
 COMMANDS = json.loads((ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
 PYTHONS = ("works", "stub", "missing", "broken", "old")
