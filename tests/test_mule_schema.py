@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -175,6 +176,42 @@ def test_check_names_what_is_allowed(project, body, message):
 def test_a_right_file_and_a_connector_without_a_schema_have_no_finding(project):
     write(project, '<flow name="a"><gone:read x="1"><gone:y/></gone:read><mail:send to="a"><note/></mail:send></flow>')
     assert texts(project) == []
+
+
+@needs_java
+def test_the_files_are_named_as_they_were_given(project, monkeypatch):
+    write(project, '<flow name="a"><mail:send/></flow>')
+    monkeypatch.chdir(project)
+    relative = Path("src/main/mule/a.xml")
+    found = mule_schema.check(project, [relative])
+    assert found is not None
+    assert {file for file, _, _ in found} == {relative}
+
+
+@needs_java
+def test_a_schema_of_another_vendor_is_not_judged(project):
+    beans = "http://www.springframework.org/schema/beans"
+    location = f"{beans} {beans}/spring-beans-current.xsd {NS}core {NS}core/current/mule.xsd"
+    head = HEAD.replace(f"{NS}core {NS}core/current/mule.xsd", location).replace("<mule ", f'<mule xmlns:s="{beans}" ')
+    write(project, '<s:beans/><flow name="a"/>', head)
+    assert texts(project) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shell script stands for Maven")
+def test_no_program_starts_in_the_folder_of_the_project(project, tmp_path, monkeypatch):
+    """Maven reads .mvn/jvm.config of the folder where it starts."""
+    folders = tmp_path / "folders"
+    maven = tmp_path / "bin" / "mvn"
+    maven.parent.mkdir()
+    maven.write_text(f'#!/bin/sh\npwd >> "{folders}"\necho "Apache Maven 3.9.9"\n', encoding="utf-8")
+    maven.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{maven.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.chdir(project)
+    with pytest.raises(mule_schema.SchemaError, match="did not list the classes"):
+        mule_schema._class_path(mule_schema._tools(), "4.10.3", tmp_path / "repository")
+    started = folders.read_text(encoding="utf-8").split()
+    assert len(started) == 2
+    assert not any(project.resolve() in (path, *path.parents) for path in map(Path, started))
 
 
 @needs_java

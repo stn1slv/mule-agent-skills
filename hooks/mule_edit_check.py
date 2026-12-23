@@ -195,7 +195,8 @@ class Check:
         if not waiting:
             return []
         self.schema["waiting"] = sorted(waiting)
-        if mule_schema.missing(self.app):
+        incomplete = bool(mule_schema.missing(self.app))
+        if incomplete:
             prepare_schemas(self.app)
         try:
             found = mule_schema.check(self.app, [self.app / file for file in sorted(waiting)], SCHEMA_SECONDS)
@@ -203,17 +204,20 @@ class Check:
             return []
         if found is None:
             return []
-        self.schema["waiting"] = []
+        if not incomplete:  # else check these files again when every schema is there
+            self.schema["waiting"] = []
         lint = {(f.file, f.line) for f in self.findings if f.rule in ("schema", "xml")}  # its advice is better
         shown = []
         for file in sorted(waiting):
             errors = [(line, text) for path, line, text in found if path == self.app / file]
             told = Counter(old["told"].get(file, []))
+            # An error that the lint also reports on that line can hide another one, so it does not count as told.
+            errors = [(line, text) for line, text in errors if (file, line) not in lint]
             self.schema["told"][file] = [_key("schema", text) for _, text in errors]
             for line, text in errors:
                 key = _key("schema", text)
                 told[key] -= 1
-                if told[key] < 0 and (file, line) not in lint:
+                if told[key] < 0:
                     shown.append((True, f"error {shown_app}{file}:{line} [schema] {text[:MAX_MESSAGE]}"))
         return shown
 

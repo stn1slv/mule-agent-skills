@@ -556,7 +556,9 @@ def test_parallel_hooks_leave_a_whole_state(app, plugin):
 
 
 @needs_java
-def test_an_error_against_the_schemas_is_told_once_and_later_when_they_were_not_there(app, monkeypatch, tmp_path):
+def test_an_error_against_the_schemas_is_told_once_and_later_when_they_were_not_there(
+    app, data_folder, monkeypatch, tmp_path
+):
     started: list[Path] = []
     monkeypatch.setattr(hook, "prepare_schemas", started.append)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
@@ -581,6 +583,12 @@ def test_an_error_against_the_schemas_is_told_once_and_later_when_they_were_not_
     assert "[schema] <flow> needs the attribute name." in "\n".join(lines)
     assert started == [app]
     assert after(second) == ""
+    add_plugin(app, tmp_path / "repository", connector, ("com.example", "gone-connector", "1.0.0"))
+    second.write_text(f'{HEAD}\n<flow name="b"><gone:x/></flow>\n</mule>', encoding="utf-8")
+    assert after(second) == ""
+    assert started == [app, app]
+    [state] = (path for path in data_folder.rglob("*.json"))
+    assert json.loads(state.read_text(encoding="utf-8"))["schema"]["waiting"] == ["src/main/mule/second.xml"]
 
 
 @needs_java

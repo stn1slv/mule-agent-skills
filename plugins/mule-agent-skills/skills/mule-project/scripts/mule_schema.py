@@ -132,10 +132,20 @@ def _java(name: str) -> str:
     return found
 
 
-def _run(command: list[str], timeout: int = 120) -> str:
+def _run(command: list[str], folder: Path, timeout: int = 120) -> str:
+    """Run Java or Maven in a folder of this script. Never in the project: Maven reads .mvn/jvm.config of the folder
+    where it starts, so an untrusted project could run code."""
     try:
         done = subprocess.run(  # noqa: S603  # Java or Maven with arguments of this script
-            command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False
+            command,
+            cwd=folder,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+            creationflags=0x08000000 if os.name == "nt" else 0,  # CREATE_NO_WINDOW
         )
     except (OSError, subprocess.TimeoutExpired) as err:
         raise SchemaError(f"{Path(command[0]).name} did not run: {err}") from err
@@ -147,12 +157,21 @@ def _run(command: list[str], timeout: int = 120) -> str:
 
 def _unpack(archive: Path, target: Path) -> Path:
     if not target.is_dir():
-        part = Path(tempfile.mkdtemp(prefix="part-", dir=target.parent))
-        with zipfile.ZipFile(archive) as file:
+        with _part(target) as part, zipfile.ZipFile(archive) as file:
             file.extractall(part)  # from the local Maven repository; extractall refuses paths outside
+    return next((lib.parent for lib in target.glob("*/lib")), target)  # the archive has one folder at its top
+
+
+@contextlib.contextmanager
+def _part(target: Path) -> Iterator[Path]:
+    """A new folder that becomes the target when the block ends without an error, and is deleted otherwise."""
+    part = Path(tempfile.mkdtemp(prefix="part-", dir=target.parent))
+    try:
+        yield part
         with contextlib.suppress(OSError):  # another process was faster
             part.rename(target)
-    return next((lib.parent for lib in target.glob("*/lib")), target)  # the archive has one folder at its top
+    finally:
+        shutil.rmtree(part, ignore_errors=True)
 
 
 @dataclass
@@ -209,7 +228,7 @@ def _class_path(tools: Path, plugin: str, repository: Path) -> list[str]:
         maven = mule_validate.select_maven(folder, None)
     except mule_validate.MavenEnvironmentError as err:
         raise SchemaError(str(err)) from err
-    log = _run([*maven, "-o", "-B", "-X", "-f", str(folder / "pom.xml"), "validate"])
+    log = _run([*maven, "-o", "-B", "-X", "-f", str(folder / "pom.xml"), "validate"], folder)
     realm = re.search(
         r"Populating class realm extension>org\.mule\.tools\.maven:mule-maven-plugin:.*\n((?:.*Included:.*\n)+)", log
     )
@@ -226,7 +245,7 @@ def _class_path(tools: Path, plugin: str, repository: Path) -> list[str]:
         if artifact == "maven-resolver-supplier":
             own = repository.joinpath(*group.split(".")).glob(f"maven-resolver-*/{version}/*-{version}.jar")
             jars[:0] = sorted(map(str, own))
-    home = re.search(r"Maven home: (.+)|maven\.home[ =]+(\S.*)", _run([*maven, "-v"]))
+    home = re.search(r"Maven home: (.+)|maven\.home[ =]+(\S.*)", _run([*maven, "-v"], folder))
     if home:
         jars += sorted(map(str, Path((home[1] or home[2]).strip(), "lib").glob("*.jar")))
     _write(saved, json.dumps(jars))
@@ -237,7 +256,13 @@ def _write(path: Path, text: str) -> None:
     handle, name = tempfile.mkstemp(prefix="part-", dir=path.parent)
     with os.fdopen(handle, "w", encoding="utf-8") as file:
         file.write(text)
-    os.replace(name, path)
+    for wait in (0.02, 0.1, 0.3, 0.0):
+        try:
+            os.replace(name, path)
+            return
+        except PermissionError:  # noqa: PERF203  # Windows, while another process has the file open
+            time.sleep(wait)
+    os.unlink(name)
 
 
 @contextlib.contextmanager
@@ -277,9 +302,11 @@ def prepare(project: Path) -> None:
             raise SchemaError("pom.xml names no Mule plugin that is in the local Maven repository")
         repository, tools = mule_lint._local_repository(), _tools()
         framework = _framework(repository)
-        jars = _class_path(tools, framework.plugin, repository)
-        runtime = _unpack(framework.runtime, tools / framework.runtime.stem)
-        implementation = _unpack(framework.implementation, tools / framework.implementation.stem)
+        with _lock(tools):  # sessions of other projects use the same folder
+            jars = _class_path(tools, framework.plugin, repository)
+            runtime = _unpack(framework.runtime, tools / framework.runtime.stem)
+            implementation = _unpack(framework.implementation, tools / framework.implementation.stem)
+            _classes(tools)
         arguments = tools / f"arguments-{os.getpid()}"
         with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
             words = ["-cp", os.pathsep.join(jars), str(HERE / "MuleSchemas.java"), part, str(runtime)]
@@ -287,10 +314,11 @@ def prepare(project: Path) -> None:
             quoted = ('"' + word.replace("\\", "\\\\").replace('"', '\\"') + '"' for word in words)
             arguments.write_text("\n".join(quoted), encoding="utf-8")  # too long for a Windows command line
             try:
-                log = _run([_java("java"), f"@{arguments}"])
+                log = _run([_java("java"), f"@{arguments}"], tools)
             finally:
                 arguments.unlink(missing_ok=True)
-            for folder in Path(part).iterdir():
+            # The runtime last: a hook that finds it takes the schemas of the connectors as complete.
+            for folder in sorted(Path(part).iterdir(), key=lambda p: p.name == f"mule-{framework.version}"):
                 if not (out / folder.name).exists():
                     folder.rename(out / folder.name)
         failed = dict(line[len("failed ") :].split(" ", 1) for line in log.splitlines() if line.startswith("failed "))
@@ -298,7 +326,6 @@ def prepare(project: Path) -> None:
             raise SchemaError(f"no schema could be generated: {next(iter(failed.values()))[:300]}")
         if failed:
             _write(out / "failed.json", json.dumps({**_failed(project), **failed}, indent=1))
-        _classes(tools)
 
 
 def _classes(tools: Path) -> Path:
@@ -306,10 +333,8 @@ def _classes(tools: Path) -> Path:
     source = HERE / "SchemaCheck.java"
     target = tools / f"classes-{hash_of(source)}"
     if not target.is_dir():
-        part = tempfile.mkdtemp(prefix="part-", dir=tools)
-        _run([_java("javac"), "-d", part, str(source)])
-        with contextlib.suppress(OSError):
-            Path(part).rename(target)
+        with _part(target) as part:
+            _run([_java("javac"), "-d", str(part), str(source)], tools)
     return target
 
 
@@ -354,6 +379,7 @@ class Schemas:
         self.members: dict[tuple[str, str], list[Element]] = {}
         self.space: dict[ET.Element, str] = {}
         self.source: dict[str, str] = {}  # namespace: the folder that its schema comes from
+        self.files: dict[str, str] = {}  # namespace: the name of its file
         self.prefixes: dict[str, str] = {}
         for folder in found:
             for path in sorted(folder.glob("*.xsd")):
@@ -386,6 +412,7 @@ class Schemas:
             return
         space = root.get("targetNamespace", "")
         self.source.setdefault(space, folder)
+        self.files.setdefault(space, path.name)
         self.prefixes.setdefault(space, _prefix(space))
         for node in root.iter():
             self.space[node] = space
@@ -657,18 +684,21 @@ def check(project: Path, files: list[Path], timeout: int = 60) -> list[tuple[Pat
     found = folders(project)
     if not found:
         return None
+    tools = _tools()
+    given = {str(file.resolve()): file for file in files}  # Java starts in another folder
     output = _run(
         [
             _java("java"),
             "-XX:TieredStopAtLevel=1",
             "-Dfile.encoding=UTF-8",
             "-cp",
-            str(_classes(_tools())),
+            str(_classes(tools)),
             "SchemaCheck",
             *map(str, found),
             "--",
-            *map(str, files),
+            *given,
         ],
+        tools,
         timeout=timeout,
     )
     rows = [line.split("\t", 2) for line in output.splitlines() if line.count("\t") >= 2]
@@ -677,29 +707,29 @@ def check(project: Path, files: list[Path], timeout: int = 60) -> list[tuple[Pat
     schemas = Schemas(found)
     result = []
     for file in dict.fromkeys(row[0] for row in rows):
-        unlocated = _missing_locations(Path(file), schemas)
+        unlocated = _missing_locations(given[file], schemas)
         if unlocated:
             pairs = " ".join(f"{space} {url}" for space, url in unlocated.items())
-            result.append((Path(file), 1, f"Mule refuses the file: add to xsi:schemaLocation: {pairs}"))
+            result.append((given[file], 1, f"Mule refuses the file: add to xsi:schemaLocation: {pairs}"))
         own = [(int(line), message) for name, line, message in rows if name == file]
         own = [(line, message) for line, message in own if not any(f'"{s}":' in message[:300] for s in unlocated)]
         values = {line for line, message in own if _BAD_VALUE.match(message)}
         for line, message in own:
             if not (line in values and _VALUE_ALONE.match(message)):
-                result.append((Path(file), line, explain(message, schemas)))
+                result.append((given[file], line, explain(message, schemas)))
     return result
 
 
 def _missing_locations(file: Path, schemas: Schemas) -> dict[str, str]:
     """The namespaces of the file that xsi:schemaLocation does not name, with their URL. Mule refuses every element
     of such a namespace."""
-    text = file.read_text(encoding="utf-8", errors="replace")
+    text = re.sub(r"<!--.*?-->", "", file.read_text(encoding="utf-8", errors="replace"), flags=re.DOTALL)
     located = {word for value in re.findall(r"schemaLocation\s*=\s*[\"']([^\"']*)", text) for word in value.split()}
     missing = {}
     for prefix, space in re.findall(r"xmlns(?::([\w.-]+))?\s*=\s*[\"']([^\"']+)", text):
         used = re.search(rf"<{re.escape(prefix)}:" if prefix else r"<\w+[\s>/]", text)
         if used and space in schemas.source and space not in located:
-            name = "mule.xsd" if space == CORE else f"mule-{_prefix(space).rstrip(':')}.xsd"
+            name = "mule.xsd" if space == CORE else schemas.files[space]
             missing[space] = f"{space}/current/{name}"
     return missing
 
@@ -729,7 +759,7 @@ def explain(message: str, schemas: Schemas) -> str:
             f" Allowed here: {allowed}." if allowed else " No further element is allowed."
         )
     if match := _NOT_COMPLETE.match(message):
-        return f"<{match[1]}> needs another child element: {allowed}."
+        return f"<{match[1]}> needs another child element" + (f": {allowed}." if allowed else ".")
     return message
 
 
