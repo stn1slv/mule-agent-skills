@@ -13,13 +13,13 @@
     </munit:execution>
   </munit:test>
   <munit:test name="jms-test-suite-no-reply-from-a-failing-flow" timeOut="60000" expectedErrorType="JMS:TIMEOUT">
-    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/></munit:enable-flow-sources>
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
     <munit:execution>
       <jms:publish-consume config-ref="jms" destination="reply"><jms:message><jms:body>#[output application/json --- {id: 0}]</jms:body></jms:message><jms:consume-configuration maximumWait="1500"/></jms:publish-consume>
     </munit:execution>
   </munit:test>
   <munit:test name="jms-test-suite-reply" timeOut="60000">
-    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/></munit:enable-flow-sources>
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
     <munit:execution>
       <jms:publish-consume config-ref="jms" destination="reply"><jms:message><jms:body>#[output application/json --- {id: 7}]</jms:body></jms:message><jms:consume-configuration maximumWait="3000"/></jms:publish-consume>
     </munit:execution>
@@ -31,7 +31,7 @@
     <munit:execution>
       <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('foreign', '{&quot;id&quot;: 7}', false)]"/>
       <jms:consume config-ref="jms" destination="foreign" maximumWait="3000"/>
-      <set-variable variableName="kind" value="#[typeOf(payload) as String]"/>
+      <munit-tools:assert-equals actual="#[typeOf(payload) as String]" expected="String"/>
       <set-payload value="#[payload.id]"/>
     </munit:execution>
   </munit:test>
@@ -47,6 +47,18 @@
     <munit:validation>
       <munit-tools:assert-equals actual="#[vars.text]" expected="#[7]"/>
       <munit-tools:assert-equals actual="#[vars.bytes]" expected="#[7]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="jms-test-suite-foreign-messages-to-a-listener" timeOut="60000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('typed', '{&quot;id&quot;: 1}', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('typed', '{&quot;id&quot;: 2}', true)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::sleep(1500)]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('typed-1')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('typed-2')]" expected="#[1]"/>
     </munit:validation>
   </munit:test>
   <munit:test name="jms-test-suite-attributes" timeOut="60000">
@@ -79,7 +91,7 @@
     </munit:validation>
   </munit:test>
   <munit:test name="jms-test-suite-attempts" timeOut="60000">
-    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/></munit:enable-flow-sources>
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
     <munit:execution>
       <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-default', 'fail-default', false)]"/>
       <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-factory-2', 'fail-factory-2', false)]"/>

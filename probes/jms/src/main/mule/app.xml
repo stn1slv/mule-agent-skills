@@ -68,6 +68,10 @@
     <jms:ack ackId="#[attributes.ackId]"/>
     <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('acked')]"/>
   </flow>
+  <flow name="typed">
+    <jms:listener config-ref="jms" destination="typed" numberOfConsumers="1" inboundContentType="application/json"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('typed-$(payload.id)')]"/>
+  </flow>
   <flow name="reply">
     <jms:listener config-ref="jms" destination="reply" numberOfConsumers="1" inboundContentType="application/json">
       <jms:response><jms:body>#[output application/json --- {got: payload.id}]</jms:body></jms:response>
