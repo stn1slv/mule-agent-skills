@@ -306,7 +306,6 @@ def prepare(project: Path) -> None:
             jars = _class_path(tools, framework.plugin, repository)
             runtime = _unpack(framework.runtime, tools / framework.runtime.stem)
             implementation = _unpack(framework.implementation, tools / framework.implementation.stem)
-            _classes(tools)
         arguments = tools / f"arguments-{os.getpid()}"
         with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
             words = ["-cp", os.pathsep.join(jars), str(HERE / "MuleSchemas.java"), part, str(runtime)]
@@ -317,7 +316,7 @@ def prepare(project: Path) -> None:
                 log = _run([_java("java"), f"@{arguments}"], tools)
             finally:
                 arguments.unlink(missing_ok=True)
-            # The runtime last: a hook that finds it takes the schemas of the connectors as complete.
+            # The runtime last: another process that finds it takes the schemas of the connectors as complete.
             for folder in sorted(Path(part).iterdir(), key=lambda p: p.name == f"mule-{framework.version}"):
                 if not (out / folder.name).exists():
                     folder.rename(out / folder.name)
@@ -636,7 +635,26 @@ class Schemas:
         names = [self.shown(e) for e in self.concrete(element)]
         if len(names) > MANY:
             return [f"{pad}{_family(element.name)}{count}, such as {', '.join(names[:3])}"]
-        return [pad + " | ".join(f"<{name}>" for name in names) + count] if names else []
+        inside = self._needed(element) if len(names) == 1 else []
+        note = f", needs {' or '.join(inside)} inside" if inside else ""
+        return [pad + " | ".join(f"<{name}>" for name in names) + count + note] if names else []
+
+    def _needed(self, element: Element) -> list[str]:
+        """The children of which an element needs one to be valid: an empty tls:context is refused."""
+
+        def first(part: Particle) -> list[str]:
+            """The elements that this part needs one of; none when it can be left out."""
+            if not part.needed or part.kind == "any":
+                return []
+            if part.element is not None:
+                names = [f"<{self.shown(e)}>" for e in self.concrete(part.element)]
+                return [_family(part.element.name)] if len(names) > MANY else names
+            found = [first(p) for p in part.parts]
+            if part.kind == "choice":
+                return [name for names in found for name in names] if all(found) else []
+            return next((names for names in found if names), [])
+
+        return list(dict.fromkeys(next(filter(None, map(first, self.children(element))), [])))
 
 
 def _family(name: str) -> str:

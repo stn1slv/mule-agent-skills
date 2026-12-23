@@ -1,7 +1,6 @@
 """Hook before and after an edit in a Mule 4 application: tell the agent which mule_lint findings are new.
 
-Before the first edit of a session it saves the findings of the application, after each edit it compares. When the
-schemas of the connectors are there (mule_schema.py), it also checks the edited files against them. Claude Code
+Before the first edit of a session it saves the findings of the application, after each edit it compares. Claude Code
 and GitHub Copilot CLI send the same event names and "Edit" or "Write" as the tool, but the input differs: an object
 with file_path (Claude Code) or path (Copilot), or, for Copilot's apply_patch, the text of the patch.
 
@@ -11,12 +10,10 @@ of its own. MULE_AGENT_SKILLS_EDIT_CHECK=off switches it off.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -38,7 +35,6 @@ FOLLOW_CONFIG_REF = {"http-timeout", "credentials-redirect", "kafka-poll-timeout
 MAX_FINDINGS = 10
 MAX_MESSAGE = 700
 MAX_TEXT = 4000
-SCHEMA_SECONDS = 6  # the hook itself has 10
 KEPT_SECONDS = 7 * 24 * 3600
 
 # The lines of an apply_patch text that name a file. The lines of the content start with "+", "-", " " or "@@".
@@ -96,7 +92,7 @@ def _load(path: Path) -> dict[str, Any] | None:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    known = isinstance(state, dict) and state.keys() == {"complete", "broken", "dangling", "findings", "schema"}
+    known = isinstance(state, dict) and state.keys() == {"complete", "broken", "dangling", "findings"}
     return state if known else None
 
 
@@ -149,22 +145,13 @@ class Check:
                 self.places.setdefault((file, _key(finding.rule, subject)), []).append(line)
         targets = {f"{file} {target}" for f in self.findings if f.rule == "config-ref" for file, target, _ in f.keys}
         self.dangling = sorted(_key("config-ref", target) for target in targets)
-        # What the schemas refuse: told holds the errors of each checked file, waiting the edited files that were not
-        # checked yet, because the schemas were not there.
-        self.schema: dict[str, Any] = {"told": {}, "waiting": []}
 
     def state(self) -> dict[str, Any]:
         """What to save: rules, hashes and counts, no text of the application."""
         saved: dict[str, dict[str, int]] = {}
         for (file, key), lines in self.places.items():
             saved.setdefault(file, {})[key] = len(lines)
-        return {
-            "complete": self.complete,
-            "broken": self.broken,
-            "dangling": self.dangling,
-            "findings": saved,
-            "schema": self.schema,
-        }
+        return {"complete": self.complete, "broken": self.broken, "dangling": self.dangling, "findings": saved}
 
     def next_state(self, before: dict[str, Any]) -> dict[str, Any]:
         """The state after this check. Findings can be missing only because their rules had nothing to check: every
@@ -183,43 +170,6 @@ class Check:
         if dangling:
             now["dangling"] = before["dangling"]
         return now
-
-    def check_schemas(self, before: dict[str, Any] | None, edited: set[str], shown_app: str) -> list[tuple[bool, str]]:
-        """(True, text) of each error against the schemas that was not told yet, in the edited files and in those that
-        still wait for the schemas."""
-        import mule_schema
-
-        old = before["schema"] if before else self.schema
-        self.schema = {"told": dict(old["told"]), "waiting": list(old["waiting"])}
-        waiting = {file for file in edited | set(old["waiting"]) if _has_schema(file) and (self.app / file).is_file()}
-        if not waiting:
-            return []
-        self.schema["waiting"] = sorted(waiting)
-        incomplete = bool(mule_schema.missing(self.app))
-        if incomplete:
-            prepare_schemas(self.app)
-        try:
-            found = mule_schema.check(self.app, [self.app / file for file in sorted(waiting)], SCHEMA_SECONDS)
-        except (mule_schema.SchemaError, OSError):
-            return []
-        if found is None:
-            return []
-        if not incomplete:  # else check these files again when every schema is there
-            self.schema["waiting"] = []
-        lint = {(f.file, f.line) for f in self.findings if f.rule in ("schema", "xml")}  # its advice is better
-        shown = []
-        for file in sorted(waiting):
-            errors = [(line, text) for path, line, text in found if path == self.app / file]
-            told = Counter(old["told"].get(file, []))
-            # An error that the lint also reports on that line can hide another one, so it does not count as told.
-            errors = [(line, text) for line, text in errors if (file, line) not in lint]
-            self.schema["told"][file] = [_key("schema", text) for _, text in errors]
-            for line, text in errors:
-                key = _key("schema", text)
-                told[key] -= 1
-                if told[key] < 0:
-                    shown.append((True, f"error {shown_app}{file}:{line} [schema] {text[:MAX_MESSAGE]}"))
-        return shown
 
     def _reads_less(self, before: dict[str, Any]) -> bool:
         """Fewer files than before."""
@@ -282,25 +232,6 @@ class Check:
         return f"{finding.severity} {listed} [{finding.rule}] {note}{finding.message}"
 
 
-def _has_schema(file: str) -> bool:
-    return file.endswith(".xml") and file.startswith(("src/main/mule/", "src/test/munit/"))
-
-
-def prepare_schemas(app: Path) -> None:
-    """Generate the schemas of the application in a process that outlives the hook."""
-    options: dict[str, Any] = {"start_new_session": True}
-    if os.name == "nt":
-        options = {"creationflags": 0x00000008 | 0x00000200}  # DETACHED_PROCESS, CREATE_NEW_PROCESS_GROUP
-    with contextlib.suppress(OSError):
-        subprocess.Popen(  # noqa: S603  # the plugin's own script with the Python of this hook
-            [sys.executable, str(SCRIPTS / "mule_schema.py"), "prepare", "--project", str(app)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            **options,
-        )
-
-
 def _message(found: list[tuple[bool, str]]) -> str:
     """The text for the agent: errors first, at most MAX_FINDINGS findings and MAX_TEXT characters."""
     if not found:
@@ -317,7 +248,7 @@ def _message(found: list[tuple[bool, str]]) -> str:
         lines.append(text)
     left = len(ordered) - len(lines) + 1
     if left:
-        lines.append(f"and {left} more: run mule_lint.py and mule_schema.py check to see them.")
+        lines.append(f"and {left} more: run mule_lint.py to see them.")
     return "\n".join(lines)
 
 
@@ -343,15 +274,7 @@ def check_edit(data: dict[str, Any]) -> str:
             if not path.exists():
                 exists = app.joinpath(*MAIN).is_dir()
                 state = (
-                    Check(app).state()
-                    if exists
-                    else {
-                        "complete": True,
-                        "broken": [],
-                        "dangling": [],
-                        "findings": {},
-                        "schema": {"told": {}, "waiting": []},
-                    }
+                    Check(app).state() if exists else {"complete": True, "broken": [], "dangling": [], "findings": {}}
                 )
                 _save(path, state, replace=False)
                 _delete_old(states)
@@ -367,10 +290,9 @@ def check_edit(data: dict[str, Any]) -> str:
             continue  # the edit deleted the last configuration file
         path = _state_file(states, session, app)
         before, check = _load(path), Check(app)
-        shown_app = "" if app == cwd else (app.relative_to(cwd) if cwd in app.parents else app).as_posix() + "/"
-        refused = check.check_schemas(before, edited, shown_app)
         _save(path, check.next_state(before) if before else check.state(), replace=True)
-        found += check.report(before, edited, shown_app) + refused
+        shown_app = "" if app == cwd else (app.relative_to(cwd) if cwd in app.parents else app).as_posix() + "/"
+        found += check.report(before, edited, shown_app)
     return _message(found)
 
 

@@ -136,6 +136,20 @@ def test_describe_shows_attributes_values_and_the_order_of_the_children(project)
     )
 
 
+def test_describe_names_what_a_child_needs_inside(project):
+    """An agent that reads only the parent would leave the child empty."""
+    schema = project / "target/mule-agent-skills/schemas/mule-4.9.0/mule-core.xsd"
+    text = schema.read_text(encoding="utf-8")
+    text = text.replace(
+        '<xs:element name="note"/>',
+        '<xs:element name="note"><xs:complexType><xs:sequence><xs:element ref="flow" minOccurs="0"/><xs:choice>'
+        '<xs:element ref="retry"/><xs:sequence><xs:element ref="logger"/></xs:sequence></xs:choice></xs:sequence>'
+        "</xs:complexType></xs:element>",
+    )
+    schema.write_text(text, encoding="utf-8")
+    assert "<note>, needs <retry> or <logger> inside" in described(project, "mail:send")
+
+
 def test_describe_finds_an_element_that_exists_only_inside_another_one(project):
     assert described(project, "mail:body").startswith("<mail:body> inside mail:SendType\n  contentType\n")
 
