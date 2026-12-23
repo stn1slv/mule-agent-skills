@@ -113,4 +113,8 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/order.xml', 'application/xml')]"/></munit:set-event><flow-ref name="read-the-order"/></munit:execution>
     <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 codes=')]"/></munit:validation>
   </munit:test>
+  <munit:test name="t-event-same-data-as-json-differs">
+    <munit:execution><munit:set-event><munit:payload value="#[MunitTools::getResourceAsString('testdata/order-as-json.json')]" mediaType="application/json"/></munit:set-event><flow-ref name="read-the-order"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 codes=')]"/></munit:validation>
+  </munit:test>
 </mule>
