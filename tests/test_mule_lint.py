@@ -2362,6 +2362,14 @@ def test_schema_names_count_by_namespace_and_only_for_direct_children(project):
     ]
 
 
+def test_a_null_cause_next_to_a_type_is_accepted(project):
+    tools = 'xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"'
+    causes = ('cause="#[null]"', 'cause="#[output application/java --- null]"', "")
+    errors = "".join(f'<munit-tools:error typeId="HTTP:NOT_FOUND" {cause}/>' for cause in causes)
+    write(project, "src/test/munit/a-suite.xml", f"<mule {NAMESPACES} {tools}>{errors}</mule>")
+    assert findings(project, "schema") == []
+
+
 def test_a_broken_test_suite_does_not_stop_the_other_rules(project):
     write(project, "src/test/munit/broken-suite.xml", "<mule><flow></mule>")
     config(project, '<flow name="a"><http:request config-ref="none" path="/"/></flow>')

@@ -1,7 +1,7 @@
 {
-  "description": "MUnit 3.7.5: munit-tools:error with typeId and cause passes the schema, and the test ends with an error that says the two are mutually exclusive.",
+  "description": "MUnit 3.7.5: munit-tools:error with typeId and cause passes the schema, and the test ends with an error: with an exception as the cause MUnit says that the two are mutually exclusive, with a text the conversion to a Throwable fails.",
   "claims": ["shared/scripts/mule_lint.py"],
   "check": "munit",
   "status": "failed",
-  "findings": ["The attributes typeId and cause are mutually exclusive"]
+  "findings": ["The attributes typeId and cause are mutually exclusive", "Unable to convert"]
 }
