@@ -399,6 +399,7 @@ UNKNOWN_ELEMENTS = {
     (MUNIT_TOOLS, "before"): "munit-tools:before-call",
     (MUNIT_TOOLS, "then-throw"): 'munit-tools:then-return with <munit-tools:error typeId="..."/> in it',
 }
+NULL_EXPRESSION = re.compile(r"#\[(?:\s*output\s[^\]]*---)?\s*null\s*\]")
 # (namespace, element): its children of the same namespace that must come in this order; others are not judged
 CHILD_ORDER = {
     (HTTP, "request"): ("body", "headers", "uri-params", "query-params", "response-validator"),
@@ -644,12 +645,8 @@ class _SchemaReader:
             if fix:
                 self._add(f"{name} {attribute}", f"{name} has no attribute {attribute}", fix, line)
         # With typeId, MUnit takes only null as the cause: an exception and a text both end the test (measured).
-        cause = attributes.get("cause", "#[null]")
-        if (
-            (uri, local) == (MUNIT_TOOLS, "error")
-            and "typeId" in attributes
-            and not cause.rstrip("] ").endswith("null")
-        ):
+        cause = attributes.get("cause", "#[null]").strip()
+        if (uri, local) == (MUNIT_TOOLS, "error") and "typeId" in attributes and not NULL_EXPRESSION.fullmatch(cause):
             problem = f"{name} has both typeId and cause, so the test ends with an error"
             self.problems.append((f"{name} typeId cause", f"{problem}. Keep typeId to mock an error type.", line))
         if (uri, local) in UNKNOWN_ELEMENTS:

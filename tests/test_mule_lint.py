@@ -2370,6 +2370,14 @@ def test_a_null_cause_next_to_a_type_is_accepted(project):
     assert findings(project, "schema") == []
 
 
+@pytest.mark.parametrize("cause", ["null", "#[vars.is_null]", "#['null']", ""])
+def test_another_cause_next_to_a_type_is_an_error(project, cause):
+    tools = 'xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"'
+    error = f'<munit-tools:error typeId="HTTP:NOT_FOUND" cause="{cause}"/>'
+    write(project, "src/test/munit/a-suite.xml", f"<mule {NAMESPACES} {tools}>{error}</mule>")
+    assert len(findings(project, "schema")) == 1
+
+
 def test_a_broken_test_suite_does_not_stop_the_other_rules(project):
     write(project, "src/test/munit/broken-suite.xml", "<mule><flow></mule>")
     config(project, '<flow name="a"><http:request config-ref="none" path="/"/></flow>')
