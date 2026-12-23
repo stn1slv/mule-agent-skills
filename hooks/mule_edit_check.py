@@ -1,14 +1,38 @@
-"""Hook around an edit in a Mule 4 application: which files the edit names.
+"""Hook before and after an edit in a Mule 4 application: tell the agent which mule_lint findings are new.
 
-Claude Code and GitHub Copilot CLI send the same event names and "Edit" or "Write" as the tool, but the input differs:
-an object with file_path (Claude Code) or path (Copilot), or, for Copilot's apply_patch, the text of the patch.
+Before the first edit of a session it saves the findings of the application, after each edit it compares. Claude Code
+and GitHub Copilot CLI send the same event names and "Edit" or "Write" as the tool, but the input differs: an object
+with file_path (Claude Code) or path (Copilot), or, for Copilot's apply_patch, the text of the patch.
+
+Copilot denies the edit when a hook before it fails, so the script always ends with 0 and is silent on every problem
+of its own. MULE_AGENT_SKILLS_EDIT_CHECK=off switches it off.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import sys
+import tempfile
+import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from mule_lint import Finding
+
+SWITCH = "MULE_AGENT_SKILLS_EDIT_CHECK"
+SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "mule-flows" / "scripts"
+SUFFIXES = {".xml", ".dwl", ".yaml", ".yml", ".properties"}  # with pom.xml and mule-conventions.yaml
+MAIN = ("src", "main", "mule")
+# These rules run only when every configuration and property file can be read.
+NEED_ALL_FILES = {"config-ref", "property", "autodiscovery-flow", "cache-invalidate-strategy"}
+MAX_FINDINGS = 10
+MAX_MESSAGE = 700
+MAX_TEXT = 4000
+KEPT_SECONDS = 7 * 24 * 3600
 
 # The lines of an apply_patch text that name a file. The lines of the content start with "+", "-", " " or "@@".
 _PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE)
@@ -27,3 +51,253 @@ def edited_files(data: dict[str, Any]) -> list[Path]:
     cwd = data.get("cwd")
     folder = Path(cwd) if isinstance(cwd, str) else Path()
     return list(dict.fromkeys(folder / name for name in names))
+
+
+def _application(file: Path) -> Path | None:
+    """The Mule application of a file that the lint reads. Its src/main/mule may not exist before the first edit."""
+    if file.suffix.lower() not in SUFFIXES and file.name != "mule-artifact.json":
+        return None
+    parts = file.parts
+    inside = [i for i in range(1, len(parts) - len(MAIN)) if parts[i : i + len(MAIN)] == MAIN]
+    app = Path(*parts[: inside[-1]]) if inside else None
+    app = app or next((folder for folder in file.parents if folder.joinpath(*MAIN).is_dir()), None)
+    if app is None or file.relative_to(app).parts[:3] == ("src", "test", "munit"):
+        return None
+    if any(folder.name == "target" and (folder.parent / "pom.xml").is_file() for folder in file.parents):
+        return None  # build output
+    return app
+
+
+def _states() -> Path | None:
+    """The folder of the saved states, readable only by this user."""
+    data = os.environ.get("CLAUDE_PLUGIN_DATA")
+    user = os.getuid() if hasattr(os, "getuid") else None
+    folder = Path(data) / "edit-check" if data else Path(tempfile.gettempdir()) / f"mule-agent-skills-{user or 'user'}"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    status = folder.lstat()
+    private = user is None or (status.st_uid == user and not status.st_mode & 0o077)
+    return folder if private and folder.is_dir() and not folder.is_symlink() else None
+
+
+def _state_file(states: Path, session: str, app: Path) -> Path:
+    return states / (hashlib.sha256(f"{session}\0{app}".encode()).hexdigest() + ".json")
+
+
+def _load(path: Path) -> dict[str, Any] | None:
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    known = isinstance(state, dict) and state.keys() == {"complete", "broken", "dangling", "findings"}
+    return state if known else None
+
+
+def _save(path: Path, state: dict[str, Any], *, replace: bool) -> None:
+    """Write a temporary file and rename it: hooks of parallel edits can read and write the same state."""
+    handle, name = tempfile.mkstemp(prefix=path.stem, suffix=".tmp", dir=path.parent)  # only for this user
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
+        json.dump(state, file)
+    if replace or not path.exists():
+        os.replace(name, path)
+    else:
+        os.unlink(name)
+
+
+def _delete_old(states: Path) -> None:
+    for path in states.iterdir():
+        if re.fullmatch(r"[0-9a-f]{64}(?:\.json|\w*\.tmp)", path.name) and not path.is_symlink():
+            try:
+                if path.stat().st_mtime < time.time() - KEPT_SECONDS:
+                    path.unlink()
+            except OSError:
+                continue  # another hook deleted it
+
+
+def _hash(rule: str | None, subject: str) -> str:
+    return hashlib.sha256(f"{rule}\0{subject}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+class Check:
+    """The findings of an application now. places: (file, hash of rule and subject) -> the lines."""
+
+    def __init__(self, app: Path) -> None:
+        if str(SCRIPTS) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS))
+        import mule_lint  # only for a file of a Mule application
+
+        self.app, self.lint = app, mule_lint
+        self.findings, self.complete = mule_lint.find_problems(app)
+        self.broken = sorted({f.file or "" for f in self.findings if f.rule == "xml"})
+        self.places: dict[tuple[str, str], list[int | None]] = {}
+        for finding in self.findings:
+            for file, subject, line in finding.keys:
+                self.places.setdefault((file, _hash(finding.rule, subject)), []).append(line)
+        # A rule that follows a config-ref, such as http-timeout, finds nothing while the target does not exist.
+        targets = {f"{file} {target}" for f in self.findings if f.rule == "config-ref" for file, target, _ in f.keys}
+        self.dangling = sorted(_hash("config-ref", target) for target in targets)
+
+    def state(self) -> dict[str, Any]:
+        """What to save: hashes and counts, no text of the application."""
+        saved: dict[str, dict[str, int]] = {}
+        for (file, key), lines in self.places.items():
+            saved.setdefault(file, {})[key] = len(lines)
+        return {"complete": self.complete, "broken": self.broken, "dangling": self.dangling, "findings": saved}
+
+    def next_state(self, before: dict[str, Any]) -> dict[str, Any]:
+        """The state after this check. While it reads fewer files or finds fewer targets of a config-ref than before,
+        findings can be missing only because their rules had nothing to check: then nothing is taken out, and the marks
+        of the last better check stay."""
+        now = self.state()
+        if not self._hides(before):
+            return now
+        findings = {file: dict(keys) for file, keys in before["findings"].items()}
+        for file, keys in now["findings"].items():
+            known = findings.setdefault(file, {})
+            for key, count in keys.items():
+                known[key] = max(count, known.get(key, 0))
+        return {**before, "findings": findings}
+
+    def _reads_less(self, before: dict[str, Any]) -> bool:
+        """Fewer files than before."""
+        return bool(set(self.broken) - set(before["broken"])) or (before["complete"] and not self.complete)
+
+    def _reads_more(self, before: dict[str, Any]) -> bool:
+        """More files than before, so some rules can run for the first time."""
+        more = set(before["broken"]) - set(self.broken) or (self.complete and not before["complete"])
+        return bool(more) and not self._reads_less(before)
+
+    def _hides(self, before: dict[str, Any]) -> bool:
+        """Findings of the state before can be missing only because their rules had nothing to check."""
+        dangling = set(self.dangling) - set(before["dangling"])
+        return self._reads_less(before) or (bool(dangling) and not self._reads_more(before))
+
+    def report(self, before: dict[str, Any] | None, edited: set[str], shown_app: str) -> list[tuple[bool, str]]:
+        """(is an error, text) of each finding that the state before does not have. Without a state, and for a file
+        that still cannot be read after its edit, only the finding that says so."""
+        # A finding of a file that is gone, such as a renamed one, is not new in another file.
+        gone = [
+            keys
+            for file, keys in (before["findings"] if before else {}).items()
+            if file and "!/" not in file and not (self.app / file).is_file()
+        ]
+        first_time = before is not None and self._reads_more(before)
+        shown = []
+        done: set[tuple[str, str]] = set()
+        for finding in self.findings:
+            new: dict[tuple[str, str], tuple[str, int]] = {}  # place: its subject, the count before
+            for file, subject, _ in finding.keys:
+                place = (file, _hash(finding.rule, subject))
+                if before is None or place in done:
+                    continue
+                if first_time and finding.rule in NEED_ALL_FILES and (file or finding.file) not in edited:
+                    continue  # this rule could not run before, so the finding may be old
+                count = before["findings"].get(file, {}).get(place[1], 0) + sum(k.get(place[1], 0) for k in gone)
+                if len(self.places[place]) > count:
+                    new[place] = subject, count
+            if new or finding.unreadable in edited:
+                done |= set(new)
+                shown.append((finding, new))
+        for finding, _ in shown:
+            if len(finding.message) > MAX_MESSAGE:
+                finding.message = finding.message[:MAX_MESSAGE] + "..."
+        self.lint.point_to_references([finding for finding, _ in shown])
+        return [(finding.severity == "error", self._text(finding, new, shown_app)) for finding, new in shown]
+
+    def _text(self, finding: Finding, new: dict[tuple[str, str], tuple[str, int]], shown_app: str) -> str:
+        where = [
+            f"{shown_app}{place[0]}:{','.join(str(line) for line in self.places[place])}" for place in new if place[0]
+        ]
+        first = f"{shown_app}{finding.file}" + (f":{finding.line}" if finding.line else "")
+        if not where or finding.line is None:
+            where = [first]
+        listed = " ".join(where[:3]) + (" ..." if len(where) > 3 else "")
+        note = ""
+        if len({subject for _, subject, _ in finding.keys}) > 1:  # one finding for many names: which are new
+            names = [subject for subject, _ in new.values()]
+            note = f"New: {', '.join(names[:10])}{' ...' if len(names) > 10 else ''}. "
+        elif len(new) == 1 and next(iter(new.values()))[1]:
+            [(place, (_, count))] = new.items()
+            note = f"({len(self.places[place])} places in this file, {count} before) "
+        return f"{finding.severity} {listed} [{finding.rule}] {note}{finding.message}"
+
+
+def _message(found: list[tuple[bool, str]]) -> str:
+    """The text for the agent: errors first, at most MAX_FINDINGS findings and MAX_TEXT characters."""
+    if not found:
+        return ""
+    one = len(found) == 1
+    lines = [
+        f"mule_lint: {len(found)} new finding{'' if one else 's'} since the last check. "
+        f"Fix {'it' if one else 'them'}, unless your next edit does."
+    ]
+    ordered = [text for _, text in sorted(found, key=lambda item: not item[0])]
+    for text in ordered[:MAX_FINDINGS]:
+        if sum(map(len, lines)) + len(lines) + len(text) > MAX_TEXT - 60:
+            break
+        lines.append(text)
+    left = len(ordered) - len(lines) + 1
+    if left:
+        lines.append(f"and {left} more: run mule_lint.py to see them.")
+    return "\n".join(lines)
+
+
+def check_edit(data: dict[str, Any]) -> str:
+    """Save the state before the first edit, or compare after an edit; return the text for the agent."""
+    event, session = data.get("hook_event_name"), data.get("session_id")
+    if event not in ("PreToolUse", "PostToolUse") or not session or not isinstance(session, str):
+        return ""
+    apps: dict[Path, set[str]] = {}  # application: its edited files
+    above: list[Path] = []  # a conventions file above the applications
+    for file in (path.resolve() for path in edited_files(data)):
+        app = _application(file)
+        if app:
+            apps.setdefault(app, set()).add(file.relative_to(app).as_posix())
+        elif file.name == "mule-conventions.yaml":
+            above.append(file.parent)
+    states = _states() if apps or above else None
+    if states is None:
+        return ""
+    if event == "PreToolUse":
+        for app in apps:
+            path = _state_file(states, session, app)
+            if not path.exists():
+                exists = app.joinpath(*MAIN).is_dir()
+                state = (
+                    Check(app).state() if exists else {"complete": True, "broken": [], "dangling": [], "findings": {}}
+                )
+                _save(path, state, replace=False)
+                _delete_old(states)
+        return ""
+    for folder in above:  # only the applications of this session: checking every one would take too long
+        for child in folder.iterdir():
+            if child.joinpath(*MAIN).is_dir() and _state_file(states, session, child).exists():
+                apps.setdefault(child, set())
+    cwd = Path(str(data.get("cwd"))).resolve()
+    found = []
+    for app, edited in apps.items():
+        if not app.joinpath(*MAIN).is_dir():
+            continue  # the edit deleted the last configuration file
+        path = _state_file(states, session, app)
+        before, check = _load(path), Check(app)
+        _save(path, check.next_state(before) if before else check.state(), replace=True)
+        shown_app = "" if app == cwd else (app.relative_to(cwd) if cwd in app.parents else app).as_posix() + "/"
+        found += check.report(before, edited, shown_app)
+    return _message(found)
+
+
+def main() -> int:
+    try:
+        text = "" if os.environ.get(SWITCH, "").strip().lower() == "off" else check_edit(json.load(sys.stdin.buffer))
+        if text:
+            output = {
+                "additionalContext": text,  # Copilot CLI
+                "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text},  # Claude Code
+            }
+            sys.stdout.write(json.dumps(output) + "\n")
+    except (Exception, SystemExit):  # noqa: S110  # SystemExit: a Python that is too old for mule_lint
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2990,7 +2990,7 @@ def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]
     return [element for config in every for element in config.elements], unreadable
 
 
-def _point_to_references(findings: list[Finding]) -> None:
+def point_to_references(findings: list[Finding]) -> None:
     """Name the reference of a rule at its first finding, so the reader opens it when it matters."""
     named: set[str] = set()
     for finding in findings:
@@ -3062,7 +3062,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
 def lint(project: Path) -> dict[str, Any]:
     """Run every check on the project and return the result as a JSON-ready dictionary."""
     findings, complete = find_problems(project)
-    _point_to_references(findings)
+    point_to_references(findings)
     status = "errors" if any(finding.severity == "error" for finding in findings) else "clean"
     return {"check": CHECK, "status": status, "complete": complete, "findings": [f.output() for f in findings]}
 
