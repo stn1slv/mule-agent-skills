@@ -130,6 +130,26 @@ def test_old_findings_are_not_shown_and_a_broken_reference_in_another_file_is(ap
     assert after(file) == ""  # told once
 
 
+MOCK = (
+    '<munit-tools:mock-when xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" '
+    'processor="http:request"><munit-tools:then-return><munit-tools:payload value="#[1]"/>'
+    "</munit-tools:then-return></munit-tools:mock-when>"
+)
+
+
+def test_a_target_that_makes_a_mock_wrong_is_told_and_an_old_wrong_mock_is_not(app):
+    orders = app / "src/main/mule/orders.xml"
+    write(app, "src/test/munit/orders-suite.xml", MOCK)
+    before(orders)
+    with_target = f'<flow name="orders">{GET.format("billing")}</flow>'.replace("/></flow>", ' target="order"/></flow>')
+    write(app, "orders.xml", with_target)
+    assert "orders-suite.xml:2 [mock-target]" in after(orders)
+    write(app, "orders.xml", '<flow name="orders">')
+    after(orders)
+    write(app, "orders.xml", with_target)
+    assert after(orders) == ""  # the finding is as old as the state before the broken file
+
+
 def test_a_moved_line_or_an_unrelated_configuration_is_not_new(app):
     file = app / "src/main/mule/orders.xml"
     before(file)

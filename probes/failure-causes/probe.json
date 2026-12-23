@@ -1,0 +1,16 @@
+{
+  "description": "Failed tests whose cause munit_run.py names: a single value selected from an XML or CSV payload without an output directive, also when the flow handled the error, and a verify-call that compares an emailId in another type.",
+  "claims": [
+    "skills/mule-munit/references/mocking.md",
+    "shared/scripts/munit_run.py"
+  ],
+  "check": "munit",
+  "status": "failed",
+  "findings": [
+    "Mule logged an error at app.xml:15: Trying to output non-whitespace characters",
+    "Test 'csv-error' in causes-suite.xml ended with an error",
+    "The expression writes a single value as XML or CSV",
+    "the verify-call also compares emailId",
+    "Test 'never-called' in causes-suite.xml failed"
+  ]
+}

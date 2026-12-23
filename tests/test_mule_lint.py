@@ -2387,6 +2387,101 @@ def test_a_broken_test_suite_does_not_stop_the_other_rules(project):
     assert len(findings(project, "config-ref")) == 1
 
 
+def test_the_mocks_and_events_that_the_probe_measured(tmp_path):
+    app = tmp_path / "app"
+    shutil.copytree(PROBES / "event-and-target-mocks", app)
+    lost = [f["message"].split("'")[1] for f in findings(app, "event-before-spy")]
+    assert lost == [
+        "event-before-spy-is-lost",
+        "event-before-mock-and-spy-is-lost",
+        "event-before-spy-in-execution-is-lost",
+    ]
+    mocks = [f["message"].split(" returns")[0] for f in findings(app, "mock-target")]
+    assert mocks == [
+        'The mock of http:request with doc:name="Get order"',
+        'The mock of flow-ref with doc:name="Fetch order"',
+    ]
+
+
+MUNIT = (
+    'xmlns:munit="http://www.mulesoft.org/schema/mule/munit" '
+    'xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"'
+)
+SET_EVENT = "<munit:set-event><munit:payload value=\"#['x']\"/></munit:set-event>"
+SPY = '<munit-tools:spy processor="http:request"/>'
+
+
+@pytest.mark.parametrize(
+    ("behavior", "execution", "lost"),
+    [
+        pytest.param(SET_EVENT + SPY, '<flow-ref name="f"/>', True, id="before the spy"),
+        pytest.param(SET_EVENT, SPY + '<flow-ref name="f"/>', True, id="spy in the execution"),
+        pytest.param(SPY + SET_EVENT, '<flow-ref name="f"/>', False, id="after the spy"),
+        pytest.param(SET_EVENT + SPY, SET_EVENT + '<flow-ref name="f"/>', False, id="set again"),
+        pytest.param(SET_EVENT + SPY, '<set-payload value="x"/><flow-ref name="f"/>', False, id="payload set again"),
+        pytest.param("", SET_EVENT + '<flow-ref name="f"/>' + SPY, False, id="used before the spy"),
+        pytest.param(
+            '<munit:set-event><munit:variables><munit:variable key="a" value="#[1]"/></munit:variables>'
+            "</munit:set-event>" + SPY,
+            '<flow-ref name="f"/>',
+            False,
+            id="only variables",
+        ),
+    ],
+)
+def test_an_event_that_a_spy_clears(project, behavior, execution, lost):
+    test = (
+        f'<munit:test name="t"><munit:behavior>{behavior}</munit:behavior>'
+        f"<munit:execution>{execution}</munit:execution></munit:test>"
+    )
+    write(project, "src/test/munit/a-suite.xml", f"<mule {NAMESPACES} {MUNIT}>{test}{test}</mule>")
+    assert len(findings(project, "event-before-spy")) == (2 if lost else 0)
+
+
+WITH_TARGET = (
+    '<http:request xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" '
+    'doc:name="Get" config-ref="c" path="/" target="order"/>'
+)
+PAYLOAD = '<munit-tools:payload value="#[1]"/>'
+VARIABLES = '<munit-tools:variables><munit-tools:variable key="order" value="#[1]"/></munit-tools:variables>'
+
+
+@pytest.mark.parametrize(
+    ("processors", "name", "returned", "reported"),
+    [
+        pytest.param(WITH_TARGET, "Get", PAYLOAD, True, id="payload only"),
+        pytest.param(WITH_TARGET, "Get", PAYLOAD + VARIABLES, False, id="payload and variable"),
+        pytest.param(WITH_TARGET, "Get", '<munit-tools:error typeId="HTTP:TIMEOUT"/>', False, id="error"),
+        pytest.param(WITH_TARGET, "Get", "", False, id="returns nothing"),
+        pytest.param(WITH_TARGET, "Other", PAYLOAD, False, id="matches nothing"),
+        pytest.param(WITH_TARGET, "#['Get']", PAYLOAD, False, id="expression"),
+        pytest.param(WITH_TARGET.replace(' target="order"', ""), "Get", PAYLOAD, False, id="no target"),
+        pytest.param(
+            WITH_TARGET + WITH_TARGET.replace(' target="order"', ""), "Get", PAYLOAD, False, id="one without target"
+        ),
+        pytest.param(
+            WITH_TARGET + WITH_TARGET.replace('"Get"', '"${name}"').replace(' target="order"', ""),
+            "Get",
+            PAYLOAD,
+            False,
+            id="placeholder name",
+        ),
+    ],
+)
+def test_a_mock_that_leaves_the_target_variable_unset(project, processors, name, returned, reported):
+    config(project, f'<flow name="f">{processors}</flow>')
+    mock = (
+        '<munit-tools:mock-when processor="http:request"><munit-tools:with-attributes>'
+        f'<munit-tools:with-attribute attributeName="doc:name" whereValue="{name}"/></munit-tools:with-attributes>'
+        f"<munit-tools:then-return>{returned}</munit-tools:then-return></munit-tools:mock-when>"
+    )
+    test = f'<munit:test name="t"><munit:behavior>{mock}</munit:behavior></munit:test>'
+    write(project, "src/test/munit/a-suite.xml", f"<mule {NAMESPACES} {MUNIT}>\n{test}</mule>")
+    found = findings(project, "mock-target")
+    assert [f["line"] for f in found] == ([2] if reported else [])
+    assert all('key="order"' in f["message"] for f in found)
+
+
 @pytest.mark.parametrize(
     ("options", "path"),
     [

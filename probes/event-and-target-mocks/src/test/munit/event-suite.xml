@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="event-suite.xml"/>
+
+  <munit:test name="event-before-mock-is-kept">
+    <munit:behavior>
+      <munit:set-event>
+        <munit:payload value="#['body']"/>
+        <munit:attributes value="#[{uriParams: {id: 'A1'}}]"/>
+        <munit:variables><munit:variable key="given" value="#['v1']"/></munit:variables>
+      </munit:set-event>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: 'A1', payload: 'body', given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="event-before-spy-is-lost">
+    <munit:behavior>
+      <munit:set-event>
+        <munit:payload value="#['body']"/>
+        <munit:attributes value="#[{uriParams: {id: 'A1'}}]"/>
+        <munit:variables><munit:variable key="given" value="#['v1']"/></munit:variables>
+      </munit:set-event>
+      <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes>
+        <munit-tools:before-call><logger level="INFO" message="called"/></munit-tools:before-call>
+      </munit-tools:spy>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: null, payload: null, given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="event-before-mock-and-spy-is-lost">
+    <munit:behavior>
+      <munit:set-event>
+        <munit:payload value="#['body']"/>
+        <munit:attributes value="#[{uriParams: {id: 'A1'}}]"/>
+        <munit:variables><munit:variable key="given" value="#['v1']"/></munit:variables>
+      </munit:set-event>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+      <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes>
+        <munit-tools:before-call><logger level="INFO" message="called"/></munit-tools:before-call>
+      </munit-tools:spy>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: null, payload: null, given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="event-after-spy-is-kept">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+      <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes>
+        <munit-tools:before-call><logger level="INFO" message="called"/></munit-tools:before-call>
+      </munit-tools:spy>
+      <munit:set-event>
+        <munit:payload value="#['body']"/>
+        <munit:attributes value="#[{uriParams: {id: 'A1'}}]"/>
+        <munit:variables><munit:variable key="given" value="#['v1']"/></munit:variables>
+      </munit:set-event>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: 'A1', payload: 'body', given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="event-in-execution-is-kept">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+      <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes>
+        <munit-tools:before-call><logger level="INFO" message="called"/></munit-tools:before-call>
+      </munit-tools:spy>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#['body']"/>
+        <munit:attributes value="#[{uriParams: {id: 'A1'}}]"/>
+        <munit:variables><munit:variable key="given" value="#['v1']"/></munit:variables>
+      </munit:set-event>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: 'A1', payload: 'body', given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="event-before-spy-in-execution-is-lost">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event>
+        <munit:payload value="#['body']"/>
+        <munit:attributes value="#[{uriParams: {id: 'A1'}}]"/>
+        <munit:variables><munit:variable key="given" value="#['v1']"/></munit:variables>
+      </munit:set-event>
+      <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes>
+        <munit-tools:before-call><logger level="INFO" message="called"/></munit-tools:before-call>
+      </munit-tools:spy>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: null, payload: null, given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="set-payload-before-spy-is-lost">
+    <munit:behavior>
+      <set-payload value="#['body']"/>
+      <set-variable variableName="given" value="#['v1']"/>
+      <munit-tools:spy processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes>
+        <munit-tools:before-call><logger level="INFO" message="called"/></munit-tools:before-call>
+      </munit-tools:spy>
+      <munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Call"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="read-event"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.seen]" expected="#[{id: null, payload: null, given: 'v1'}]"/>
+    </munit:validation>
+  </munit:test>
+
+</mule>

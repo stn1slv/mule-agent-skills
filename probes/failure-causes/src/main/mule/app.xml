@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:email="http://www.mulesoft.org/schema/mule/email"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+  <email:imap-config name="inbox-config">
+    <email:imap-connection host="localhost" port="1" user="user" password="${mail.password}"/>
+  </email:imap-config>
+  <global-property name="mail.password" value="none"/>
+
+  <flow name="xml-rate">
+    <try>
+      <set-variable doc:name="Rate" variableName="rate" value="#[payload.reply.rate as Number]"/>
+      <error-handler>
+        <on-error-continue type="ANY"><set-variable variableName="rate" value="#[output application/java --- null]"/></on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+
+  <flow name="xml-rate-with-output">
+    <set-variable doc:name="Rate as Java" variableName="rate" value="#[output application/java --- payload.reply.rate as Number]"/>
+  </flow>
+
+  <flow name="csv-sku">
+    <set-variable doc:name="First SKU" variableName="sku" value="#[payload[0].sku]"/>
+  </flow>
+
+  <flow name="mark-as-read">
+    <email:mark-as-read doc:name="Mark" config-ref="inbox-config" emailId="#[7]"/>
+  </flow>
+</mule>

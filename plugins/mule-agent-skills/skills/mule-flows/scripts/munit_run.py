@@ -233,6 +233,19 @@ PLAIN_CONFIG_ERROR = re.compile(
 # The first place of a problem: its file and line.
 CONFIG_LOCATION = re.compile(r"\[(?P<file>[^\]\s:;]+\.xml):(?P<line>\d+)(?:; [^\]\s:;]+\.xml:\d+)*\]")
 TEST_LOCATION = re.compile(r"at file: \[(?P<file>[^\]]+)\], line: \[(?P<line>\d+)\]")
+# DataWeave cannot write a single value as XML or CSV (measured on Mule 4.9.9 and 4.9.22). In the log of a handled
+# error, the element with its file and line follows the message.
+WRITER_ERROR = re.compile(
+    r"Trying to output non-whitespace characters outside main element tree|CSV Structure should be either"
+)
+LOGGED_WRITER_ERROR = re.compile(
+    rf'^Message +: "?(?P<error>{WRITER_ERROR.pattern})[^\n]*\n(?:(?!Element ).*\n){{0,8}}'
+    r"Element +: \S+ @ [^:\s]+:(?P<place>\S+:\d+)",
+    re.MULTILINE,
+)
+NO_CALL = re.compile(r"On (?P<processor>[\w:.-]+)\. Expected \d+ but got 0 calls")
+# Attributes of a matcher that are text, so their type is right (measured with MUnit 3.7.5)
+TEXT_ATTRIBUTES = {"doc:name", "doc:id", "name", "config-ref", "method", "path", "topic"}
 SKIPPED = re.compile(
     r"Run of \S+ skipped\. Property \[\w+\] was set to true|Skipping execution of munit because it has already been run"
     r"|MUnit will not run, no MUnit suites found|No MUnit test suite files found"
@@ -289,6 +302,15 @@ def _suite_file(classname: str) -> str:
     """Turn a report class name such as MULE_EE.4.9.9.app-suite into the suite file name app-suite.xml."""
     match = re.match(r"^[A-Z_]+\.\d+(?:\.\d+)*\.(.+)$", classname)
     return (match.group(1) if match else classname) + ".xml"
+
+
+def _suite(project: Path, name: str) -> ET.Element | None:
+    """The suite with this file name, when there is exactly one that can be read."""
+    paths = list((project / "src" / "test" / "munit").rglob(name))
+    try:
+        return ET.parse(paths[0]).getroot() if len(paths) == 1 else None  # noqa: S314  # a suite of this project
+    except (OSError, ET.ParseError):
+        return None
 
 
 def _mtime(path: Path) -> float | None:
@@ -385,8 +407,63 @@ def _compared_values(lines: list[str]) -> str | None:
     return "\n".join([*lines[:expected], *(" ".join(line.strip() for line in part) for part in parts)])
 
 
-def read_reports(project: Path, before: dict[Path, float], properties: dict[str, str]) -> list[tuple[Finding, bool]]:
+def _test_log(log: str, suite: str, test: str) -> str:
+    """The part of Maven's output that MUnit printed while one test ran; empty when it is not certain which part."""
+    _, header, rest = log.partition(f"=== Running suite: {suite} ")
+    own = rest.partition("\n=== Running suite: ")[0] if header else log
+    # MUnit cuts a long name so that the line has 80 characters (measured with 3.7.5).
+    name = re.escape(test[:63])
+    parts = re.findall(
+        rf"^\+ Running test: {name} *\+$(.*?)(?=^\+ Running test: |^= Tests run: |\Z)",
+        own,
+        re.MULTILINE | re.DOTALL,
+    )
+    return parts[0] if len(parts) == 1 else ""
+
+
+def _writer_cause(text: str, log: str) -> str:
+    """Why an expression failed that selects a value from an XML or CSV payload. When the application handled the
+    error, only the log of the test names it."""
+    handled = None if WRITER_ERROR.search(text) else LOGGED_WRITER_ERROR.search(log)
+    if not handled and not WRITER_ERROR.search(text):
+        return ""
+    where = f"While this test ran, Mule logged an error at {handled['place']}: {handled['error']}. " if handled else ""
+    return (
+        f"\nCause: {where}The expression writes a single value as XML or CSV. Without an output directive, an "
+        "expression uses the media type of its input: start it with output application/java ---, such as "
+        "#[output application/java --- payload.order.id]."
+    )
+
+
+def _count_cause(text: str, suite: ET.Element | None, test: str | None) -> str:
+    """Why a verify-call can count no call although the processor ran: an attribute has another type."""
+    counted = NO_CALL.search(text)
+    if not counted or suite is None:
+        return ""
+    names = [
+        str(attribute.get("attributeName"))
+        for case in suite.iter(f"{MUNIT_NS}test")
+        if case.get("name") == test
+        for call in case.iter(f"{TOOLS_NS}verify-call")
+        if call.get("processor") == counted["processor"]
+        for attribute in call.iter(f"{TOOLS_NS}with-attribute")
+        if attribute.get("attributeName") not in TEXT_ATTRIBUTES
+    ]
+    if not names:
+        return ""
+    return (
+        f"\nPossible cause: the verify-call also compares {', '.join(dict.fromkeys(names))}. MUnit compares the type "
+        "too, so a call with the same value in another type is not counted: emailId of the Email connector needs "
+        "#[7 as Number {class: 'java.lang.Long'}], and the key and the message of kafka:publish never match. "
+        "See references/mocking.md of the mule-munit skill."
+    )
+
+
+def read_reports(
+    project: Path, before: dict[Path, float], properties: dict[str, str], log: str = ""
+) -> list[tuple[Finding, bool]]:
     """Return a finding per failed or broken test in this run's MUnit reports, and whether its cause is the machine.
+    log: Maven's output, with the property values masked.
 
     Only a test error can come from the machine (for example a port in use); an assertion failure never does,
     even when its expected or actual value mentions such a message.
@@ -428,7 +505,9 @@ def read_reports(project: Path, before: dict[Path, float], properties: dict[str,
             if compared and len(message) > MESSAGE_LIMIT:
                 message = _cap(message, MESSAGE_LIMIT - len(CUT_VALUE)) + CUT_VALUE
             environment = error and bool(TEST_ENVIRONMENT.match(text.strip()))
-            findings.append((Finding(CHECK, "error", _cap(message), file, line), environment))
+            name = case.get("name", "")
+            cause = _writer_cause(text, _test_log(log, suite, name)) or _count_cause(text, _suite(project, suite), name)
+            findings.append((Finding(CHECK, "error", _cap(message) + cause, file, line), environment))
     return findings
 
 
@@ -990,14 +1069,6 @@ def _passes_unmatched(element: str, attrs: dict[str, str]) -> bool:
     return "atMost" in attrs
 
 
-def _may_match(candidate: dict[str, str], attributes: dict[str, str]) -> bool:
-    """Every attribute equals the processor's, or the processor's value is set at runtime (${...} or #[...])."""
-    return all(
-        candidate.get(key) == value or "${" in candidate.get(key, "") or "#[" in candidate.get(key, "")
-        for key, value in attributes.items()
-    )
-
-
 def stale_matchers(project: Path) -> list[Finding]:
     """A mock-when, spy or verify-call whose attributes match no processor of its type: MUnit ignores it without an
     error (measured with MUnit 3.7.5 on Mule 4.9.22), so the test does not check what it seems to."""
@@ -1020,7 +1091,7 @@ def stale_matchers(project: Path) -> list[Finding]:
         local = processor.rpartition(":")[2]
         if unreadable and local in ("flow-ref", "flow", "sub-flow"):
             continue  # an imported file that could not be read can define the flow
-        if any(_may_match(candidate, attributes) for candidate in by_name.get(local, [])):
+        if any(mule_lint.may_match(candidate, attributes) for candidate in by_name.get(local, [])):
             continue
         shown = ", ".join(f'{k}="{v}"' for k, v in attributes.items())
         effect = {
@@ -1042,9 +1113,18 @@ def stale_matchers(project: Path) -> list[Finding]:
     return findings
 
 
+def mock_and_event_problems(project: Path) -> list[Finding]:
+    """The rules event-before-spy and mock-target of mule_lint.py: they explain a null value in a failed test."""
+    elements, _ = mule_lint.application_elements(project)
+    found = mule_lint.check_mocks_and_events(project, elements)
+    mule_lint.point_to_references(found)
+    return [Finding(CHECK, f.severity, f.message, f.file, f.line) for f in found]
+
+
 def _with_warnings(result: dict[str, Any], project: Path) -> dict[str, Any]:
     """Add the static warnings about the suites; they do not change the status."""
-    found = dead_validations(project) + stale_matchers(project) + weak_tests(project)
+    found = dead_validations(project) + stale_matchers(project) + mock_and_event_problems(project)
+    found += weak_tests(project)
     result["findings"] += [asdict(finding) for finding in found]
     return result
 
@@ -1145,7 +1225,7 @@ def _run_once(
             status = "environment"
             findings = [Finding(CHECK, "error", f"No MUnit test ran, so nothing was checked: {reason}.")]
     else:
-        reported = read_reports(project, before, properties)
+        reported = read_reports(project, before, properties, masked)
         findings = [finding for finding, _ in reported]
         container = _container_problem(output, offline)
         ran = counts["tests"] - counts["skipped"]

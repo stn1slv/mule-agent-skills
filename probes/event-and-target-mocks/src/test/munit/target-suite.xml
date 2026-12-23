@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="target-suite.xml"/>
+
+  <munit:test name="request-payload-does-not-reach-the-variable">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Get order"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload value="#[output application/json --- {id: 'A1'}]" mediaType="application/json"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="request-with-target"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.order]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[output application/java --- payload.id]" expected="#['A1']"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="request-variable-is-set-and-payload-stays">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Get order"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="order" value="#[{id: 'A1'}]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="request-with-target"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.order.id]" expected="#['A1']"/>
+      <munit-tools:assert-equals actual="#[payload]" expected="#['before']"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="flow-ref-payload-does-not-reach-the-variable">
+    <munit:behavior>
+      <munit-tools:mock-when processor="flow-ref">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Fetch order"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload value="#[output application/json --- {id: 'A1'}]" mediaType="application/json"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="flow-ref-with-target"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.order]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[output application/java --- payload.id]" expected="#['A1']"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="flow-ref-variable-is-set-and-payload-stays">
+    <munit:behavior>
+      <munit-tools:mock-when processor="flow-ref">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Fetch order"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:variables><munit-tools:variable key="order" value="#[{id: 'A1'}]"/></munit-tools:variables></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="flow-ref-with-target"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.order.id]" expected="#['A1']"/>
+      <munit-tools:assert-equals actual="#[payload]" expected="#['before']"/>
+    </munit:validation>
+  </munit:test>
+
+</mule>
