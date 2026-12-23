@@ -1,0 +1,11 @@
+[INFO] --- mule:4.3.0:process-sources (default-process-sources) @ orders-app ---
+[INFO] About to fetch required dependencies for artifact: com.example:orders-app:pom:1.0.0-SNAPSHOT. This may take a while...
+[WARNING] Failed to write tracking file '/home/user/.m2/repository/org/bouncycastle/bcutil-jdk18on/resolver-status.properties'
+java.nio.file.FileSystemException: /home/user/.m2/repository/org/bouncycastle/bcutil-jdk18on/resolver-status.properties: Operation not permitted
+    at sun.nio.fs.UnixException.translateToIOException (UnixException.java:100)
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-sources (default-process-sources) on project orders-app: There was an exception while creating the repository of [MavenProject: com.example:orders-app:1.0.0-SNAPSHOT @ /work/orders-app/pom.xml]: java.nio.file.FileSystemException: /home/user/.m2/repository/org/bouncycastle/bcutil-jdk18on/resolver-status.properties: Operation not permitted -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.

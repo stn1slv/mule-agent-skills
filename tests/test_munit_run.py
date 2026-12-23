@@ -631,6 +631,14 @@ def test_configuration_errors_before_munit_are_reported(project, monkeypatch):
     assert all(finding["check"] == "munit-run" for finding in result["findings"])
 
 
+def test_a_blocked_local_repository_is_an_environment_problem(project, monkeypatch):
+    log = (FIXTURES / "maven" / "local-repository-blocked.log").read_text(encoding="utf-8")
+    fake_maven(monkeypatch, log, 1)
+    result = run(project)
+    assert result["status"] == "environment"
+    assert "may not write to the local Maven repository" in result["findings"][0]["message"]
+
+
 def test_credentials_problems_are_environment_problems(project, monkeypatch):
     fake_maven(monkeypatch, (FIXTURES / "maven" / "unauthorized.log").read_text(encoding="utf-8"), 1)
     result = run(project)

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -549,6 +550,33 @@ def test_java_compile_error_is_an_application_error(project, monkeypatch):
     result = validate(project)
     assert result["status"] == "errors"
     assert "cannot find symbol" in result["findings"][0]["message"]
+
+
+def test_a_blocked_local_repository_is_an_environment_problem(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("local-repository-blocked"), 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert "may not write to the local Maven repository" in result["findings"][0]["message"]
+
+
+def test_a_blocked_marker_names_the_repository_that_the_project_does_not_declare(project, monkeypatch, tmp_path):
+    folder = tmp_path / "azure"
+    folder.mkdir()
+    name = "mule4-azure-key-vault-properties-provider-2.2.4.pom"
+    (folder / "_remote.repositories").write_text(f"{name}>exchange-v2=\n", encoding="utf-8")
+    log = re.sub(r"/home/user/\S*/2\.2\.4", lambda _: str(folder), fixture("local-repository-undeclared"))
+    fake_maven(monkeypatch, log, 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    message = result["findings"][0]["message"]
+    assert f"has {name}, downloaded through the repository 'exchange-v2'" in message
+    assert "Keep the version" in message
+
+
+def test_a_warning_about_the_local_repository_does_not_hide_the_real_error(project, monkeypatch):
+    blocked = fixture("local-repository-blocked").split("[INFO] BUILD FAILURE")[0]
+    fake_maven(monkeypatch, blocked + fixture("java-compile-error"), 1)
+    assert validate(project)["status"] == "errors"
 
 
 def test_broken_java_home_is_an_environment_problem(project, monkeypatch):
