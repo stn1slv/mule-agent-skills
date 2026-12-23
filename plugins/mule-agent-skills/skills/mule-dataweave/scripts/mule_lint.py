@@ -1627,8 +1627,11 @@ def _imports(script: str, *, module_file: bool) -> list[tuple[str, int]]:
 
 def _local_repository() -> Path:
     """Maven's local repository: -Dmaven.repo.local in MAVEN_OPTS, else ~/.m2/repository."""
+    options = os.environ.get("MAVEN_OPTS", "")
+    if os.name == "nt":  # a backslash is part of the path there
+        options = options.replace("\\", "\\\\")
     with contextlib.suppress(ValueError):  # unbalanced quotes
-        for option in shlex.split(os.environ.get("MAVEN_OPTS", "")):
+        for option in shlex.split(options):
             if option.startswith("-Dmaven.repo.local="):
                 return Path(option.split("=", 1)[1]).expanduser()
     return Path.home() / ".m2" / "repository"
