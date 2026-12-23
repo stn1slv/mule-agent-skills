@@ -12,4 +12,5 @@
 <flow name="e2"><try><logger level="DEBUG" message="x"/><error-handler><on-error-propagate type="ANY"><logger level="DEBUG" message="x"/></on-error-propagate></error-handler></try><logger level="DEBUG" message="x"/></flow>
 <sub-flow name="e3"><try><logger level="DEBUG" message="x"/><error-handler><on-error-propagate type="ANY"><logger level="DEBUG" message="x"/></on-error-propagate></error-handler></try></sub-flow>
 <flow name="t1"><ee:transform><ee:message><ee:set-payload><![CDATA[1]]></ee:set-payload></ee:message><ee:variables><ee:set-variable variableName="v"><![CDATA[1]]></ee:set-variable></ee:variables></ee:transform></flow>
+<flow name="s1"><scheduler disallowConcurrentExecution="true"><scheduling-strategy><cron expression="0 0 2 * * ?"/></scheduling-strategy></scheduler><logger level="DEBUG" message="x"/><error-handler><on-error-continue type="ANY"><logger level="DEBUG" message="x"/></on-error-continue></error-handler></flow>
 </mule>

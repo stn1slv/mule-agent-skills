@@ -26,6 +26,8 @@
     "element 'http:body'",
     "element 'http:query-params'",
     "starting with element '{\"http://www.mulesoft.org/schema/mule/core\":error-handler}'",
-    "element 'ee:message'"
+    "element 'ee:message'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/core\":cron-scheduling-strategy}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/core\":error-handling}'"
   ]
 }

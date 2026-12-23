@@ -391,6 +391,8 @@ UNKNOWN_ATTRIBUTES = {
 }
 # (namespace, element that does not exist): the element to write
 UNKNOWN_ELEMENTS = {
+    (CORE, "cron-scheduling-strategy"): "cron, inside the scheduling-strategy of the scheduler",
+    (CORE, "error-handling"): "error-handler",
     (KAFKA, "consumer-connection"): "kafka:consumer-plaintext-connection",
     (KAFKA, "consumer-plain-connection"): "kafka:consumer-plaintext-connection",
     (KAFKA, "producer-plain-connection"): "kafka:producer-plaintext-connection",
