@@ -150,6 +150,14 @@ def test_the_agent_environment_holds_only_what_the_run_needs(tmp_path, monkeypat
     assert env["PATH"].split(":")[0] == str(eval_run.MAVEN_HOME / "bin")
 
 
+def test_the_switch_of_the_edit_hook_reaches_the_agent(tmp_path, monkeypatch):
+    folders = tmp_path / "config", tmp_path / "tmp", tmp_path / "cli-tmp"
+    monkeypatch.delenv(eval_run.EDIT_CHECK, raising=False)
+    assert eval_run.EDIT_CHECK not in eval_run.agent_environment(*folders)
+    monkeypatch.setenv(eval_run.EDIT_CHECK, "off")
+    assert eval_run.agent_environment(*folders)[eval_run.EDIT_CHECK] == "off"
+
+
 def test_the_agent_command_denies_everything_not_allowed(tmp_path):
     command = eval_run.agent_command("do it", "claude-sonnet-5-5", tmp_path)
     assert command[command.index("--permission-mode") + 1] == "dontAsk"
