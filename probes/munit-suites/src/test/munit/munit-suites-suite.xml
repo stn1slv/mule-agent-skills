@@ -138,4 +138,25 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><http:request config-ref="client" method="POST" path="/api/other"><http:body>#[output application/json --- {id: 'A1'}]</http:body><http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator></http:request></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[attributes.statusCode]" expected="#[201]"/></munit:validation>
   </munit:test>
+  <munit:test name="escaped-quote-keeps-its-backslash">
+    <munit:execution><set-variable variableName="text" value="#['{\&quot;id\&quot;: 1}']"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[output application/java --- [sizeOf(vars.text), dw::Runtime::try(() -> read(vars.text, 'application/json')).success]]" expected="#[output application/java --- [11, false]]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="plain-quote-is-json">
+    <munit:execution><set-variable variableName="text" value="#['{&quot;id&quot;: 1}']"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[output application/java --- read(vars.text, 'application/json').id]" expected="#[1]"/></munit:validation>
+  </munit:test>
+  <munit:test name="module-function-with-a-table-of-inputs">
+    <munit:execution>
+      <set-variable variableName="result" value="#[import * from dw::order output application/java ---
+      [
+        '&lt;order cancelled=&quot;true&quot;/>',
+        '&lt;order cancelled=&quot;true&quot;>&lt;line void=&quot;true&quot;/>&lt;line void=&quot;false&quot;/>&lt;/order>',
+        '&lt;order cancelled=&quot;true&quot;>&lt;line void=&quot;true&quot;/>&lt;line void=&quot;true&quot;/>&lt;/order>'
+      ] map ((xml) -> status(read(xml, 'application/xml')))]"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.result]" expected="#[output application/java --- ['CANCELED', 'CANCELED', 'VOIDED']]"/></munit:validation>
+  </munit:test>
 </mule>

@@ -1,0 +1,7 @@
+{
+  "description": "MUnit 3.7.5 keeps the parameters of a parameterized suite for the suites that run after it: the parameterized suite sets a property to a value that is not the default and passes, and the two suites that expect the default fail.",
+  "claims": ["skills/mule-munit/references/suites-and-events.md", "skills/mule-munit/references/existing-behaviour.md"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["Test 'a-suite-value' in a-suite.xml failed", "Test 'z-suite-value' in z-suite.xml failed"]
+}

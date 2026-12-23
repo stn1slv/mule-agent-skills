@@ -113,4 +113,12 @@
       <munit-tools:assert-equals actual="#[payload.description]" expected="#[&quot;Failed to load schema 'schemas/missing.xsd'. Schema 'schemas/missing.xsd' could not be found&quot;]"/>
     </munit:validation>
   </munit:test>
+  <munit:test name="mocked-validation-lets-a-small-message-through">
+    <munit:behavior><munit-tools:mock-when processor="xml-module:validate-schema"/></munit:behavior>
+    <munit:execution>
+      <set-payload value="&lt;order xmlns=&quot;urn:example:orders&quot;&gt;&lt;amount&gt;5&lt;/amount&gt;&lt;/order&gt;" mimeType="application/xml"/>
+      <flow-ref name="validate-default"/>
+    </munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload.ok]" expected="#[true]"/></munit:validation>
+  </munit:test>
 </mule>

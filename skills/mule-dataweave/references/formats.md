@@ -32,6 +32,8 @@ The media type of the input decides how DataWeave reads it; the `output` directi
 | `payload.orders.order.o#sku` | `"A"`, with `ns o http://example.com/orders` in the header: selects by namespace |
 | `payload.orders.order.nothing` | `null` |
 
+An empty element is `null` too: for `<order id="1"/>`, `payload.order != null` is `false` although the element is there and has an attribute. To ask whether the element is there, test the key: `payload.order?` is `true` for it, and `false` when it is missing (measured on Mule 4.9.9 and 4.9.22).
+
 Use `*` whenever an element can repeat, also when the sample has only one: with one element, `payload.orders.*order` is still an array. With no matching element it is `null`, so write `payload.orders.*order default []` before `map` or `filter`.
 
 ## XML output

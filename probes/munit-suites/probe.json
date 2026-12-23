@@ -1,5 +1,5 @@
 {
-  "description": "Suites and tests on Mule 4.9.22 with MUnit 3.7.5: readUrl without a content type reads a file as DataWeave ($ and $( ) in JSON, XML, CSV); a mock with only statusCode 404 raises no error; a mock payload without mediaType; followRedirects on a test's request; escapes in path and http:uri-params; sendCorrelationId; a Java body gives 415 from APIkit; a router flow without the implementation flow of another file; munit:dynamic-port; the status of a listener that does not read the status variable.",
+  "description": "Suites and tests on Mule 4.9.22 with MUnit 3.7.5: readUrl without a content type reads a file as DataWeave ($ and $( ) in JSON, XML, CSV); a mock with only statusCode 404 raises no error; a mock payload without mediaType; followRedirects on a test's request; escapes in path and http:uri-params; sendCorrelationId; a Java body gives 415 from APIkit; a router flow without the implementation flow of another file; munit:dynamic-port; the status of a listener that does not read the status variable; an escaped double quote in a single-quoted DataWeave string; a function of a .dwl module called from a test with a list of small XML inputs.",
   "claims": [
     "skills/mule-munit/references/suites-and-events.md",
     "skills/mule-munit/references/mocking.md",

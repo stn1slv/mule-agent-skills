@@ -123,9 +123,10 @@ For an `http:request`, return the error the connector raises, not the applicatio
 
 This did not hold for `os:retrieve`. Measured on Mule 4.9.22 with MUnit 3.7.5: with `<error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:MAPPED"/>` on an `os:retrieve`, a mock with `typeId="OS:KEY_NOT_FOUND"` gave `OS:KEY_NOT_FOUND`, and the real operation gave `APP:MAPPED`. MUnit's code (3.7.5) names only `http:request` for this, so expect the same for every other connector (not measured). For another connector, let the mock return the mapped type, and do not change the application. Such a test does not check the mapping itself: compare its `sourceType` with the connector's error types.
 
-Two limits, measured:
+Three limits, measured:
 
 - **A type the connector does not declare is not a mock of it.** The HTTP connector has no `HTTP:CONFLICT` (see the mule-flows error-handling reference). A mock with `typeId="HTTP:CONFLICT"` raised `MULE:UNKNOWN` with a `java.util.NoSuchElementException` cause. Do not change the application to handle what such a mock raises.
+- **`typeId` and `cause` cannot stand together** in one `munit-tools:error`. With an exception as the cause the test ends with "The attributes typeId and cause are mutually exclusive", with a text with "Unable to convert". With `typeId` alone `error.description` is empty; with an exception as `cause` alone the text arrives and the error type is `MULE:UNKNOWN` (measured on Mule 4.9.22 with MUnit 3.7.5).
 - **An error mocked with `typeId` has no `errorMessage`.** With `typeId="HTTP:NOT_FOUND"`, `error.errorMessage` was empty, also when the `then-return` had `<munit-tools:attributes value="#[{statusCode: 409}]"/>`. A handler that reads `error.errorMessage.attributes.statusCode` or the error body cannot be reached this way. Test it with a stub that answers with that status (see "One test without a mock" below), or make the flow branch on the status code, so that a normal mocked response with `statusCode` in its attributes reaches the branch.
 
 Do not mock `apikit:router`. The test then skips the routing, the request validation of the specification and the status the router sets, such as 204, and the mocked answer can show a response shape that the API never sends.
@@ -172,6 +173,7 @@ Put a spy where the checked property could still break. A check that the payload
 - A wrong count fails the test: `On http:request. Expected 2 but got 1 calls`.
 - Every attribute of the matcher must equal the processor's attribute exactly. Measured with MUnit 3.7.5: a prefix, a suffix or a regular expression of `doc:name` matched nothing, and the right `doc:id` together with a wrong `doc:name` matched nothing. A `doc:id` that two processors share counted both (`Expected 1 but got 2 calls`).
 - MUnit compares a parameter with `whereValue` by `equals` (its code). Measured on Mule 4.9.22 with MUnit 3.7.5: `topic`, `path`, `method`, an object for `queryParams` and the `key` of `os:store` matched. The key and the message of `kafka:publish` and the value of `os:store` never matched, and a matcher such as `notNullValue()` matched nothing, also for `queryParams`. To check a published record, use a spy on the event before the call ([existing-behaviour.md](existing-behaviour.md)).
+- A matcher with only `doc:name` does not notice a request that goes to the wrong system. When the application has more than one `http:request-config`, add `<munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys"/>` to the `verify-call`. Measured on Mule 4.9.22 with MUnit 3.7.5: the right name matched, also in a `mock-when`, and another name failed `times="1"`.
 - A matcher that matches nothing fails `times="1"` and `atLeast="1"`, but passes `times="0"` without checking anything. A `spy` that matches nothing never runs its assertions. `munit_run.py` warns about such a `mock-when`, `spy` or `verify-call`.
 
 ## One test without a mock
