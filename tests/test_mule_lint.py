@@ -2322,6 +2322,7 @@ PROBES = Path(__file__).resolve().parent.parent / "probes"
     [
         ("schema-mistakes", "src/main/mule/app.xml"),
         ("schema-mistakes-munit", "src/test/munit/schema-mistakes-suite.xml"),
+        ("error-typeid-and-cause", "src/test/munit/typeid-and-cause-suite.xml"),
     ],
 )
 def test_every_mistake_that_mule_refused_in_the_probes_is_an_error(tmp_path, probe, file):

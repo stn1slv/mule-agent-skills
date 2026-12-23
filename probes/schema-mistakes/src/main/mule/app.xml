@@ -10,6 +10,7 @@
 <http:request-config name="c6"><http:request-connection host="h"><http:client-socket-properties><sockets:tcp-client-socket-properties connectionTimeout="5000" connectionTimeoutUnit="MILLISECONDS"/></http:client-socket-properties></http:request-connection></http:request-config>
 <flow name="a3"><set-payload value="x" mediaType="text/plain"/></flow>
 <flow name="a4"><kafka:message-listener config-ref="kok" topic="t"/><logger level="DEBUG" message="x"/></flow>
+<flow name="a5"><kafka:message-listener config-ref="kok" outputMimeType="application/json"/><logger level="DEBUG" message="x"/></flow>
 <kafka:consumer-config name="k1"><kafka:consumer-connection groupId="g"><kafka:bootstrap-servers><kafka:bootstrap-server value="h:9092"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="t"/></kafka:topic-patterns></kafka:consumer-connection></kafka:consumer-config>
 <kafka:consumer-config name="k2"><kafka:consumer-plain-connection groupId="g"><kafka:bootstrap-servers><kafka:bootstrap-server value="h:9092"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="t"/></kafka:topic-patterns></kafka:consumer-plain-connection></kafka:consumer-config>
 <kafka:producer-config name="k3"><kafka:producer-plain-connection producerAck="ALL"><kafka:bootstrap-servers><kafka:bootstrap-server value="h:9092"/></kafka:bootstrap-servers></kafka:producer-plain-connection></kafka:producer-config>

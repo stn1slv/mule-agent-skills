@@ -16,6 +16,7 @@
     "Attribute 'connectionTimeoutUnit' is not allowed to appear in element 'sockets:tcp-client-socket-properties'",
     "Attribute 'mediaType' is not allowed to appear in element 'set-payload'",
     "Attribute 'topic' is not allowed to appear in element 'kafka:message-listener'",
+    "Attribute 'outputMimeType' is not allowed to appear in element 'kafka:message-listener'",
     "starting with element '{\"http://www.mulesoft.org/schema/mule/kafka\":consumer-connection}'",
     "starting with element '{\"http://www.mulesoft.org/schema/mule/kafka\":consumer-plain-connection}'",
     "starting with element '{\"http://www.mulesoft.org/schema/mule/kafka\":producer-plain-connection}'",

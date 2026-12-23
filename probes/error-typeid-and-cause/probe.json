@@ -1,0 +1,7 @@
+{
+  "description": "MUnit 3.7.5: munit-tools:error with typeId and cause passes the schema, and the test ends with an error that says the two are mutually exclusive.",
+  "claims": ["shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["The attributes typeId and cause are mutually exclusive"]
+}

@@ -15,7 +15,8 @@ cheap to find before Maven runs:
   common mistakes: ``responseTimeoutUnit`` on an ``http:request``,
   ``mediaType`` on ``set-payload``, ``kafka:consumer-connection``,
   ``http:headers`` before ``http:body``, an ``error-handler`` that is not the
-  last element or stands in a ``sub-flow``, and others. Error: the build or
+  last element or stands in a ``sub-flow``, ``typeId`` together with ``cause``
+  on ``munit-tools:error``, and others. Error: the build or
   the test run stops (each one measured on Mule 4.9.22 with HTTP connector
   1.11.1, Kafka connector 4.12.2 and MUnit 3.7.5). It is not a check against
   the whole schema: mule_validate.py does that for the application, and
@@ -378,6 +379,10 @@ UNKNOWN_ATTRIBUTES = {
     ),
     (CORE, "set-payload", "mediaType"): "Write mimeType",
     (KAFKA, "message-listener", "topic"): "Name the topic in kafka:topic-patterns of the kafka:consumer-config",
+    (KAFKA, "message-listener", "outputMimeType"): (
+        "Remove it: the payload is the record as bytes, so read it in DataWeave, such as "
+        "read(payload, 'application/json')"
+    ),
     (MUNIT, "enable-flow-source", "name"): "Write value",
     (MUNIT_TOOLS, "error", "description"): (
         "It takes typeId, and then the description is empty, or cause, such as "
@@ -391,6 +396,10 @@ UNKNOWN_ELEMENTS = {
     (KAFKA, "producer-plain-connection"): "kafka:producer-plaintext-connection",
     (MUNIT_TOOLS, "before"): "munit-tools:before-call",
     (MUNIT_TOOLS, "then-throw"): 'munit-tools:then-return with <munit-tools:error typeId="..."/> in it',
+}
+# (namespace, element): two attributes that the schema accepts together and the run refuses, and what to do
+EXCLUSIVE_ATTRIBUTES = {
+    (MUNIT_TOOLS, "error"): ("typeId", "cause", "Keep typeId to mock an error type"),
 }
 # (namespace, element): its children of the same namespace that must come in this order; others are not judged
 CHILD_ORDER = {
@@ -636,6 +645,10 @@ class _SchemaReader:
             fix = UNKNOWN_ATTRIBUTES.get((uri, local, attribute))
             if fix:
                 self._add(f"{name} {attribute}", f"{name} has no attribute {attribute}", fix, line)
+        first, second, fix = EXCLUSIVE_ATTRIBUTES.get((uri, local), ("", "", ""))
+        if first in attributes and second in attributes:
+            problem = f"{name} has both {first} and {second}, so the test ends with an error"
+            self.problems.append((f"{name} {first} {second}", f"{problem}. {fix}.", line))
         if (uri, local) in UNKNOWN_ELEMENTS:
             self._add(name, f"There is no element {name}", f"Write {UNKNOWN_ELEMENTS[(uri, local)]}", line)
         if self.open:
