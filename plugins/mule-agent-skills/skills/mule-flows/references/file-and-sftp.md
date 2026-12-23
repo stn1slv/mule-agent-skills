@@ -50,6 +50,7 @@ Decide what happens to each file after the flow, and test it with the listener r
 - **`sftp:list` gives paths, not content.** The payload of each entry is the file's path, such as `/in/a.txt`. Folders are entries too. Measured: a folder with `a.txt`, `b.dat` and the folder `sub` gave three entries.
 - `recursive="true"` also listed the files inside `sub`.
 - To process each file, loop over the entries with `foreach`. Inside `foreach`, `attributes` are the entry's attributes: skip folders (`attributes.directory`) and call `sftp:read` with `attributes.path`. In a DataWeave script before the loop, each entry is a message: read `$.attributes.path`.
+- The attributes of an entry, and those of `sftp:read` and `sftp:listener`: `path`, `fileName`, `timestamp` (the time of the last change, a DateTime), `size`, `directory`, `regularFile`, `symbolicLink` and, in 2.7.6, `permissions`. There is no `lastModifiedTime` (measured: null).
 
 ## Error types
 
@@ -66,7 +67,7 @@ The connector also defines `SFTP:CONNECTIVITY`, `SFTP:CONNECTION_TIMEOUT`, `SFTP
 
 - **Set `workingDir` on `sftp:connection`**, to your base folder or to `"/"` when you use absolute paths and the user may read `/`. Without it the connector asks the server with the command `pwd`, and a server that offers only SFTP may not answer it. Measured: against a server that gave no answer to the command, the first operation of a connection took 30 seconds with 2.7.6, and every operation failed with `SFTP:ILLEGAL_PATH` after 30 seconds with 2.4.4. With `workingDir` the connector did not send the command, and the operation took less than 0.2 seconds.
 - Keep the password, the private key (`identityFile`) and its `passphrase` out of the repository: use secure or secret-manager properties, as the `mule-project` skill describes.
-- Without `knownHostsFile` the server's host key is not checked. Measured: the probe connected to a server whose key the connector had never seen. Set `knownHostsFile` to a file with the server's key, and agree it with the team. Measured with SFTP connector 2.7.6 only, outside the probe: with a `knownHostsFile` that held only another server's key, the connection failed with `SFTP:CANNOT_REACH`, "Server key did not validate".
+- Without `knownHostsFile` the server's host key is not checked. Measured: the probe connected to a server whose key the connector had never seen. Set `knownHostsFile` when the specification or the team gives the key or the file. Otherwise do not invent a path or a property for it, because the application then cannot connect: name the missing check in your report. Measured with SFTP connector 2.7.6 only, outside the probe: with a `knownHostsFile` that held only another server's key, the connection failed with `SFTP:CANNOT_REACH`, "Server key did not validate".
 
 ## Testing flows that use files
 

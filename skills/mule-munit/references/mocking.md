@@ -21,6 +21,7 @@ A mock replaces one processor: `processor` is the element name with its prefix, 
 - When the processor has no `doc:name`, match on other attributes it has, such as `config-ref`, `method` or `path`. Do not add `doc:name` to the application only for a test, unless the task allows changes to the application.
 - **Write every `value` as an expression.** Measured: `value='{"id": "A1"}'` without `#[...]` stops the suite at startup with `BeanCreationException`.
 - Loggers and `ee:transform` cannot be mocked (MUnit documentation).
+- **Take the names of mocked attributes from the connector, not from memory.** MUnit accepts any name, so a flow that reads a field that does not exist passes its test and gets null in production. `python3 <skill-dir>/scripts/mule_schema.py describe sftp:list --project .` prints what an operation returns.
 
 ## What then-return can return
 

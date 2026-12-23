@@ -70,7 +70,7 @@
         </when>
         <when expression="#[vars.op == 'list']">
           <sftp:list config-ref="Sftp" directoryPath="#[vars.path]"/>
-          <set-payload value="#[output application/java --- {payloads: (payload map ($.payload as String)) orderBy $, directories: (payload filter $.attributes.directory) map $.attributes.path}]"/>
+          <set-payload value="#[output application/java --- {payloads: (payload map ($.payload as String)) orderBy $, directories: (payload filter $.attributes.directory) map $.attributes.path, file: (payload filter ($.attributes.regularFile))[0].attributes}]"/>
         </when>
         <when expression="#[vars.op == 'list-recursive']">
           <sftp:list config-ref="Sftp" directoryPath="#[vars.path]" recursive="true"/>
