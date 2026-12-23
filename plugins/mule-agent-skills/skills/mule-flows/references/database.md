@@ -1,4 +1,6 @@
-# Database: SQL text and values
+# Database
+
+## SQL text and values
 
 Put values into a query as input parameters, never into the SQL text. The MuleSoft documentation of the Database Connector (Select operation) says that input parameters make the query immune to SQL injection, and: "For security reasons, do not directly write `<db:sql>SELECT * FROM PLANET WHERE name = #[payload] </db:sql>`." A value written into the text also breaks the statement when it holds a quote character.
 
@@ -16,3 +18,49 @@ Parts of the query that are not values, such as a table name, can come from an e
 `mule_lint.py` warns about SQL text that carries values (`sql-from-values`): an interpolation `$(...)` inside SQL quotes, `++` in the SQL expression, a whole statement that is only `#[payload]` or a variable, and an `#[...]` written inside plain SQL text. An interpolation outside quotes, such as a table name, is not reported.
 
 For transactions on a database, see [transactions-and-restarts.md](transactions-and-restarts.md).
+
+## Errors
+
+Measured with Database connector 1.16.6 on H2 2.4.240 and Derby 10.16.1.1, in memory (probe `database-errors`) and as servers, here and in the sections below. Other databases were not measured.
+
+| What happened | Error type |
+|---|---|
+| The database refused the row: duplicate key, foreign key, check constraint, missing mandatory value, text too long | `DB:QUERY_EXECUTION` |
+| The wait for a lock ran out | `DB:QUERY_EXECUTION` |
+| `queryTimeout` ended the statement | `DB:QUERY_EXECUTION`; `DB:CONNECTIVITY` with the driver of the embedded Derby |
+| Wrong syntax, unknown table or column | `DB:BAD_SQL_SYNTAX` |
+| No connection: the database is not there, the login is refused (measured on H2), or the pool has no free connection within `maxWait` | `DB:CONNECTIVITY` |
+| A `:name` in the SQL text that `db:input-parameters` does not hold | `MULE:UNKNOWN` |
+
+So the type does not tell a duplicate key from a lock, and it can depend on the driver. The SQLSTATE does, and DataWeave can read it from the causes of the error, without a Java class. Put this function in a module, for example `src/main/resources/dw/sql.dwl`:
+
+```dataweave
+%dw 2.0
+fun sqlStates(cause, depth: Number = 0): Array =
+  if (cause == null or depth > 8) []
+  else ((([cause.SQLState] filter ($ != null))
+    ++ sqlStates(cause.nextException, depth + 1)
+    ++ sqlStates(cause.cause, depth + 1)) distinctBy $)
+```
+
+```xml
+<on-error-continue when="#[import sqlStates from dw::sql --- sqlStates(error.cause) contains '23505']">
+  <logger level="INFO" message="The row is already stored"/>
+</on-error-continue>
+```
+
+- Codes differ between databases, so look yours up. Measured on H2 and Derby: duplicate key `23505` on both, foreign key `23506` and `23503`, lock `HYT00` and `40XL1`, `queryTimeout` `57014` and `XCL52`.
+- For `db:bulk-insert` the description can hold no reason (Derby server: "Non-atomic batch failure"). The real code is in `nextException`, which the function reads.
+- `error.description` can quote values of the row (measured on both for a text that is too long). Do not send it to a caller, and do not log it when the values are confidential.
+- In a transaction, catch the error outside the `try` that began it: an `on-error-continue` inside commits ([transactions-and-restarts.md](transactions-and-restarts.md)).
+
+## Timeouts
+
+- **Do not rely on `queryTimeout` to end a wait for a lock.** With 1 second it ended a long `SELECT` in time, but an update of a locked row waited for the lock timeout of the database (4 seconds in the probe). Set that timeout in the database or the connection too.
+- **Give a `db:pooling-profile` a `maxWait`.** Without it, a call to a database that is not there failed only after 30 seconds or more, and with `maxWait="1"` after 1 second. `maxWait` also limits the wait for a free connection. Set `maxWaitUnit` with it.
+
+## Writing rows
+
+- **`db:bulk-insert` is not all or nothing.** Without a transaction, the rows before a refused row stayed, and with most of the drivers measured (three of four) also the rows after it. In a `try transactionalAction="ALWAYS_BEGIN"` whose error propagates, no row stayed. An empty list is no error.
+- **Generated keys** come back only with `autoGenerateKeys="true"`; otherwise `payload.generatedKeys` is empty. The driver chooses the name of the key: `ID` on H2, `1` on Derby. `valuesOf(payload.generatedKeys)[0]` works for both.
+- **A time for a `TIMESTAMP` column without a time zone:** a `DateTime` such as `now()` can be stored in the time zone of the JVM, without an error (H2: `|2026-07-14T10:00:00Z|` was stored as 12:00 on a machine in central Europe). Derby refuses `DateTime` and `LocalDateTime`. Convert to the zone that the column holds, for example `(now() >> "UTC") as LocalDateTime` (H2 stored it unchanged). When the driver refuses that, pass a text and let the SQL convert it, for example `CAST(CAST(:at AS VARCHAR(19)) AS TIMESTAMP)` on Derby.

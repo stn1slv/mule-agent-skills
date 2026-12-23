@@ -11,6 +11,10 @@
   <sftp:config name="SftpWork">
     <sftp:connection host="127.0.0.1" port="${sftp.port}" username="probe" password="probe" workingDir="/work"/>
   </sftp:config>
+  <!-- No workingDir: the connector runs the command pwd, which the server does not answer. -->
+  <sftp:config name="SftpNoWorkingDir">
+    <sftp:connection host="127.0.0.1" port="${sftp.port}" username="probe" password="probe"/>
+  </sftp:config>
   <sftp:config name="SftpWrongPassword">
     <sftp:connection host="127.0.0.1" port="${sftp.port}" username="probe" password="wrong" workingDir="/"/>
   </sftp:config>
@@ -30,6 +34,10 @@
         </when>
         <when expression="#[vars.op == 'read-in-work']">
           <sftp:read config-ref="SftpWork" path="#[vars.path]"/>
+          <set-payload value="#[output application/java --- {content: payload as String}]"/>
+        </when>
+        <when expression="#[vars.op == 'read-no-working-dir']">
+          <sftp:read config-ref="SftpNoWorkingDir" path="#[vars.path]"/>
           <set-payload value="#[output application/java --- {content: payload as String}]"/>
         </when>
         <when expression="#[vars.op == 'write']">

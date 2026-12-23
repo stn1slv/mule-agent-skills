@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="single-database-suite.xml"/>
+  <!-- A DateTime parameter for a TIMESTAMP column: H2 stores it in the time zone of the JVM, Derby refuses it. -->
+  <munit:test name="time-in-a-timestamp-column">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('h2')]"/>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('derby')]"/>
+      <set-variable variableName="op" value="h2 insert"/>
+      <set-variable variableName="sql" value="INSERT INTO times (id, stored) VALUES (:id, :at)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 1, at: |2026-07-14T10:00:00Z|}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="op" value="h2 insert"/>
+      <set-variable variableName="sql" value="INSERT INTO times (id, stored) VALUES (:id, :at)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 2, at: (|2026-07-14T12:00:00+02:00| &gt;&gt; 'UTC') as LocalDateTime}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="op" value="h2 select"/>
+      <set-variable variableName="sql" value="SELECT CAST(stored AS VARCHAR(30)) AS txt FROM times ORDER BY id"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="h2" value="#[payload]"/>
+      <set-variable variableName="op" value="derby insert"/>
+      <set-variable variableName="sql" value="INSERT INTO times (id, stored) VALUES (:id, :at)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 1, at: |2026-07-14T10:00:00Z|}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="derbyDateTime" value="#[payload]"/>
+      <set-variable variableName="op" value="derby insert"/>
+      <set-variable variableName="sql" value="INSERT INTO times (id, stored) VALUES (:id, :at)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 1, at: |2026-07-14T10:00:00|}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="derbyLocal" value="#[payload]"/>
+      <set-variable variableName="op" value="derby insert"/>
+      <set-variable variableName="sql" value="INSERT INTO times (id, stored) VALUES (:id, CAST(CAST(:at AS VARCHAR(19)) AS TIMESTAMP))"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 1, at: (|2026-07-14T12:00:00+02:00| &gt;&gt; 'UTC') as String {format: 'yyyy-MM-dd HH:mm:ss'}}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="derbyText" value="#[payload]"/>
+      <set-variable variableName="op" value="derby select"/>
+      <set-variable variableName="sql" value="SELECT CAST(stored AS VARCHAR(30)) AS txt FROM times"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="derby" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.h2.ok[0].TXT]" expected="#[(|2026-07-14T10:00:00Z| &gt;&gt; (server.timeZone as TimeZone)) as String {format: 'yyyy-MM-dd HH:mm:ss'}]"/>
+      <munit-tools:assert-equals actual="#[vars.h2.ok[1].TXT]" expected="#['2026-07-14 10:00:00']"/>
+      <munit-tools:assert-equals actual="#[vars.derbyDateTime.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.derbyDateTime.states[-1]]" expected="#['22005']"/>
+      <munit-tools:assert-equals actual="#[vars.derbyLocal.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.derbyLocal.states[-1]]" expected="#['22005']"/>
+      <munit-tools:assert-equals actual="#[vars.derby.ok[0].TXT[0 to 18]]" expected="#['2026-07-14 10:00:00']"/>
+    </munit:validation>
+  </munit:test>
+  <!-- A pool without maxWait tries for about 30 seconds before the error, one with maxWait of 1 second stops there. -->
+  <munit:test name="no-connection">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('h2')]"/>
+      <set-variable variableName="op" value="h2-wrong-password"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="login" value="#[payload]"/>
+      <set-variable variableName="op" value="missing-max-wait"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="maxWait" value="#[payload]"/>
+      <set-variable variableName="op" value="missing-no-max-wait"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="noMaxWait" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.login.kind]" expected="#['DB:CONNECTIVITY']"/>
+      <munit-tools:assert-equals actual="#[vars.login.states[-1]]" expected="#['28000']"/>
+      <munit-tools:assert-equals actual="#[vars.maxWait.kind]" expected="#['DB:CONNECTIVITY']"/>
+      <munit-tools:assert-that expression="#[vars.maxWait.ms &lt; 5000]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-equals actual="#[vars.noMaxWait.kind]" expected="#['DB:CONNECTIVITY']"/>
+      <munit-tools:assert-that expression="#[vars.noMaxWait.ms &gt; 20000]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+  <!-- An on-error-continue whose condition reads the SQLSTATE. -->
+  <munit:test name="handler-with-sqlstate" expectedErrorType="DB:QUERY_EXECUTION">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('h2')]"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 2, name: 'a'}]"/>
+      <flow-ref name="insert-once"/>
+      <munit-tools:assert-equals actual="#[payload]" expected="#['stored']"/>
+      <flow-ref name="insert-once"/>
+      <munit-tools:assert-equals actual="#[payload]" expected="#['known']"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 3, name: 'longer than five'}]"/>
+      <flow-ref name="insert-once"/>
+    </munit:execution>
+  </munit:test>
+</mule>

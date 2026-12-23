@@ -141,6 +141,25 @@
       <munit-tools:assert-equals actual="#[payload.content]" expected="#['R']"/>
     </munit:validation>
   </munit:test>
+  <!-- The connector waits 30 seconds for the answer to pwd, once for each connection. -->
+  <munit:test name="no-working-directory">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::SftpServer::put('work/n.txt', 'N')]"/>
+      <set-variable variableName="path" value="/work/n.txt"/>
+      <set-variable variableName="start" value="#[now()]"/>
+      <set-variable variableName="op" value="read"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="with" value="#[(now() - vars.start) as Number {unit: 'milliseconds'}]"/>
+      <set-variable variableName="start" value="#[now()]"/>
+      <set-variable variableName="op" value="read-no-working-dir"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="without" value="#[(now() - vars.start) as Number {unit: 'milliseconds'}]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.content]" expected="#['N']"/>
+      <munit-tools:assert-that expression="#[vars.with &lt; 5000 and vars.without &gt; 25000]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
   <munit:test name="list-gives-paths">
     <munit:execution>
       <set-payload value="#[java!com::example::probe::SftpServer::put('ls/a.txt', 'A') ++ java!com::example::probe::SftpServer::put('ls/b.dat', 'B') ++ java!com::example::probe::SftpServer::put('ls/sub/c.txt', 'C')]"/>

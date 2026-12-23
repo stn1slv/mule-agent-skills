@@ -1,0 +1,8 @@
+{
+  "description": "Database connector 1.16.6 on Mule 4.9.22 with in-memory H2 2.4.240 and Derby 10.16.1.1: a refused row and a lock are DB:QUERY_EXECUTION, a query timeout is DB:QUERY_EXECUTION on H2 and DB:CONNECTIVITY on embedded Derby, wrong SQL is DB:BAD_SQL_SYNTAX, a refused login (H2), a missing database and a full pool are DB:CONNECTIVITY, a parameter without a value is MULE:UNKNOWN; a DataWeave function reads the SQLSTATE from the causes, also for db:bulk-insert and in the condition of an on-error-continue; queryTimeout ends a long SELECT but not a wait for a lock; a pool without maxWait takes more than 20 seconds to report a missing database; db:bulk-insert keeps the rows before a refused row, and on H2 also those after it, unless a transaction rolls back; generatedKeys needs autoGenerateKeys and the driver names the key; H2 stores a DateTime for a TIMESTAMP column in the time zone of the JVM, Derby refuses DateTime and LocalDateTime.",
+  "claims": [
+    "skills/mule-flows/references/database.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

@@ -12,6 +12,7 @@ Measured with DataWeave 2.9 on Mule 4.9.9.
 - `|2024-01-31| as String {format: "dd.MM.yyyy"}` is `"31.01.2024"`.
 - `"2024-01-31 10:00" as LocalDateTime {format: "yyyy-MM-dd HH:mm"}` is a date and time without a zone.
 - `|2024-01-31T10:00:00Z| >> "Europe/Amsterdam"` is `|2024-01-31T11:00:00+01:00|`: the same moment in another zone.
+- A local time without a zone, given in Vienna, to UTC: `(("14.03.2026 05:12" as LocalDateTime {format: "dd.MM.yyyy HH:mm"}) ++ ("Europe/Vienna" as TimeZone)) >> "UTC"` is `|2026-03-14T04:12:00Z|`, and the same script gives the summer offset in July. `|Europe/Vienna|` is no literal: the script does not compile. Where the clock changes there is no error: 02:30 in the lost hour of March became 01:30 UTC (03:30 local), and 02:30 in the double hour of October was read as summer time (measured on Mule 4.9.22).
 - `|2024-01-31| + |P1M|` is `|2024-02-29|`: adding a period keeps the date valid.
 - `(|2024-03-01| - |2024-01-31|).days` is `30`.
 - `|2024-01-31T00:00:00Z| as Number` is `1706659200`, the seconds since 1970.

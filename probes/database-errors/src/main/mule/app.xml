@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+        http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <!-- The same operations on two in-memory databases. Both give up a wait for a lock after 4 seconds (LOCK_TIMEOUT,
+       derby.locks.waitTimeout in pom.xml), and every operation has a queryTimeout of 1 second. -->
+  <db:config name="h2">
+    <db:generic-connection url="jdbc:h2:mem:probe;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=4000" driverClassName="org.h2.Driver" user="sa" password="probe"/>
+  </db:config>
+  <db:config name="h2-pool">
+    <db:generic-connection url="jdbc:h2:mem:probe;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=4000" driverClassName="org.h2.Driver" user="sa" password="probe">
+      <db:pooling-profile minPoolSize="0" maxPoolSize="1" maxWait="1" maxWaitUnit="SECONDS"/>
+    </db:generic-connection>
+  </db:config>
+  <db:config name="derby">
+    <db:generic-connection url="jdbc:derby:memory:probe;create=true" driverClassName="org.apache.derby.jdbc.EmbeddedDriver" user="sa" password="probe"/>
+  </db:config>
+  <db:config name="derby-pool">
+    <db:generic-connection url="jdbc:derby:memory:probe;create=true" driverClassName="org.apache.derby.jdbc.EmbeddedDriver" user="sa" password="probe">
+      <db:pooling-profile minPoolSize="0" maxPoolSize="1" maxWait="1" maxWaitUnit="SECONDS"/>
+    </db:generic-connection>
+  </db:config>
+  <db:config name="h2-wrong-password">
+    <db:generic-connection url="jdbc:h2:mem:probe;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=4000" driverClassName="org.h2.Driver" user="sa" password="wrong"/>
+  </db:config>
+  <!-- A database that does not exist, with a pool that has no maxWait. -->
+  <db:config name="missing-no-max-wait">
+    <db:generic-connection url="jdbc:derby:memory:missing" driverClassName="org.apache.derby.jdbc.EmbeddedDriver">
+      <db:pooling-profile minPoolSize="0" maxPoolSize="1"/>
+    </db:generic-connection>
+  </db:config>
+  <db:config name="missing-max-wait">
+    <db:generic-connection url="jdbc:derby:memory:missing" driverClassName="org.apache.derby.jdbc.EmbeddedDriver">
+      <db:pooling-profile minPoolSize="0" maxPoolSize="1" maxWait="1" maxWaitUnit="SECONDS"/>
+    </db:generic-connection>
+  </db:config>
+
+  <!-- vars.op names the database and the operation, vars.sql and vars.params are its values. The flow returns
+       {ok: result} or the error type, the SQLSTATEs and the description, with the time that the operation took. -->
+  <flow name="op">
+    <set-variable variableName="start" value="#[now()]"/>
+    <try>
+      <choice>
+        <when expression="#[vars.op == 'h2 select']">
+          <db:select config-ref="h2" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:select>
+        </when>
+        <when expression="#[vars.op == 'h2 insert']">
+          <db:insert config-ref="h2" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:insert>
+        </when>
+        <when expression="#[vars.op == 'h2 update']">
+          <db:update config-ref="h2" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:update>
+        </when>
+        <when expression="#[vars.op == 'h2 insert with keys']">
+          <db:insert config-ref="h2" autoGenerateKeys="true" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:insert>
+        </when>
+        <when expression="#[vars.op == 'h2 bulk']">
+          <db:bulk-insert config-ref="h2" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:bulk-input-parameters>#[vars.params]</db:bulk-input-parameters><db:sql>#[vars.sql]</db:sql></db:bulk-insert>
+        </when>
+        <when expression="#[vars.op == 'h2 bulk in transaction']">
+          <try transactionalAction="ALWAYS_BEGIN">
+            <db:bulk-insert config-ref="h2" transactionalAction="ALWAYS_JOIN" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:bulk-input-parameters>#[vars.params]</db:bulk-input-parameters><db:sql>#[vars.sql]</db:sql></db:bulk-insert>
+          </try>
+        </when>
+        <when expression="#[vars.op == 'h2 full pool']">
+          <try transactionalAction="ALWAYS_BEGIN">
+            <db:select config-ref="h2-pool" transactionalAction="ALWAYS_JOIN"><db:sql>SELECT id FROM t</db:sql></db:select>
+            <db:select config-ref="h2-pool" transactionalAction="NOT_SUPPORTED"><db:sql>SELECT id FROM t</db:sql></db:select>
+          </try>
+        </when>
+        <when expression="#[vars.op == 'derby select']">
+          <db:select config-ref="derby" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:select>
+        </when>
+        <when expression="#[vars.op == 'derby insert']">
+          <db:insert config-ref="derby" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:insert>
+        </when>
+        <when expression="#[vars.op == 'derby update']">
+          <db:update config-ref="derby" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:update>
+        </when>
+        <when expression="#[vars.op == 'derby insert with keys']">
+          <db:insert config-ref="derby" autoGenerateKeys="true" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:sql>#[vars.sql]</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:insert>
+        </when>
+        <when expression="#[vars.op == 'derby bulk']">
+          <db:bulk-insert config-ref="derby" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:bulk-input-parameters>#[vars.params]</db:bulk-input-parameters><db:sql>#[vars.sql]</db:sql></db:bulk-insert>
+        </when>
+        <when expression="#[vars.op == 'derby bulk in transaction']">
+          <try transactionalAction="ALWAYS_BEGIN">
+            <db:bulk-insert config-ref="derby" transactionalAction="ALWAYS_JOIN" queryTimeout="1" queryTimeoutUnit="SECONDS"><db:bulk-input-parameters>#[vars.params]</db:bulk-input-parameters><db:sql>#[vars.sql]</db:sql></db:bulk-insert>
+          </try>
+        </when>
+        <when expression="#[vars.op == 'derby full pool']">
+          <try transactionalAction="ALWAYS_BEGIN">
+            <db:select config-ref="derby-pool" transactionalAction="ALWAYS_JOIN"><db:sql>SELECT id FROM t</db:sql></db:select>
+            <db:select config-ref="derby-pool" transactionalAction="NOT_SUPPORTED"><db:sql>SELECT id FROM t</db:sql></db:select>
+          </try>
+        </when>
+        <when expression="#[vars.op == 'h2-wrong-password']">
+          <db:select config-ref="h2-wrong-password"><db:sql>SELECT 1 FROM t</db:sql></db:select>
+        </when>
+        <when expression="#[vars.op == 'missing-no-max-wait']">
+          <db:select config-ref="missing-no-max-wait"><db:sql>SELECT 1 FROM t</db:sql></db:select>
+        </when>
+        <when expression="#[vars.op == 'missing-max-wait']">
+          <db:select config-ref="missing-max-wait"><db:sql>SELECT 1 FROM t</db:sql></db:select>
+        </when>
+      </choice>
+      <set-payload value="#[output application/java --- {ok: payload}]"/>
+      <error-handler>
+        <on-error-continue logException="false">
+          <ee:transform>
+            <ee:message>
+              <ee:set-payload><![CDATA[%dw 2.0
+import sqlStates from dw::sql
+output application/java
+---
+{
+  kind: error.errorType.namespace ++ ":" ++ error.errorType.identifier,
+  states: sqlStates(error.cause),
+  first: error.cause.cause.SQLState,
+  text: error.description
+}]]></ee:set-payload>
+            </ee:message>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <set-payload value="#[output application/java --- payload ++ {ms: (now() - vars.start) as Number {unit: 'milliseconds'}}]"/>
+  </flow>
+
+  <!-- The handler of the reference: a duplicate key is taken, every other error leaves the flow. -->
+  <flow name="insert-once">
+    <try>
+      <db:insert config-ref="h2"><db:sql>INSERT INTO t (id, name) VALUES (:id, :name)</db:sql><db:input-parameters>#[vars.params]</db:input-parameters></db:insert>
+      <set-payload value="stored"/>
+      <error-handler>
+        <on-error-continue when="#[import sqlStates from dw::sql --- sqlStates(error.cause) contains '23505']" logException="false">
+          <set-payload value="known"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+  </flow>
+</mule>
