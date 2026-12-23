@@ -2427,6 +2427,7 @@ SPY = '<munit-tools:spy processor="http:request"/>'
             False,
             id="only variables",
         ),
+        pytest.param(f"<try>{SET_EVENT}</try>" + SPY, '<flow-ref name="f"/>', False, id="inside another scope"),
     ],
 )
 def test_an_event_that_a_spy_clears(project, behavior, execution, lost):
@@ -2455,6 +2456,14 @@ VARIABLES = '<munit-tools:variables><munit-tools:variable key="order" value="#[1
         pytest.param(WITH_TARGET, "Get", "", False, id="returns nothing"),
         pytest.param(WITH_TARGET, "Other", PAYLOAD, False, id="matches nothing"),
         pytest.param(WITH_TARGET, "#['Get']", PAYLOAD, False, id="expression"),
+        pytest.param(WITH_TARGET.replace('"Get"', '"${name}"'), "Get", PAYLOAD, False, id="only a placeholder name"),
+        pytest.param(
+            WITH_TARGET.replace("http:request", 'w:request xmlns:w="urn:w"'),
+            "Get",
+            PAYLOAD,
+            False,
+            id="same name in another module",
+        ),
         pytest.param(WITH_TARGET.replace(' target="order"', ""), "Get", PAYLOAD, False, id="no target"),
         pytest.param(
             WITH_TARGET + WITH_TARGET.replace(' target="order"', ""), "Get", PAYLOAD, False, id="one without target"
@@ -2480,6 +2489,27 @@ def test_a_mock_that_leaves_the_target_variable_unset(project, processors, name,
     found = findings(project, "mock-target")
     assert [f["line"] for f in found] == ([2] if reported else [])
     assert all('key="order"' in f["message"] for f in found)
+
+
+def test_a_mock_that_can_be_for_a_flow_of_the_suite_is_not_judged(project):
+    config(project, f'<flow name="f">{WITH_TARGET}</flow>')
+    mock = (
+        f'<munit-tools:mock-when processor="http:request"><munit-tools:then-return>{PAYLOAD}</munit-tools:then-return>'
+    )
+    helper = '<flow name="helper"><http:request config-ref="c" path="/"/></flow>'
+    for body, count in ((mock + "</munit-tools:mock-when>", 1), (mock + "</munit-tools:mock-when>" + helper, 0)):
+        write(project, "src/test/munit/a-suite.xml", f"<mule {NAMESPACES} {MUNIT}>{body}</mule>")
+        assert len(findings(project, "mock-target")) == count
+
+
+def test_a_mock_for_two_targets_names_both(project):
+    config(project, f'<flow name="f">{WITH_TARGET}{WITH_TARGET.replace("order", "price")}</flow>')
+    mock = (
+        f'<munit-tools:mock-when processor="http:request"><munit-tools:then-return>{PAYLOAD}</munit-tools:then-return>'
+    )
+    write(project, "src/test/munit/a-suite.xml", f"<mule {NAMESPACES} {MUNIT}>{mock}</munit-tools:mock-when></mule>")
+    [finding] = findings(project, "mock-target")
+    assert 'the processor has target="order" or target="price"' in finding["message"]
 
 
 @pytest.mark.parametrize(

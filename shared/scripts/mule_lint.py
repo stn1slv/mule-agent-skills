@@ -608,7 +608,7 @@ class ConfigFile:
     unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
     # Per on-error-continue that takes every error of a try inside an until-successful: (scope line, handler line)
     swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
-    # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
+    # Every element: (local name, what _plain_attributes keeps)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     # What the schemas refuse: (what is wrong, message, line)
     schema_problems: list[tuple[str, str, int]] = field(default_factory=list)
@@ -702,6 +702,16 @@ class _SchemaReader:
         self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
 
 
+def _plain_attributes(uri: str, attributes: dict[str, str]) -> dict[str, str]:
+    """The attributes without a namespace, doc:name and doc:id as written, and the namespace of the element (xmlns)."""
+    plain = {
+        (f"doc:{name.rpartition(SEPARATOR)[2]}" if name.startswith(DOC + SEPARATOR) else name): value
+        for name, value in attributes.items()
+        if SEPARATOR not in name or name.startswith(DOC + SEPARATOR)
+    }
+    return {**plain, "xmlns": uri}
+
+
 @dataclass
 class _Mock:
     """A mock-when that returns a payload and no variables."""
@@ -719,6 +729,10 @@ class Suite:
     schema_problems: list[tuple[str, str, int]] = field(default_factory=list)
     lost_events: list[tuple[str, int, int]] = field(default_factory=list)  # (test, line of the event, of the spy)
     mocks: list[_Mock] = field(default_factory=list)
+    elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)  # as in ConfigFile, for its own flows
+
+
+STEPS_OF_TEST = ((MUNIT, "behavior"), (MUNIT, "execution"))
 
 
 class _TestReader:
@@ -728,7 +742,7 @@ class _TestReader:
         self.suite = suite
         self.open: list[tuple[str, str]] = []
         self.test = ""
-        self.set_event = 0  # the line of the last munit:set-event
+        self.set_event = 0  # the line of the last munit:set-event that is a step of the test
         self.event: int | None = None  # its line, while it holds a payload or attributes that no step has used
         self.lost: tuple[str, int, int] | None = None  # an event that a spy cleared, until a step uses it
         self.mock: _Mock | None = None
@@ -741,9 +755,9 @@ class _TestReader:
         self.open.append(element)
         if element == (MUNIT, "test"):
             self.test, self.event, self.lost = attributes.get("name", ""), None, None
-        elif parent in ((MUNIT, "behavior"), (MUNIT, "execution")):
+        elif parent in STEPS_OF_TEST:
             self._step(element, line)
-        elif parent == (MUNIT, "set-event") and local in ("payload", "attributes"):
+        elif parent == (MUNIT, "set-event") and local in ("payload", "attributes") and self.open[-3] in STEPS_OF_TEST:
             self.event = self.set_event
         if element == (MUNIT_TOOLS, "mock-when"):
             self.mock, self.usable, self.returns = _Mock(attributes.get("processor", ""), {}, line), True, set()
@@ -888,16 +902,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.flow_calls.setdefault(flow[0], []).append((attributes["name"], in_async > 0))
         if uri == CORE and local == "async":
             in_async += 1
-        config.elements.append(
-            (
-                local,
-                {
-                    (f"doc:{name.rpartition(SEPARATOR)[2]}" if name.startswith(DOC + SEPARATOR) else name): value
-                    for name, value in attributes.items()
-                    if SEPARATOR not in name or name.startswith(DOC + SEPARATOR)
-                },
-            )
-        )
+        config.elements.append((local, _plain_attributes(uri, attributes)))
         if uri == GATEWAY and local == "autodiscovery":
             config.autodiscoveries.append((attributes.get("flowRef", ""), line))
         if uri == CORE and local == "scheduler":
@@ -1265,6 +1270,7 @@ def _read_suite(path: Path, file: str) -> Suite:
         uri, _, local = tag.rpartition(SEPARATOR)
         schema.start(uri, local, attributes, parser.CurrentLineNumber)
         tests.start(uri, local, attributes, parser.CurrentLineNumber)
+        suite.elements.append((local, _plain_attributes(uri, attributes)))
 
     def end(_: str) -> None:
         schema.end()
@@ -1303,28 +1309,39 @@ def may_match(candidate: dict[str, str], attributes: dict[str, str]) -> bool:
     )
 
 
+def _of_module(uri: str, prefix: str) -> bool:
+    """Whether a namespace is the one of a prefix, such as http: or ee:. No prefix, or mule:, is the core."""
+    if prefix in ("", "mule"):
+        return uri == CORE
+    return uri.startswith("http://www.mulesoft.org/schema/mule/") and uri.split("/")[5] == prefix
+
+
 def check_mock_targets(suites: list[Suite], elements: list[tuple[str, dict[str, str]]]) -> list[Finding]:
     """A mock that returns only a payload for a processor that writes its result to a variable (target)."""
     by_name: dict[str, list[dict[str, str]]] = {}
-    for local, attributes in elements:
+    for local, attributes in [*elements, *(element for suite in suites for element in suite.elements)]:
         by_name.setdefault(local, []).append(attributes)
     findings = []
     for suite in suites:
         for mock in suite.mocks:
-            candidates = by_name.get(mock.processor.rpartition(":")[2], [])
-            matched = [candidate for candidate in candidates if may_match(candidate, mock.attributes)]
-            targets = sorted({candidate.get("target", "") for candidate in matched})
-            if not targets or "" in targets:
+            prefix, _, local = mock.processor.rpartition(":")
+            candidates = [c for c in by_name.get(local, []) if _of_module(c["xmlns"], prefix)]
+            # Every processor that may match must have a target, and one must match for certain.
+            targets = sorted({c.get("target", "") for c in candidates if may_match(c, mock.attributes)})
+            certain = any(mock.attributes.items() <= c.items() for c in candidates)
+            if not certain or "" in targets:
                 continue
             shown = ", ".join(f'{key}="{value}"' for key, value in mock.attributes.items())
+            named = " or ".join(f'target="{target}"' for target in targets)
             findings.append(
                 Finding(
                     CHECK,
                     "warning",
                     f"The mock of {mock.processor}{f' with {shown}' if shown else ''} returns a payload, but the "
-                    f'processor has target="{targets[0]}": the variable is not set, and the payload that the '
-                    f"processor leaves alone is replaced. Return the variable instead: <munit-tools:variables>"
-                    f'<munit-tools:variable key="{targets[0]}" value="#[...]"/></munit-tools:variables>.',
+                    f"processor has {named}: the variable is not set, and the "
+                    "payload that the processor leaves alone is replaced. Return the variable instead: "
+                    f'<munit-tools:variables><munit-tools:variable key="{targets[0]}" value="#[...]"/>'
+                    f"</munit-tools:variables>.",
                     suite.path,
                     mock.line,
                     rule="mock-target",

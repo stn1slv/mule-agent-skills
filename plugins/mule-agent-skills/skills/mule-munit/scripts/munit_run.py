@@ -427,11 +427,16 @@ def _writer_cause(text: str, log: str) -> str:
     handled = None if WRITER_ERROR.search(text) else LOGGED_WRITER_ERROR.search(log)
     if not handled and not WRITER_ERROR.search(text):
         return ""
-    where = f"While this test ran, Mule logged an error at {handled['place']}: {handled['error']}. " if handled else ""
+    start = (
+        f"\nPossible cause: while this test ran, Mule logged an error at {handled['place']}: {handled['error']}. "
+        if handled
+        else "\nCause: "
+    )
     return (
-        f"\nCause: {where}The expression writes a single value as XML or CSV. Without an output directive, an "
-        "expression uses the media type of its input: start it with output application/java ---, such as "
-        "#[output application/java --- payload.order.id]."
+        f"{start}The expression writes a value as XML or CSV that this format cannot hold. An expression without an "
+        "output directive uses the media type of its input: then start it with output application/java ---, such as "
+        "#[output application/java --- payload.order.id]. When XML or CSV is what you want, XML needs one root "
+        "element, and CSV an object or a list of objects."
     )
 
 
@@ -445,7 +450,7 @@ def _count_cause(text: str, suite: ET.Element | None, test: str | None) -> str:
         for case in suite.iter(f"{MUNIT_NS}test")
         if case.get("name") == test
         for call in case.iter(f"{TOOLS_NS}verify-call")
-        if call.get("processor") == counted["processor"]
+        if call.get("processor") == counted["processor"] and not _passes_unmatched("verify-call", dict(call.attrib))
         for attribute in call.iter(f"{TOOLS_NS}with-attribute")
         if attribute.get("attributeName") not in TEXT_ATTRIBUTES
     ]
@@ -453,9 +458,9 @@ def _count_cause(text: str, suite: ET.Element | None, test: str | None) -> str:
         return ""
     return (
         f"\nPossible cause: the verify-call also compares {', '.join(dict.fromkeys(names))}. MUnit compares the type "
-        "too, so a call with the same value in another type is not counted: emailId of the Email connector needs "
-        "#[7 as Number {class: 'java.lang.Long'}], and the key and the message of kafka:publish never match. "
-        "See references/mocking.md of the mule-munit skill."
+        "too, so a call with the same value in another type is not counted. For example, emailId of the Email "
+        "connector needs #[7 as Number {class: 'java.lang.Long'}], and the key and the message of kafka:publish never "
+        "match. See references/mocking.md of the mule-munit skill."
     )
 
 
@@ -506,7 +511,7 @@ def read_reports(
                 message = _cap(message, MESSAGE_LIMIT - len(CUT_VALUE)) + CUT_VALUE
             environment = error and bool(TEST_ENVIRONMENT.match(text.strip()))
             name = case.get("name", "")
-            cause = _writer_cause(text, _test_log(log, suite, name)) or _count_cause(text, _suite(project, suite), name)
+            cause = _count_cause(text, _suite(project, suite), name) + _writer_cause(text, _test_log(log, suite, name))
             findings.append((Finding(CHECK, "error", _cap(message) + cause, file, line), environment))
     return findings
 

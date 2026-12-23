@@ -1510,7 +1510,7 @@ def test_a_handled_xml_error_in_the_log_of_the_test_is_named(project):
     text = "java.lang.AssertionError: \nExpected: 1.5\nbut: null"
     found = cause(project, text, log=CAUSE_LOG)
     assert found.startswith(
-        "While this test ran, Mule logged an error at orders.xml:15: Trying to output non-whitespace"
+        "while this test ran, Mule logged an error at orders.xml:15: Trying to output non-whitespace"
     )
     assert "output application/java ---" in found
     assert cause(project, text, test="other", log=CAUSE_LOG) == ""  # the error belongs to another test
@@ -1522,7 +1522,9 @@ def test_a_handled_xml_error_in_the_log_of_the_test_is_named(project):
 
 def test_a_csv_error_names_the_missing_output(project):
     text = "CSV Structure should be either an `Array` or an `Object` but got String, while writing CSV."
-    assert cause(project, text, tag="error").startswith("The expression writes a single value as XML or CSV.")
+    found = cause(project, text, tag="error")
+    assert found.startswith("The expression writes a value as XML or CSV that this format cannot hold.")
+    assert "CSV an object or a list of objects" in found  # the output directive can be there on purpose
 
 
 @pytest.mark.parametrize(("name", "named"), [("emailId", True), ("doc:name", False), ("topic", False)])
@@ -1532,6 +1534,12 @@ def test_a_count_of_zero_names_the_attributes_that_can_have_another_type(project
     text = "java.lang.AssertionError: On email:mark-as-read. Expected 1 but got {} calls"
     assert ("also compares emailId" in cause(project, text.format(0))) is named
     assert cause(project, text.format(2)) == ""
+    both = cause(project, text.format(0), log=CAUSE_LOG)
+    assert ("also compares emailId" in both) is named
+    assert "Mule logged an error at orders.xml:15" in both
+    allowed = suite.replace('times="1"', 'times="0"')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(allowed, encoding="utf-8")
+    assert cause(project, text.format(0)) == ""  # this verify-call did not fail
 
 
 def test_the_lint_rules_about_mocks_and_events_are_in_the_result(tmp_path):
