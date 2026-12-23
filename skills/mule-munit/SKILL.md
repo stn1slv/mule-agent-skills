@@ -39,6 +39,8 @@ Change files in `src/main/mule`, `pom.xml` and existing tests only when the task
 
 ## Step 3: Plan the tests
 
+When the tests must record what a flow does today, before a change, read [existing-behaviour.md](references/existing-behaviour.md) now, before you plan. It replaces "What to mock", "The request that leaves" and "What to assert" below, also when the neighbouring tests do it in another way, and it says which cases to write.
+
 Write one test per behaviour: the main path, each branch, each error the flow raises or maps, and each handler that changes the response. Include the inputs at the edges: a missing or `null` required field, an empty list, a value of the wrong form, and a reply from a mocked system that is readable but lacks a field. When the flow handles several items, add one test where some items fail and the others succeed. For each test, decide:
 
 - **The entry.** Call the flow with `flow-ref` by default: it is fast and needs no port. Test through HTTP when the behaviour lives in the listener or the APIkit router: status codes, response headers, error responses, routing.
@@ -49,7 +51,7 @@ Write one test per behaviour: the main path, each branch, each error the flow ra
 
 ## Step 4: Write the tests
 
-Load only the reference you need:
+Load only the reference you need. When the read is refused or the file is not there, the path is wrong: copy the base directory of this skill again, letter by letter, and read `<skill-dir>/references/...`. Do not go on without the reference.
 
 | You are working on | Read |
 |---|---|
@@ -57,7 +59,7 @@ Load only the reference you need:
 | `mock-when`, `then-return`, `then-call` for a different answer on each call, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
 | `assert-that`, `assert`, expected errors, error responses | [assertions-and-errors.md](references/assertions-and-errors.md) |
 | Coverage results, limits, uncovered lines, flows of a library that the project imports | [coverage.md](references/coverage.md) |
-| A flow without tests that is about to change: record what it does today first | [existing-behaviour.md](references/existing-behaviour.md) |
+| Tests that record what a flow does today, before it changes: read this page before the first test, because its rules for mocks and cases differ from Step 3 | [existing-behaviour.md](references/existing-behaviour.md) |
 
 Put the elements of a test in schema order: `munit:enable-flow-sources`, `munit:behavior`, `munit:execution`, `munit:validation`. Never add `ignore="true"` to a test.
 

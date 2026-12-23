@@ -137,6 +137,8 @@ Keep payloads in files under the conventions' `testdata-dir` (by default `src/te
 
 Always give `readUrl` the content type as its second argument (`application/json`, `application/xml`, `application/csv`). Without it, DataWeave reads the file as a DataWeave script. Measured on Mule 4.9.22 with MUnit 3.7.5: plain JSON worked, but `"$5"` in a JSON file failed, `"x $(1+1) y"` became `"x 2 y"` without an error, and XML and CSV files failed.
 
+For an XML payload with attributes or repeated elements, do not use `readUrl` alone: in `munit:payload` it gives Java maps, so two `item` elements became one and the attributes were lost, without an error. `value="#[MunitTools::getResourceAsString('testdata/order.xml')]"` with `mediaType="application/xml"`, or `#[output application/xml --- readUrl('classpath://testdata/order.xml', 'application/xml')]`, kept them (measured on Mule 4.9.22 with MUnit 3.7.5).
+
 Measured: `readUrl(...)` together with the attribute `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` returns a String, so in a variable without a `mediaType`, `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`). A mock payload without `mediaType` takes the media type of the payload before the call, so the same mock can pass in one test and fail in another ([mocking.md](mocking.md)).
 
 ## Tests through HTTP
@@ -176,7 +178,7 @@ Test through the listener when the behaviour is in the listener or the router: s
 </munit:test>
 ```
 
-- The listener port must be a dynamic port, so tests never clash with a port in use: `<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration of `pom.xml`, or `<munit:dynamic-port propertyName="http.port"/>` in the suite (both measured). Keep the form the project uses.
+- The listener port must be a dynamic port, so tests never clash with a port in use: `<dynamicPorts><dynamicPort>http.port</dynamicPort></dynamicPorts>` in the `munit-maven-plugin` configuration of `pom.xml`, or `<munit:dynamic-port propertyName="http.port"/>` in the suite (both measured). In a suite with `munit:parameterizations`, the listener still opened the port from the property file with the second form (measured with MUnit 3.4.0 and 3.7.5): give the port as a parameter there. Keep the form the project uses.
 - The mock matches the request by `doc:name`, so the test's own `http:request` (no `doc:name`) is not mocked.
 - With an APIkit router, enable the router flow **and** each implementation flow the test reaches. With only the router flow, the router answered `APIKIT:NOT_IMPLEMENTED` when the implementation flow was in another file and no other test of the suite used that flow; in the same file as the router, the call worked. Enable both either way.
 - Keep the response validator: it accepts every status, so the validation can read error responses. To check a redirect, also set `followRedirects="false"` on the test's request: without it, the test got the 200 of the new location instead of the 302 (measured).

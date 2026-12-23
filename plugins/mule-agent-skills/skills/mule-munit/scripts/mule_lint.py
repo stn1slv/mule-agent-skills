@@ -2593,8 +2593,8 @@ def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
         for line, methods in config.unfiltered_retries:
             unsafe = sorted({m.upper() for m in methods if m.upper() in ("POST", "PATCH")})
             duplicate = (
-                f" A {' or '.join(unsafe)} that timed out may already have been applied, so a retry can create a "
-                "duplicate unless the target ignores repeats."
+                f" A {' or '.join(unsafe)} that timed out or lost its connection may already have been applied, so a "
+                "retry can create a duplicate unless the target ignores repeats."
                 if unsafe
                 else ""
             )

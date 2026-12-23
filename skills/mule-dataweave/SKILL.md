@@ -19,6 +19,18 @@ Run each command below as a separate call, exactly as shown, with `<skill-dir>` 
 
 When the task also reaches flows and global elements (`mule-flows`), MUnit tests (`mule-munit`) or the project setup: `pom.xml`, `mule-artifact.json`, property files (`mule-project`), load that skill if it is installed and follow its steps and checks too.
 
+## Step 0: Start with the tests
+
+When you change a script in an existing project that has test suites in `src/test/munit`, your first command, before any edit, is this one, exactly as shown. This holds for a small mapping change too:
+
+```
+python3 <skill-dir>/scripts/munit_run.py --project .
+```
+
+Note which tests pass and which fail already, and run them again after the change. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
+
+When the user asks you to record first what the flow does today, load the `mule-munit` skill, if it is installed, and follow its `references/existing-behaviour.md` before you edit, also when the project has no tests yet. Otherwise, when no test runs the script you change (`coverage.uncovered` lists its line, or no test calls the flow), say so in your answer.
+
 ## Step 1: Read before you write
 
 - The flow around the script: what reaches it (`payload`, `vars`, `attributes`) and with which media type. A payload from an HTTP request or a listener is read with its `Content-Type`; a variable set with `target` holds what that processor returned.
@@ -40,8 +52,6 @@ Functions such as `some`, `every`, `countBy` and `divideBy` come from `dw::core:
 Scripts of `ee:transform` go in `ee:message/ee:set-payload` or `ee:variables/ee:set-variable`, inline in `<![CDATA[...]]>` or in a file named by `resource` (relative to `src/main/resources`).
 
 ## Step 3: Run it on sample inputs
-
-In an existing project with MUnit tests, run those tests (the MUnit check of `mule-flows`) before your first change and again after you change a script in a sub-flow that more than one flow calls. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
 
 Write sample inputs as files: the example from the task, and the cases the task implies, such as an empty list, a missing or `null` field, one element versus several, and a value at a boundary. Put them in the test data folder of the conventions (`src/test/resources/testdata/<flow>/` by default), so MUnit tests can use them later. Then run the script on all of them in one call; each call takes about 15 seconds. A helper script or input that you write only for a check goes under `target/`, for example `target/dw-scratch/`, never in `src/` or the project root: `dw_run.py` reads `--script` and `--input` from there (measured), and a delete that is refused later then leaves nothing in `src/` or in the packaged application.
 
