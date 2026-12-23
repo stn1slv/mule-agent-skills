@@ -1,0 +1,30 @@
+{
+  "description": "What the schemas of Mule 4.9.22, HTTP connector 1.11.1 and Kafka connector 4.12.2 refuse: attributes and element names that do not exist, children of http:request and ee:transform in another order, an error-handler that is not the last element of a flow or a try, and one in a sub-flow. One mistake per line of app.xml; the rule schema of mule_lint.py reports the same lines. The right form of each one is in schema-mistakes-munit.",
+  "claims": [
+    "shared/scripts/mule_lint.py"
+  ],
+  "check": "validate",
+  "status": "errors",
+  "findings": [
+    "Attribute 'responseTimeoutUnit' is not allowed to appear in element 'http:request'",
+    "Attribute 'responseTimeUnit' is not allowed to appear in element 'http:request'",
+    "Attribute 'responseTimeoutUnit' is not allowed to appear in element 'http:request-config'",
+    "Attribute 'responseTimeUnit' is not allowed to appear in element 'http:request-config'",
+    "Attribute 'responseTimeout' is not allowed to appear in element 'http:request-connection'",
+    "Attribute 'responseTimeoutUnit' is not allowed to appear in element 'http:request-connection'",
+    "Attribute 'connectionTimeout' is not allowed to appear in element 'http:request-connection'",
+    "Attribute 'connectionTimeoutUnit' is not allowed to appear in element 'sockets:tcp-client-socket-properties'",
+    "Attribute 'mediaType' is not allowed to appear in element 'set-payload'",
+    "Attribute 'topic' is not allowed to appear in element 'kafka:message-listener'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/kafka\":consumer-connection}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/kafka\":consumer-plain-connection}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/kafka\":producer-plain-connection}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/http\":body}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/http\":uri-params}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/http\":headers}'",
+    "element 'http:body'",
+    "element 'http:query-params'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/core\":error-handler}'",
+    "element 'ee:message'"
+  ]
+}

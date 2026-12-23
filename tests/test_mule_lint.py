@@ -2312,3 +2312,59 @@ def test_http_timeouts_in_more_places(project, body, reported):
     write(project, "src/main/resources/c.yaml", 'which: "c"\nt: "5000"\n')
     config(project, '<configuration-properties file="c.yaml"/>\n' + body)
     assert len(findings(project, "http-timeout")) == (1 if reported else 0)
+
+
+PROBES = Path(__file__).resolve().parent.parent / "probes"
+
+
+@pytest.mark.parametrize(
+    ("probe", "file"),
+    [
+        ("schema-mistakes", "src/main/mule/app.xml"),
+        ("schema-mistakes-munit", "src/test/munit/schema-mistakes-suite.xml"),
+    ],
+)
+def test_every_mistake_that_mule_refused_in_the_probes_is_an_error(tmp_path, probe, file):
+    app = tmp_path / "app"
+    shutil.copytree(PROBES / probe, app)
+    lines = (app / file).read_text(encoding="utf-8").splitlines()
+    mistakes = [n for n, line in enumerate(lines, 1) if n > 2 and "munit:config" not in line and line != "</mule>"]
+    result = findings(app, "schema")
+    assert [(f["file"], f["line"], f["severity"]) for f in result] == [(file, n, "error") for n in mistakes]
+
+
+@pytest.mark.parametrize("probe", ["schema-right-forms", "existing-behaviour", "mock-returns", "xml-schema"])
+def test_files_that_mule_accepts_have_no_schema_finding(tmp_path, probe):
+    app = tmp_path / "app"
+    shutil.copytree(PROBES / probe, app)
+    assert findings(app, "schema") == findings(app, "xml") == []
+
+
+def test_schema_names_count_by_namespace_and_only_for_direct_children(project):
+    write(
+        project,
+        "src/main/mule/extra.xml",
+        '<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:web="http://www.mulesoft.org/schema/mule/http"\n'
+        ' xmlns:d="http://www.mulesoft.org/schema/mule/documentation" xmlns:x="urn:other">\n'
+        '<flow name="a"><web:request path="/" responseTimeoutUnit="SECONDS" d:mediaType="x"/></flow>\n'
+        '<flow name="b"><x:request responseTimeoutUnit="SECONDS"/><x:consumer-connection/></flow>\n'
+        '<flow name="c"><try><logger/><error-handler/></try><logger/><error-handler/></flow>\n'
+        '<sub-flow name="d"><try><logger/><error-handler/></try></sub-flow>\n'
+        "<flow name='e'><web:request path='/'><web:headers/><error-mapping/>"
+        "<web:body/><web:body/></web:request></flow>\n"
+        "</mule>\n",
+    )
+    result = findings(project, "schema")
+    assert [(f["line"], f["message"].split(",")[0]) for f in result] == [
+        (3, "http:request has no attribute responseTimeoutUnit"),
+        (7, "http:body stands after http:headers"),
+    ]
+
+
+def test_a_broken_test_suite_does_not_stop_the_other_rules(project):
+    write(project, "src/test/munit/broken-suite.xml", "<mule><flow></mule>")
+    config(project, '<flow name="a"><http:request config-ref="none" path="/"/></flow>')
+    result = mule_lint.lint(project)
+    assert result["complete"] is True
+    assert [f["file"] for f in findings(project, "xml")] == ["src/test/munit/broken-suite.xml"]
+    assert len(findings(project, "config-ref")) == 1

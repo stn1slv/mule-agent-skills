@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+<munit:config name="schema-mistakes-suite.xml"/>
+<munit:test name="m1"><munit:behavior><munit-tools:mock-when processor="logger"><munit-tools:then-return><munit-tools:error typeId="MULE:ANY" description="d"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior><munit:execution><flow-ref name="a3"/></munit:execution></munit:test>
+<munit:test name="m2"><munit:enable-flow-sources><munit:enable-flow-source name="a4"/></munit:enable-flow-sources><munit:execution><flow-ref name="a3"/></munit:execution></munit:test>
+<munit:test name="m3"><munit:behavior><munit-tools:mock-when processor="logger"><munit-tools:then-throw exception="#[1]"/></munit-tools:mock-when></munit:behavior><munit:execution><flow-ref name="a3"/></munit:execution></munit:test>
+<munit:test name="m4"><munit:behavior><munit-tools:spy processor="logger"><munit-tools:before><logger level="DEBUG" message="x"/></munit-tools:before></munit-tools:spy></munit:behavior><munit:execution><flow-ref name="a3"/></munit:execution></munit:test>
+</mule>
