@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "timestamp": "2026-12-23T08:00:00.000Z",
+  "cwd": "/work/orders-api",
+  "tool_use_id": "id-1",
+  "tool_name": "Edit",
+  "tool_input": {
+    "path": "/work/orders-api/src/main/mule/orders.xml",
+    "old_str": "    <flow name=\"get-orders-flow\">\n        <http:request method=\"GET\" config-ref=\"orders-http-config\" path=\"/orders\"/>\n        <flow-ref name=\"audit-event\"/>\n    </flow>",
+    "new_str": "    <flow name=\"get-orders-flow\">\n        <http:request method=\"GET\" config-ref=\"orders-http-config\" path=\"/orders2\"/>\n        <flow-ref name=\"audit-event\"/>\n    </flow>"
+  }
+}

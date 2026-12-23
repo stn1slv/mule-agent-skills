@@ -1,0 +1,23 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/home/user/session.jsonl",
+  "cwd": "/work/orders-api",
+  "prompt_id": "id-1",
+  "permission_mode": "acceptEdits",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "/work/orders-api/src/main/mule/orders.xml",
+    "old_string": "method=\"GET\" config-ref=\"orders-http-config\" path=\"/orders\"/>",
+    "new_string": "method=\"GET\" config-ref=\"orders-http-config\" path=\"/orders2\"/>",
+    "replace_all": false
+  },
+  "tool_use_id": "id-1"
+}
