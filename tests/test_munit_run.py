@@ -1467,6 +1467,89 @@ def test_a_placeholder_on_either_side_is_not_judged(project):
     assert [f.line for f in munit_run.stale_matchers(project)] == [21]
 
 
+CAUSE_LOG = """\
+=== Running suite: other-suite.xml                                           ===
++ Running test: rate                                                           +
+Message               : "Something else"
+=== Running suite: orders-suite.xml                                          ===
++ Running test: rate                                                           +
+2026-01-01T10:00:00Z [MuleRuntime].uber.13: [app].main.CPU_LITE @1 ERROR
+********************************************************************************
+Message               : "Trying to output non-whitespace characters outside main element tree (in prolog or epilog), \
+while writing Xml at ." evaluating expression: "payload.reply.rate as Number".
+Element               : main/processors/0 @ app:orders.xml:15 (Rate)
+Element DSL           : <set-variable doc:name="Rate"></set-variable>
++ Running test: other                                                          +
+= Tests run: 2 - Failed: 2 - Errors: 0 - Skipped: 0 - Time elapsed: 0.20 sec   =
+"""
+COUNT_SUITE = """<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+    xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
+  <munit:test name="rate"><munit:validation>
+    <munit-tools:verify-call processor="email:mark-as-read" times="1"><munit-tools:with-attributes>
+      <munit-tools:with-attribute attributeName="{name}" whereValue="7"/>
+    </munit-tools:with-attributes></munit-tools:verify-call>
+  </munit:validation></munit:test>
+</mule>
+"""
+
+
+def cause(project: Path, text: str, *, test: str = "rate", tag: str = "failure", log: str = "") -> str:
+    """What read_reports adds to the message of a failed test."""
+    reports = project / "target" / "surefire-reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(
+        f'<testsuite><testcase name="{test}" classname="MULE_EE.4.9.9.orders-suite">'
+        f"<{tag}>{text}</{tag}></testcase></testsuite>\n",
+        encoding="utf-8",
+    )
+    [(finding, _)] = munit_run.read_reports(project, {}, {}, log)
+    return finding.message.partition("ause: ")[2]
+
+
+def test_a_handled_xml_error_in_the_log_of_the_test_is_named(project):
+    text = "java.lang.AssertionError: \nExpected: 1.5\nbut: null"
+    found = cause(project, text, log=CAUSE_LOG)
+    assert found.startswith(
+        "while this test ran, Mule logged an error at orders.xml:15: Trying to output non-whitespace"
+    )
+    assert "output application/java ---" in found
+    assert cause(project, text, test="other", log=CAUSE_LOG) == ""  # the error belongs to another test
+    assert cause(project, text, log=CAUSE_LOG.replace("orders-suite.xml ", "third-suite.xml  ")) == ""
+    long = "a-test-with-a-name-that-is-longer-than-the-line-that-munit-prints-for-it"
+    cut = CAUSE_LOG.replace("rate                                                           +", f"{long[:63]}+")
+    assert cause(project, text, test=long, log=cut) == found
+
+
+def test_a_csv_error_names_the_missing_output(project):
+    text = "CSV Structure should be either an `Array` or an `Object` but got String, while writing CSV."
+    found = cause(project, text, tag="error")
+    assert found.startswith("The expression writes a value as XML or CSV that this format cannot hold.")
+    assert "CSV an object or a list of objects" in found  # the output directive can be there on purpose
+
+
+@pytest.mark.parametrize(("name", "named"), [("emailId", True), ("doc:name", False), ("topic", False)])
+def test_a_count_of_zero_names_the_attributes_that_can_have_another_type(project, name, named):
+    suite = COUNT_SUITE.replace("{name}", name)
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    text = "java.lang.AssertionError: On email:mark-as-read. Expected 1 but got {} calls"
+    assert ("also compares emailId" in cause(project, text.format(0))) is named
+    assert cause(project, text.format(2)) == ""
+    both = cause(project, text.format(0), log=CAUSE_LOG)
+    assert ("also compares emailId" in both) is named
+    assert "Mule logged an error at orders.xml:15" in both
+    allowed = suite.replace('times="1"', 'times="0"')
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(allowed, encoding="utf-8")
+    assert cause(project, text.format(0)) == ""  # this verify-call did not fail
+
+
+def test_the_lint_rules_about_mocks_and_events_are_in_the_result(tmp_path):
+    app = tmp_path / "app"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "probes" / "event-and-target-mocks", app)
+    found = munit_run._with_warnings({"findings": []}, app)["findings"]
+    assert [f["severity"] for f in found] == ["warning"] * 5
+    assert sum("See references/mocking.md of the mule-munit skill." in f["message"] for f in found) == 2
+
+
 WEAK_SUITE = """<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
       xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
   <munit:config name="weak-suite"/>

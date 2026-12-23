@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:request-config name="none-config"><http:request-connection host="localhost" port="1"/></http:request-config>
+
+  <flow name="read-event">
+    <set-variable doc:name="Read the event" variableName="seen" value="#[output application/java --- {id: attributes.uriParams.id, payload: payload, given: vars.given}]"/>
+    <http:request doc:name="Call" method="GET" config-ref="none-config" path="/call"/>
+  </flow>
+
+  <flow name="request-with-target">
+    <set-payload value="#['before']"/>
+    <http:request doc:name="Get order" method="GET" config-ref="none-config" path="/order" target="order"/>
+  </flow>
+
+  <flow name="flow-ref-with-target">
+    <set-payload value="#['before']"/>
+    <flow-ref doc:name="Fetch order" name="fetch-order" target="order"/>
+  </flow>
+
+  <sub-flow name="fetch-order">
+    <set-payload value="#['real']"/>
+  </sub-flow>
+</mule>

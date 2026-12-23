@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:email="http://www.mulesoft.org/schema/mule/email"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="causes-suite.xml"/>
+
+  <munit:test name="handled-xml-error">
+    <munit:behavior>
+      <logger level="DEBUG" message="nothing to prepare"/>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#['&lt;reply>&lt;rate>1.5&lt;/rate>&lt;/reply>']" mediaType="application/xml"/></munit:set-event>
+      <flow-ref name="xml-rate"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.rate]" expected="#[1.5]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="xml-with-output-works">
+    <munit:behavior>
+      <logger level="DEBUG" message="nothing to prepare"/>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#['&lt;reply>&lt;rate>1.5&lt;/rate>&lt;/reply>']" mediaType="application/xml"/></munit:set-event>
+      <flow-ref name="xml-rate-with-output"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.rate]" expected="#[1.5]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="another-failure-has-no-xml-cause">
+    <munit:behavior>
+      <logger level="DEBUG" message="nothing to prepare"/>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#['&lt;reply>&lt;rate>1.5&lt;/rate>&lt;/reply>']" mediaType="application/xml"/></munit:set-event>
+      <flow-ref name="xml-rate-with-output"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.rate]" expected="#[2]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="csv-error">
+    <munit:behavior>
+      <logger level="DEBUG" message="nothing to prepare"/>
+    </munit:behavior>
+    <munit:execution>
+      <munit:set-event><munit:payload value="#['sku\nA']" mediaType="application/csv"/></munit:set-event>
+      <flow-ref name="csv-sku"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.sku]" expected="#['A']"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="email-id-as-integer-does-not-match">
+    <munit:behavior>
+      <munit-tools:mock-when processor="email:mark-as-read"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mark"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="mark-as-read"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="email:mark-as-read" times="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="emailId" whereValue="#[7]"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="email-id-as-text-does-not-match">
+    <munit:behavior>
+      <munit-tools:mock-when processor="email:mark-as-read"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mark"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="mark-as-read"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="email:mark-as-read" times="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="emailId" whereValue="7"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="email-id-as-long-matches">
+    <munit:behavior>
+      <munit-tools:mock-when processor="email:mark-as-read"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mark"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <flow-ref name="mark-as-read"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="email:mark-as-read" times="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="emailId" whereValue="#[7 as Number {class: 'java.lang.Long'}]"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="never-called">
+    <munit:behavior>
+      <munit-tools:mock-when processor="email:mark-as-read"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mark"/></munit-tools:with-attributes></munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <logger level="DEBUG" message="no call"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="email:mark-as-read" times="1">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Mark"/></munit-tools:with-attributes>
+      </munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+</mule>

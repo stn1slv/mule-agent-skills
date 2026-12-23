@@ -1,0 +1,16 @@
+{
+  "description": "munit-tools:spy sets the payload and the attributes of the test's event to null and keeps the variables; a mock-when keeps the event. A mock that returns a payload for an http:request or a flow-ref with target leaves the variable unset and replaces the payload.",
+  "claims": [
+    "skills/mule-munit/references/mocking.md",
+    "shared/scripts/mule_lint.py"
+  ],
+  "check": "munit",
+  "status": "passed",
+  "findings": [
+    "Test 'event-before-spy-is-lost': the munit-tools:spy on line",
+    "Test 'event-before-mock-and-spy-is-lost'",
+    "Test 'event-before-spy-in-execution-is-lost'",
+    "The mock of http:request with doc:name=\"Get order\" returns a payload",
+    "The mock of flow-ref with doc:name=\"Fetch order\" returns a payload"
+  ]
+}

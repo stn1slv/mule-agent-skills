@@ -8,8 +8,9 @@ cheap to find before Maven runs:
 
 - ``xml``: a configuration file in src/main/mule is not well-formed XML or uses
   an undeclared namespace prefix. Error: Mule cannot load such a file.
-  A test suite in src/test/munit is read too, only for this rule and for
-  ``schema``: a suite that cannot be read does not change "complete".
+  A test suite in src/test/munit is read too, only for this rule, ``schema``,
+  ``event-before-spy`` and ``mock-target``: a suite that cannot be read does
+  not change "complete".
 - ``schema``: an attribute, an element name or an order of elements that the
   schema of Mule, of a connector or of MUnit does not allow, from a table of
   common mistakes: ``responseTimeoutUnit`` on an ``http:request``,
@@ -283,6 +284,18 @@ cheap to find before Maven runs:
   does not start (measured on Mule 4.9.9 with connector 4.12.2), although the
   schema accepts both. The child elements
   ``kafka:bootstrap-servers`` and ``kafka:topic-patterns`` work.
+
+- ``event-before-spy``: a ``munit:set-event`` with a payload or attributes
+  stands before a ``munit-tools:spy`` of the same test, with no step that uses
+  the event in between. Warning: the spy sets the payload and the attributes to
+  null, and only the variables stay (measured on Mule 4.9.9 with MUnit 3.4.0
+  and on Mule 4.9.22 with MUnit 3.7.5).
+
+- ``mock-target``: a ``munit-tools:mock-when`` returns a payload and no
+  variables, but every processor that it matches has a ``target``. Warning: the
+  variable is not set, and the payload that the processor leaves alone is
+  replaced (measured with the same versions for ``http:request`` and
+  ``flow-ref``). A matcher with an expression or a placeholder is not judged.
 
 Output: {"check", "status", "complete", "findings"}. Each finding has the fields
 of the other check scripts plus ``rule``, the name of the check that found it.
@@ -595,7 +608,7 @@ class ConfigFile:
     unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
     # Per on-error-continue that takes every error of a try inside an until-successful: (scope line, handler line)
     swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
-    # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
+    # Every element: (local name, what _plain_attributes keeps)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     # What the schemas refuse: (what is wrong, message, line)
     schema_problems: list[tuple[str, str, int]] = field(default_factory=list)
@@ -687,6 +700,98 @@ class _SchemaReader:
 
     def _add(self, subject: str, problem: str, fix: str, line: int) -> None:
         self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
+
+
+def _plain_attributes(uri: str, attributes: dict[str, str]) -> dict[str, str]:
+    """The attributes without a namespace, doc:name and doc:id as written, and the namespace of the element (xmlns)."""
+    plain = {
+        (f"doc:{name.rpartition(SEPARATOR)[2]}" if name.startswith(DOC + SEPARATOR) else name): value
+        for name, value in attributes.items()
+        if SEPARATOR not in name or name.startswith(DOC + SEPARATOR)
+    }
+    return {**plain, "xmlns": uri}
+
+
+@dataclass
+class _Mock:
+    """A mock-when that returns a payload and no variables."""
+
+    processor: str
+    attributes: dict[str, str]  # what the processor must have
+    line: int
+
+
+@dataclass
+class Suite:
+    """What the rules need from one MUnit suite."""
+
+    path: str
+    schema_problems: list[tuple[str, str, int]] = field(default_factory=list)
+    lost_events: list[tuple[str, int, int]] = field(default_factory=list)  # (test, line of the event, of the spy)
+    mocks: list[_Mock] = field(default_factory=list)
+    elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)  # as in ConfigFile, for its own flows
+
+
+STEPS_OF_TEST = ((MUNIT, "behavior"), (MUNIT, "execution"))
+
+
+class _TestReader:
+    """Collect the events that a spy clears and the mocks that return only a payload."""
+
+    def __init__(self, suite: Suite) -> None:
+        self.suite = suite
+        self.open: list[tuple[str, str]] = []
+        self.test = ""
+        self.set_event = 0  # the line of the last munit:set-event that is a step of the test
+        self.event: int | None = None  # its line, while it holds a payload or attributes that no step has used
+        self.lost: tuple[str, int, int] | None = None  # an event that a spy cleared, until a step uses it
+        self.mock: _Mock | None = None
+        self.usable = True  # every attribute of the open mock can be compared
+        self.returns: set[str] = set()
+
+    def start(self, uri: str, local: str, attributes: dict[str, str], line: int) -> None:
+        parent = self.open[-1] if self.open else ("", "")
+        element = (uri, local)
+        self.open.append(element)
+        if element == (MUNIT, "test"):
+            self.test, self.event, self.lost = attributes.get("name", ""), None, None
+        elif parent in STEPS_OF_TEST:
+            self._step(element, line)
+        elif parent == (MUNIT, "set-event") and local in ("payload", "attributes") and self.open[-3] in STEPS_OF_TEST:
+            self.event = self.set_event
+        if element == (MUNIT_TOOLS, "mock-when"):
+            self.mock, self.usable, self.returns = _Mock(attributes.get("processor", ""), {}, line), True, set()
+        elif self.mock and element == (MUNIT_TOOLS, "with-attribute"):
+            name, value = attributes.get("attributeName", ""), attributes.get("whereValue", "#[]")
+            if "#[" in value or "${" in value or ":" in name.replace("doc:", "", 1):
+                self.usable = False  # an expression, a placeholder or another namespace
+            self.mock.attributes[name] = value
+        elif self.mock and parent == (MUNIT_TOOLS, "then-return"):
+            self.returns.add(local)
+
+    def end(self) -> None:
+        element = self.open.pop()
+        if element == (MUNIT, "test"):
+            self._use_event()
+        elif element == (MUNIT_TOOLS, "mock-when") and self.mock:
+            if self.usable and "payload" in self.returns and not self.returns & {"variables", "error"}:
+                self.suite.mocks.append(self.mock)
+            self.mock = None
+
+    def _step(self, element: tuple[str, str], line: int) -> None:
+        """A direct child of munit:behavior or munit:execution, in the order in which they run."""
+        if element in ((MUNIT, "set-event"), (CORE, "set-payload")):
+            self.set_event, self.event, self.lost = line, None, None
+        elif element == (MUNIT_TOOLS, "spy"):
+            if self.event:
+                self.lost, self.event = (self.test, self.event, line), None
+        elif element != (MUNIT_TOOLS, "mock-when"):  # it leaves the event as it is
+            self._use_event()
+
+    def _use_event(self) -> None:
+        if self.lost:
+            self.suite.lost_events.append(self.lost)
+        self.event = self.lost = None
 
 
 def parse_config(path: Path, project: Path) -> ConfigFile:
@@ -797,16 +902,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             config.flow_calls.setdefault(flow[0], []).append((attributes["name"], in_async > 0))
         if uri == CORE and local == "async":
             in_async += 1
-        config.elements.append(
-            (
-                local,
-                {
-                    (f"doc:{name.rpartition(SEPARATOR)[2]}" if name.startswith(DOC + SEPARATOR) else name): value
-                    for name, value in attributes.items()
-                    if SEPARATOR not in name or name.startswith(DOC + SEPARATOR)
-                },
-            )
-        )
+        config.elements.append((local, _plain_attributes(uri, attributes)))
         if uri == GATEWAY and local == "autodiscovery":
             config.autodiscoveries.append((attributes.get("flowRef", ""), line))
         if uri == CORE and local == "scheduler":
@@ -1151,33 +1247,114 @@ def _not_read(err: Exception, file: str) -> Finding:
     return Finding(CHECK, "warning", f"File not analysed: {err}", file, rule="xml", unreadable=file)
 
 
-def _check_suites(project: Path) -> list[Finding]:
-    """The rules xml and schema on the MUnit suites. They are read apart from the application's files: a mistake in
-    a test must not stop the other rules, which need every file of the application."""
+def _read_suites(project: Path) -> tuple[list[Suite], list[Finding]]:
+    """The MUnit suites, and a finding for each one that cannot be read. They are read apart from the application's
+    files: a mistake in a test must not stop the other rules, which need every file of the application."""
     folder = project / "src" / "test" / "munit"
-    findings = []
+    suites, findings = [], []
     for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
         file = _relative(project, path)
         try:
-            findings += _schema_findings(file, _suite_problems(path))
+            suites.append(_read_suite(path, file))
         except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
             findings.append(_not_read(err, file))
-    return findings
+    return suites, findings
 
 
-def _suite_problems(path: Path) -> list[tuple[str, str, int]]:
-    problems: list[tuple[str, str, int]] = []
-    schema = _SchemaReader(problems)
+def _read_suite(path: Path, file: str) -> Suite:
+    suite = Suite(file)
+    schema, tests = _SchemaReader(suite.schema_problems), _TestReader(suite)
     parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
 
     def start(tag: str, attributes: dict[str, str]) -> None:
         uri, _, local = tag.rpartition(SEPARATOR)
         schema.start(uri, local, attributes, parser.CurrentLineNumber)
+        tests.start(uri, local, attributes, parser.CurrentLineNumber)
+        suite.elements.append((local, _plain_attributes(uri, attributes)))
+
+    def end(_: str) -> None:
+        schema.end()
+        tests.end()
 
     parser.StartElementHandler = start
-    parser.EndElementHandler = lambda _: schema.end()
+    parser.EndElementHandler = end
     _parse_all(parser, path)
-    return problems
+    return suite
+
+
+def check_lost_events(suites: list[Suite]) -> list[Finding]:
+    """A munit:set-event before a spy: the flow under test gets neither its payload nor its attributes."""
+    return [
+        Finding(
+            CHECK,
+            "warning",
+            f"Test '{test}': the munit-tools:spy on line {spy} sets the payload and the attributes of this "
+            "munit:set-event to null; only its variables stay. Put munit:set-event in munit:execution, right before "
+            "the flow-ref.",
+            suite.path,
+            line,
+            rule="event-before-spy",
+            subject=test,
+        )
+        for suite in suites
+        for test, line, spy in suite.lost_events
+    ]
+
+
+def may_match(candidate: dict[str, str], attributes: dict[str, str]) -> bool:
+    """Every attribute equals the processor's, or the processor's value is set at runtime (${...} or #[...])."""
+    return all(
+        candidate.get(key) == value or "${" in candidate.get(key, "") or "#[" in candidate.get(key, "")
+        for key, value in attributes.items()
+    )
+
+
+def _of_module(uri: str, prefix: str) -> bool:
+    """Whether a namespace is the one of a prefix, such as http: or ee:. No prefix, or mule:, is the core."""
+    if prefix in ("", "mule"):
+        return uri == CORE
+    return uri.startswith("http://www.mulesoft.org/schema/mule/") and uri.split("/")[5] == prefix
+
+
+def check_mock_targets(suites: list[Suite], elements: list[tuple[str, dict[str, str]]]) -> list[Finding]:
+    """A mock that returns only a payload for a processor that writes its result to a variable (target)."""
+    by_name: dict[str, list[dict[str, str]]] = {}
+    for local, attributes in [*elements, *(element for suite in suites for element in suite.elements)]:
+        by_name.setdefault(local, []).append(attributes)
+    findings = []
+    for suite in suites:
+        for mock in suite.mocks:
+            prefix, _, local = mock.processor.rpartition(":")
+            candidates = [c for c in by_name.get(local, []) if _of_module(c["xmlns"], prefix)]
+            # Every processor that may match must have a target, and one must match for certain.
+            targets = sorted({c.get("target", "") for c in candidates if may_match(c, mock.attributes)})
+            certain = any(mock.attributes.items() <= c.items() for c in candidates)
+            if not certain or "" in targets:
+                continue
+            shown = ", ".join(f'{key}="{value}"' for key, value in mock.attributes.items())
+            named = " or ".join(f'target="{target}"' for target in targets)
+            findings.append(
+                Finding(
+                    CHECK,
+                    "warning",
+                    f"The mock of {mock.processor}{f' with {shown}' if shown else ''} returns a payload, but the "
+                    f"processor has {named}: the variable is not set, and the "
+                    "payload that the processor leaves alone is replaced. Return the variable instead: "
+                    f'<munit-tools:variables><munit-tools:variable key="{targets[0]}" value="#[...]"/>'
+                    f"</munit-tools:variables>.",
+                    suite.path,
+                    mock.line,
+                    rule="mock-target",
+                    subject=f"{mock.processor} {shown}",
+                )
+            )
+    return findings
+
+
+def check_mocks_and_events(project: Path, elements: list[tuple[str, dict[str, str]]]) -> list[Finding]:
+    """The rules event-before-spy and mock-target, for munit_run.py."""
+    suites, _ = _read_suites(project)
+    return check_lost_events(suites) + check_mock_targets(suites, elements)
 
 
 def _schema_findings(file: str, problems: list[tuple[str, str, int]]) -> list[Finding]:
@@ -3159,6 +3336,8 @@ RULE_REFERENCES = {
     "concat-default": ("mule-dataweave", "language.md"),
     "error-field": ("mule-flows", "error-handling.md"),
     "date-pattern": ("mule-dataweave", "dates-and-numbers.md"),
+    "event-before-spy": ("mule-munit", "mocking.md"),
+    "mock-target": ("mule-munit", "mocking.md"),
 }
 
 
@@ -3200,6 +3379,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
             complete = False
         else:
             configs.append(parsed)
+    suites, suite_findings = _read_suites(project)
     with tempfile.TemporaryDirectory(prefix="mule-lint-") as folder:
         library = _Library(project, Path(folder).resolve())  # resolved, as the copies are
         found, library_configs, external = _read_imports(project, configs, library)
@@ -3216,9 +3396,14 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
             findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
             findings += property_findings
+            elements = [element for config in configs + library_configs for element in config.elements]
+            findings += check_mock_targets(suites, elements)
     for config in configs:
         findings += _schema_findings(config.path, config.schema_problems)
-    findings += _check_suites(project)
+    for suite in suites:
+        findings += _schema_findings(suite.path, suite.schema_problems)
+    findings += suite_findings
+    findings += check_lost_events(suites)
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
