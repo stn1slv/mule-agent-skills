@@ -198,7 +198,6 @@ def test_paths_are_shown_relative_to_the_folder_of_the_session(app):
     [
         "README.md",
         "src/main/java/A.java",
-        "src/test/munit/orders-suite.xml",
         "target/classes/orders.xml",
         "target/repackaged/src/main/mule/orders.xml",
     ],
@@ -300,6 +299,22 @@ def test_old_properties_are_not_new_when_the_name_of_their_file_is_repaired(app)
     before(file)
     write(app, "global.xml", text.format("app.yaml", names))
     assert "a.b" not in after(file)
+
+
+def test_a_broken_suite_is_shown_and_does_not_keep_old_findings_in_the_state(app):
+    suite = write(app, "src/test/munit/orders-suite.xml", "")
+    before(suite)
+    suite.write_text(f'<mule {NAMESPACES}><set-payload value="x" mediaType="text/plain"/></mule>', encoding="utf-8")
+    text = after(suite)
+    assert "orders-suite.xml:1 [schema] set-payload has no attribute mediaType" in text
+    suite.write_text("<mule>", encoding="utf-8")
+    assert "Not well-formed XML" in after(suite)
+    file = app / "src/main/mule/orders.xml"
+    text = file.read_text(encoding="utf-8")
+    write(app, "orders.xml", '<flow name="orders"/>')
+    assert after(file) == ""
+    file.write_text(text, encoding="utf-8")
+    assert "'old-missing'" in after(file)
 
 
 def test_a_property_file_that_stays_broken_is_shown_after_each_edit(app):

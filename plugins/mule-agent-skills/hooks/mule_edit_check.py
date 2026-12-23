@@ -67,9 +67,7 @@ def _application(file: Path) -> Path | None:
     inside = [i for i in range(1, len(parts) - len(MAIN)) if parts[i : i + len(MAIN)] == MAIN]
     app = Path(*parts[: inside[-1]]) if inside else None
     app = app or next((folder for folder in file.parents if folder.joinpath(*MAIN).is_dir()), None)
-    if app is None or file.relative_to(app).parts[:3] == ("src", "test", "munit"):
-        return None
-    if any(folder.name == "target" and (folder.parent / "pom.xml").is_file() for folder in file.parents):
+    if app is None or any(folder.name == "target" and (folder.parent / "pom.xml").is_file() for folder in file.parents):
         return None  # build output
     return app
 
@@ -133,7 +131,10 @@ class Check:
 
         self.app, self.lint = app, mule_lint
         self.findings, self.complete = mule_lint.find_problems(app)
-        self.broken = sorted({f.file or "" for f in self.findings if f.rule == "xml"})
+        # A test suite that cannot be read stops no rule for the application.
+        self.broken = sorted(
+            {f.file for f in self.findings if f.rule == "xml" and f.file and not f.file.startswith("src/test/")}
+        )
         self.places: dict[tuple[str, str], list[int | None]] = {}
         for finding in self.findings:
             for file, subject, line in finding.keys:

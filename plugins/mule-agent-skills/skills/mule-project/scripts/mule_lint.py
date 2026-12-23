@@ -8,6 +8,19 @@ cheap to find before Maven runs:
 
 - ``xml``: a configuration file in src/main/mule is not well-formed XML or uses
   an undeclared namespace prefix. Error: Mule cannot load such a file.
+  A test suite in src/test/munit is read too, only for this rule and for
+  ``schema``: a suite that cannot be read does not change "complete".
+- ``schema``: an attribute, an element name or an order of elements that the
+  schema of Mule, of a connector or of MUnit does not allow, from a table of
+  common mistakes: ``responseTimeoutUnit`` on an ``http:request``,
+  ``mediaType`` on ``set-payload``, ``kafka:consumer-connection``,
+  ``http:headers`` before ``http:body``, an ``error-handler`` that is not the
+  last element or stands in a ``sub-flow``, ``typeId`` together with
+  ``cause`` on ``munit-tools:error``, and others. Error: the build or
+  the test run stops (each one measured on Mule 4.9.22 with HTTP connector
+  1.11.1, Kafka connector 4.12.2 and MUnit 3.7.5). It is not a check against
+  the whole schema: mule_validate.py does that for the application, and
+  munit_run.py for the suites.
 - ``config-ref``: a literal config-ref names no global element in the project's
   configuration files, including the files they import from the project or
   from a dependency jar in the local Maven repository (files from a jar only
@@ -326,6 +339,9 @@ DB = "http://www.mulesoft.org/schema/mule/db"
 DOC = "http://www.mulesoft.org/schema/mule/documentation"
 JSON = "http://www.mulesoft.org/schema/mule/json"
 XML_MODULE = "http://www.mulesoft.org/schema/mule/xml-module"
+SOCKETS = "http://www.mulesoft.org/schema/mule/sockets"
+MUNIT = "http://www.mulesoft.org/schema/mule/munit"
+MUNIT_TOOLS = "http://www.mulesoft.org/schema/mule/munit-tools"
 # The attribute that names the schema file of a validate-schema operation. The XML module takes a comma-separated list.
 SCHEMA_ATTRIBUTES = {(JSON, "validate-schema"): "schema", (XML_MODULE, "validate-schema"): "schemas"}
 # Dependency classifiers of an API specification, fragment or Exchange asset: an archive, not a jar, whose files
@@ -335,6 +351,59 @@ SPEC_CLASSIFIERS = {"raml", "raml-fragment", "oas", "oas3", "json-schema", "even
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
     "topicPatterns": '<kafka:topic-patterns><kafka:topic-pattern value="..."/></kafka:topic-patterns>',
+}
+# Common mistakes that the schemas refuse, for the rule schema. How messages write a namespace:
+SCHEMA_PREFIXES = {
+    CORE: "",
+    EE: "ee:",
+    HTTP: "http:",
+    KAFKA: "kafka:",
+    SOCKETS: "sockets:",
+    MUNIT: "munit:",
+    MUNIT_TOOLS: "munit-tools:",
+}
+_TIMEOUT_UNIT = "Remove it: responseTimeout is in milliseconds"
+_TIMEOUT_PLACE = "Set responseTimeout, in milliseconds, on http:request-config or http:request"
+_SOCKET = "sockets:tcp-client-socket-properties, inside http:client-socket-properties"
+# (namespace, element, attribute that it does not have): what to write
+UNKNOWN_ATTRIBUTES = {
+    (HTTP, "request", "responseTimeoutUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request", "responseTimeUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request-config", "responseTimeoutUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request-config", "responseTimeUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request-connection", "responseTimeout"): _TIMEOUT_PLACE,
+    (HTTP, "request-connection", "responseTimeoutUnit"): _TIMEOUT_PLACE,
+    (HTTP, "request-connection", "connectionTimeout"): f"Set connectionTimeout, in milliseconds, on {_SOCKET}",
+    (SOCKETS, "tcp-client-socket-properties", "connectionTimeoutUnit"): (
+        "Remove it: connectionTimeout is in milliseconds"
+    ),
+    (CORE, "set-payload", "mediaType"): "Write mimeType",
+    (KAFKA, "message-listener", "topic"): "Name the topic in kafka:topic-patterns of the kafka:consumer-config",
+    (KAFKA, "message-listener", "outputMimeType"): (
+        "Remove it: the payload is the record as bytes, so read it in DataWeave, such as "
+        "read(payload, 'application/json')"
+    ),
+    (MUNIT, "enable-flow-source", "name"): "Write value",
+    (MUNIT_TOOLS, "error", "description"): (
+        "It takes typeId, and then the description is empty, or cause, such as "
+        "#[java!java::lang::RuntimeException::new('text')], and then the type is MULE:UNKNOWN"
+    ),
+}
+# (namespace, element that does not exist): the element to write
+UNKNOWN_ELEMENTS = {
+    (CORE, "cron-scheduling-strategy"): "cron, inside the scheduling-strategy of the scheduler",
+    (CORE, "error-handling"): "error-handler",
+    (KAFKA, "consumer-connection"): "kafka:consumer-plaintext-connection",
+    (KAFKA, "consumer-plain-connection"): "kafka:consumer-plaintext-connection",
+    (KAFKA, "producer-plain-connection"): "kafka:producer-plaintext-connection",
+    (MUNIT_TOOLS, "before"): "munit-tools:before-call",
+    (MUNIT_TOOLS, "then-throw"): 'munit-tools:then-return with <munit-tools:error typeId="..."/> in it',
+}
+NULL_EXPRESSION = re.compile(r"#\[(?:\s*output\s[^\]]*---)?\s*null\s*\]")
+# (namespace, element): its children of the same namespace that must come in this order; others are not judged
+CHILD_ORDER = {
+    (HTTP, "request"): ("body", "headers", "uri-params", "query-params", "response-validator"),
+    (EE, "transform"): ("message", "variables"),
 }
 # Header names and values that carry credentials. Bare "token" is left out: paging headers use it too.
 # http:headers that only take a variable, such as #[vars.headers]
@@ -528,6 +597,8 @@ class ConfigFile:
     swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    # What the schemas refuse: (what is wrong, message, line)
+    schema_problems: list[tuple[str, str, int]] = field(default_factory=list)
 
 
 class _UnsupportedError(Exception):
@@ -559,6 +630,65 @@ def _directly_retried(tags: list[str]) -> bool:
     return not any(tag in (CORE + SEPARATOR + "error-handler", CORE + SEPARATOR + "async") for tag in between)
 
 
+class _SchemaReader:
+    """Collect the common schema mistakes of a file, element by element."""
+
+    def __init__(self, problems: list[tuple[str, str, int]]) -> None:
+        self.problems = problems
+        # Per open element: its namespace, its name, and its children so far whose place matters.
+        self.open: list[tuple[str, str, list[str]]] = []
+
+    def start(self, uri: str, local: str, attributes: dict[str, str], line: int) -> None:
+        name = SCHEMA_PREFIXES.get(uri, "") + local
+        for attribute in attributes:
+            fix = UNKNOWN_ATTRIBUTES.get((uri, local, attribute))
+            if fix:
+                self._add(f"{name} {attribute}", f"{name} has no attribute {attribute}", fix, line)
+        # With typeId, MUnit takes only null as the cause: an exception and a text both end the test (measured).
+        cause = attributes.get("cause", "#[null]").strip()
+        if (uri, local) == (MUNIT_TOOLS, "error") and "typeId" in attributes and not NULL_EXPRESSION.fullmatch(cause):
+            problem = f"{name} has both typeId and cause, so the test ends with an error"
+            self.problems.append((f"{name} typeId cause", f"{problem}. Keep typeId to mock an error type.", line))
+        if (uri, local) in UNKNOWN_ELEMENTS:
+            self._add(name, f"There is no element {name}", f"Write {UNKNOWN_ELEMENTS[(uri, local)]}", line)
+        if self.open:
+            self._place(uri, local, name, line)
+        self.open.append((uri, local, []))
+
+    def end(self) -> None:
+        self.open.pop()
+
+    def _place(self, uri: str, local: str, name: str, line: int) -> None:
+        """Compare the element with the children of its parent before it."""
+        parent_uri, parent, before = self.open[-1]
+        holder = SCHEMA_PREFIXES.get(parent_uri, "") + parent
+        order = CHILD_ORDER.get((parent_uri, parent), ()) if uri == parent_uri else ()
+        if local in order:
+            later = [child for child in before if order.index(child) > order.index(local)]
+            if later:
+                before.clear()  # one finding, not one for each child that follows
+                prefix = SCHEMA_PREFIXES[uri]
+                fix = f"The order in {holder} is {', '.join(prefix + child for child in order)}"
+                self._add(f"{holder} order", f"{name} stands after {prefix}{later[0]}", fix, line)
+            before.append(local)
+        elif parent_uri == CORE and parent in ("flow", "try", "sub-flow"):
+            handler = uri == CORE and local == "error-handler"
+            if handler and parent == "sub-flow":
+                fix = "Put it in a try inside the sub-flow, or in the flow that calls it"
+                self._add("sub-flow error-handler", "A sub-flow cannot hold an error-handler", fix, line)
+            elif "error-handler" in before:
+                before.clear()  # one finding for each handler
+                fix = f"The error-handler must be the last element of the {parent}"
+                self._add(
+                    f"{parent} error-handler", f"{name} stands after the error-handler of its {parent}", fix, line
+                )
+            if handler:
+                before.append(local)
+
+    def _add(self, subject: str, problem: str, fix: str, line: int) -> None:
+        self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
+
+
 def parse_config(path: Path, project: Path) -> ConfigFile:
     """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a
     DOCTYPE or an encoding that Python cannot read."""
@@ -580,6 +710,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     # The open on-error-continue elements of a try inside an until-successful: [line, takes every error, raises]
     continues: list[list[Any]] = []
     in_async = 0  # how many async scopes are open
+    schema = _SchemaReader(config.schema_problems)
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -591,6 +722,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         parent = tags[-1] if tags else ""
         tags.append(tag)
         depth += 1
+        schema.start(uri, local, attributes, line)
         if uri == KAFKA and local.endswith("-connection"):
             if local.startswith("producer-"):
                 config.producers.append((local, attributes.get("producerAck"), line))
@@ -782,6 +914,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     def end(tag: str) -> None:
         nonlocal depth, in_async
         depth -= 1
+        schema.end()
         if tag == CORE + SEPARATOR + "async":
             in_async -= 1
         tags.pop()
@@ -838,10 +971,14 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = text
+    _parse_all(parser, path)
+    return config
+
+
+def _parse_all(parser: xml.parsers.expat.XMLParserType, path: Path) -> None:
     content = path.read_bytes()
     _check_encoding(content)
     parser.Parse(content, True)
-    return config
 
 
 def _check_encoding(content: bytes) -> None:
@@ -1003,13 +1140,51 @@ def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
     """Parse a configuration file, or return the finding that explains why it could not be analysed."""
     try:
         return parse_config(path, project)
-    except xml.parsers.expat.ExpatError as err:
+    except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
+        return _not_read(err, _relative(project, path))
+
+
+def _not_read(err: Exception, file: str) -> Finding:
+    if isinstance(err, xml.parsers.expat.ExpatError):
         message = f"Not well-formed XML: {xml.parsers.expat.ErrorString(err.code)}"
-        file = _relative(project, path)
         return Finding(CHECK, "error", message, file, err.lineno, err.offset + 1, "xml", unreadable=file)
-    except (_UnsupportedError, OSError) as err:
+    return Finding(CHECK, "warning", f"File not analysed: {err}", file, rule="xml", unreadable=file)
+
+
+def _check_suites(project: Path) -> list[Finding]:
+    """The rules xml and schema on the MUnit suites. They are read apart from the application's files: a mistake in
+    a test must not stop the other rules, which need every file of the application."""
+    folder = project / "src" / "test" / "munit"
+    findings = []
+    for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
         file = _relative(project, path)
-        return Finding(CHECK, "warning", f"File not analysed: {err}", file, rule="xml", unreadable=file)
+        try:
+            findings += _schema_findings(file, _suite_problems(path))
+        except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
+            findings.append(_not_read(err, file))
+    return findings
+
+
+def _suite_problems(path: Path) -> list[tuple[str, str, int]]:
+    problems: list[tuple[str, str, int]] = []
+    schema = _SchemaReader(problems)
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
+
+    def start(tag: str, attributes: dict[str, str]) -> None:
+        uri, _, local = tag.rpartition(SEPARATOR)
+        schema.start(uri, local, attributes, parser.CurrentLineNumber)
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = lambda _: schema.end()
+    _parse_all(parser, path)
+    return problems
+
+
+def _schema_findings(file: str, problems: list[tuple[str, str, int]]) -> list[Finding]:
+    return [
+        Finding(CHECK, "error", message, file, line, rule="schema", subject=subject)
+        for subject, message, line in problems
+    ]
 
 
 def _identity(path: Path) -> tuple[int, int]:
@@ -3034,6 +3209,9 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
             findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
             findings += property_findings
+    for config in configs:
+        findings += _schema_findings(config.path, config.schema_problems)
+    findings += _check_suites(project)
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka" xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:tls="http://www.mulesoft.org/schema/mule/tls" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd">
+<flow name="a1"><http:request url="http://h/" responseTimeout="1000" responseTimeoutUnit="MILLISECONDS"/></flow>
+<flow name="a2"><http:request url="http://h/" responseTimeout="1000" responseTimeUnit="MILLISECONDS"/></flow>
+<http:request-config name="c1" responseTimeout="1000" responseTimeoutUnit="MILLISECONDS"><http:request-connection host="h"></http:request-connection></http:request-config>
+<http:request-config name="c2" responseTimeout="1000" responseTimeUnit="MILLISECONDS"><http:request-connection host="h"></http:request-connection></http:request-config>
+<http:request-config name="c3"><http:request-connection host="h" responseTimeout="1000"></http:request-connection></http:request-config>
+<http:request-config name="c4"><http:request-connection host="h" responseTimeoutUnit="SECONDS"></http:request-connection></http:request-config>
+<http:request-config name="c5"><http:request-connection host="h" connectionTimeout="5000"></http:request-connection></http:request-config>
+<http:request-config name="c6"><http:request-connection host="h"><http:client-socket-properties><sockets:tcp-client-socket-properties connectionTimeout="5000" connectionTimeoutUnit="MILLISECONDS"/></http:client-socket-properties></http:request-connection></http:request-config>
+<flow name="a3"><set-payload value="x" mediaType="text/plain"/></flow>
+<flow name="a4"><kafka:message-listener config-ref="kok" topic="t"/><logger level="DEBUG" message="x"/></flow>
+<flow name="a5"><kafka:message-listener config-ref="kok" outputMimeType="application/json"/><logger level="DEBUG" message="x"/></flow>
+<kafka:consumer-config name="k1"><kafka:consumer-connection groupId="g"><kafka:bootstrap-servers><kafka:bootstrap-server value="h:9092"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="t"/></kafka:topic-patterns></kafka:consumer-connection></kafka:consumer-config>
+<kafka:consumer-config name="k2"><kafka:consumer-plain-connection groupId="g"><kafka:bootstrap-servers><kafka:bootstrap-server value="h:9092"/></kafka:bootstrap-servers><kafka:topic-patterns><kafka:topic-pattern value="t"/></kafka:topic-patterns></kafka:consumer-plain-connection></kafka:consumer-config>
+<kafka:producer-config name="k3"><kafka:producer-plain-connection producerAck="ALL"><kafka:bootstrap-servers><kafka:bootstrap-server value="h:9092"/></kafka:bootstrap-servers></kafka:producer-plain-connection></kafka:producer-config>
+<flow name="o1"><http:request method="POST" url="http://h/x"><http:headers><![CDATA[#[{a: "1"}]]]></http:headers><http:body><![CDATA[#["x"]]]></http:body></http:request></flow>
+<flow name="o2"><http:request method="POST" url="http://h/x"><http:query-params><![CDATA[#[{a: "1"}]]]></http:query-params><http:uri-params><![CDATA[#[{a: "1"}]]]></http:uri-params></http:request></flow>
+<flow name="o3"><http:request method="POST" url="http://h/x"><http:response-validator><http:success-status-code-validator values="200"/></http:response-validator><http:body><![CDATA[#["x"]]]></http:body></http:request></flow>
+<flow name="o4"><http:request method="POST" url="http://h/x"><http:uri-params><![CDATA[#[{a: "1"}]]]></http:uri-params><http:headers><![CDATA[#[{a: "1"}]]]></http:headers></http:request></flow>
+<flow name="o5"><http:request method="POST" url="http://h/x"><http:response-validator><http:success-status-code-validator values="200"/></http:response-validator><http:query-params><![CDATA[#[{a: "1"}]]]></http:query-params></http:request></flow>
+<flow name="e1"><error-handler><on-error-propagate type="ANY"><logger level="DEBUG" message="x"/></on-error-propagate></error-handler><logger level="DEBUG" message="x"/></flow>
+<flow name="e2"><try><error-handler><on-error-propagate type="ANY"><logger level="DEBUG" message="x"/></on-error-propagate></error-handler><logger level="DEBUG" message="x"/></try></flow>
+<sub-flow name="e3"><logger level="DEBUG" message="x"/><error-handler><on-error-propagate type="ANY"><logger level="DEBUG" message="x"/></on-error-propagate></error-handler></sub-flow>
+<flow name="t1"><ee:transform><ee:variables><ee:set-variable variableName="v"><![CDATA[1]]></ee:set-variable></ee:variables><ee:message><ee:set-payload><![CDATA[1]]></ee:set-payload></ee:message></ee:transform></flow>
+<flow name="s1"><scheduler><scheduling-strategy><cron-scheduling-strategy expression="0 0 2 * * ?"/></scheduling-strategy></scheduler><logger level="DEBUG" message="x"/></flow>
+<flow name="h1"><logger level="DEBUG" message="x"/><error-handling><on-error-continue type="ANY"><logger level="DEBUG" message="x"/></on-error-continue></error-handling></flow>
+</mule>

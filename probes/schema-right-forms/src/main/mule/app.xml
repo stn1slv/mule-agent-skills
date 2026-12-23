@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+<http:listener-config name="in"><http:listener-connection host="127.0.0.1" port="${http.port}"/></http:listener-config>
+<http:request-config name="slow" responseTimeout="700"><http:request-connection host="127.0.0.1" port="${http.port}"><http:client-socket-properties><sockets:tcp-client-socket-properties connectionTimeout="1500"/></http:client-socket-properties></http:request-connection></http:request-config>
+<flow name="server"><http:listener config-ref="in" path="/{id}"/><choice><when expression="#[attributes.uriParams.id == 'slow']"><set-payload value="#[(1 to 1) map dw::Runtime::wait($, 3000)]"/></when></choice><set-payload value="#[output application/json --- {body: message.payload, id: attributes.uriParams.id, q: attributes.queryParams.q, h: attributes.headers.'x-h'}]"/></flow>
+<flow name="ordered"><http:request config-ref="slow" method="POST" path="/{id}"><http:body><![CDATA[#["b"]]]></http:body><http:headers><![CDATA[#[{'x-h': 'h1'}]]]></http:headers><http:uri-params><![CDATA[#[{id: 'i1'}]]]></http:uri-params><http:query-params><![CDATA[#[{q: 'q1'}]]]></http:query-params><http:response-validator><http:success-status-code-validator values="200"/></http:response-validator></http:request></flow>
+<flow name="slow-call"><http:request config-ref="slow" path="/slow"/></flow>
+<flow name="mime"><set-payload value="a;b" mimeType="application/csv"/></flow>
+<sub-flow name="guarded"><try><raise-error type="APP:BAD" description="boom"/><error-handler><on-error-continue type="APP:BAD"><set-payload value="handled in the sub-flow"/></on-error-continue></error-handler></try></sub-flow>
+<sub-flow name="unguarded"><raise-error type="APP:BAD" description="boom"/></sub-flow>
+<flow name="caller"><flow-ref name="guarded"/></flow>
+<flow name="caller2"><flow-ref name="unguarded"/><error-handler><on-error-continue type="APP:BAD"><set-payload value="handled in the flow"/></on-error-continue></error-handler></flow>
+<flow name="mocked"><try><http:request doc:name="call" config-ref="slow" path="/x"/><error-handler><on-error-continue type="ANY"><set-payload value="#[output application/java --- {t: error.errorType.namespace ++ ':' ++ error.errorType.identifier, d: error.description}]"/></on-error-continue></error-handler></try></flow>
+<flow name="t"><ee:transform><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+1]]></ee:set-payload></ee:message><ee:variables><ee:set-variable variableName="v"><![CDATA[%dw 2.0
+output application/java
+---
+2]]></ee:set-variable></ee:variables></ee:transform></flow>
+</mule>
