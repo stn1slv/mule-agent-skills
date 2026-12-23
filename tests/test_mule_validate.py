@@ -1120,3 +1120,16 @@ def test_java_versions_that_the_plugin_rejects_point_to_the_artifact_file(declar
     status, [finding] = mule_validate.classify_failure(output, "3.9.16")
     assert (status, finding.file) == ("errors", "mule-artifact.json")
     assert all(text in finding.message for text in expected)
+
+
+@pytest.mark.parametrize(
+    ("options", "path"),
+    [
+        (r"-Xmx1g -Dmaven.repo.local=C:\Users\me\m2", r"C:\Users\me\m2"),
+        (r"-Dmaven.repo.local=C:\Users\O'Brien\m2 -Xmx1g", r"C:\Users\O'Brien\m2"),
+        (r'"-Dmaven.repo.local=C:\my repo\m2"', r"C:\my repo\m2"),
+        (r'-Dmaven.repo.local="\\server\my share\m2"', r"\\server\my share\m2"),
+    ],
+)
+def test_a_repository_path_in_maven_opts_on_windows(options, path):
+    assert f"-Dmaven.repo.local={path}" in mule_validate._split_options(options, windows=True)
