@@ -94,7 +94,7 @@ For a smaller task, such as a bug fix or one flow, mapping or test, just describ
 
 ## Connector syntax
 
-Connector jars do not contain the XML schema, so an agent has to guess how an element is written or unpack the jar. `mule_schema.py describe` answers from the real schema of the connector version in `pom.xml`:
+Most connector jars do not contain the XML schema, so an agent has to guess how an element is written or unpack the jar. `mule_schema.py describe` answers from the real schema of the connector version in `pom.xml`:
 
 ```
 python3 <skill folder>/scripts/mule_schema.py describe email:send --project .

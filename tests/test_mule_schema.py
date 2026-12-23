@@ -107,7 +107,6 @@ def write(app: Path, body: str, head: str = HEAD) -> Path:
 
 def texts(app: Path) -> list[tuple[int, str]]:
     found = mule_schema.check(app, mule_schema.configuration_files(app))
-    assert found is not None
     return [(line, text) for _, line, text in found]
 
 
@@ -148,6 +147,18 @@ def test_describe_names_what_a_child_needs_inside(project):
     )
     schema.write_text(text, encoding="utf-8")
     assert "<note>, needs <retry> or <logger> inside" in described(project, "mail:send")
+
+
+def test_describe_names_what_the_only_substitute_of_a_child_needs(project):
+    schema = project / "target/mule-agent-skills/schemas/mule-4.9.0/mule-core.xsd"
+    text = schema.read_text(encoding="utf-8")
+    text = text.replace('<xs:element name="retry-forever" substitutionGroup="abstract-retry"/>', "").replace(
+        '<xs:element name="retry" substitutionGroup="abstract-retry"/>',
+        '<xs:element name="retry" substitutionGroup="abstract-retry"><xs:complexType><xs:sequence>'
+        '<xs:element ref="logger"/></xs:sequence></xs:complexType></xs:element>',
+    )
+    schema.write_text(text, encoding="utf-8")
+    assert "<retry> (optional), needs <logger> inside" in described(project, "mail:send")
 
 
 def test_describe_finds_an_element_that_exists_only_inside_another_one(project):
@@ -198,7 +209,6 @@ def test_the_files_are_named_as_they_were_given(project, monkeypatch):
     monkeypatch.chdir(project)
     relative = Path("src/main/mule/a.xml")
     found = mule_schema.check(project, [relative])
-    assert found is not None
     assert {file for file, _, _ in found} == {relative}
 
 
@@ -261,6 +271,15 @@ def test_without_a_framework_the_reason_is_told(project, tmp_path, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "environment"
     assert "no mule-maven-plugin 4.10 or later" in result["findings"][0]["message"]
+
+
+def test_a_new_connector_without_a_schema_is_told_and_the_others_are_described(project, tmp_path, capsys):
+    mail, other = (("com.example", f"{name}-connector", "1.0.0") for name in ("mail", "other"))
+    add_plugin(project, tmp_path / "repository", mail, other)
+    assert mule_schema.main(["describe", "mail:send", "--project", str(project)]) == 0
+    shown = capsys.readouterr()
+    assert shown.out.startswith("<mail:send>")
+    assert "Some schemas are missing: the local Maven repository has no mule-maven-plugin 4.10 or later" in shown.err
 
 
 def test_a_tools_folder_that_others_can_change_is_not_used(project, tmp_path):

@@ -3,14 +3,13 @@
 Usage:
     python3 mule_schema.py describe NAME... [--project DIR]
     python3 mule_schema.py check [FILE...] [--project DIR]
-    python3 mule_schema.py prepare [--project DIR]
 
 ``describe email:send`` prints the attributes of an element (required ones, allowed values, defaults) and its
 children in their order; ``describe email:`` lists the elements of a namespace. A name without a prefix is a core
 element, such as ``flow``. ``check`` validates configuration files and MUnit suites (default: all of them) as the
 Mule Maven plugin does, by the schemaLocation of each file, and names what is allowed.
 
-The schemas are those of the connector versions in pom.xml. Connector jars hold none: the Mule Maven plugin
+The schemas are those of the connector versions in pom.xml. Most connector jars hold none: the Mule Maven plugin
 generates them, so the script runs the same classes. It needs in the local Maven repository a mule-maven-plugin 4.10
 or later with its framework (a build with that version puts them there; the project itself can use an older one),
 JDK 17 and Maven 3.9. It downloads nothing. The first use takes some seconds; then the schemas are in
@@ -132,7 +131,7 @@ def _java(name: str) -> str:
     return found
 
 
-def _run(command: list[str], folder: Path, timeout: int = 120) -> str:
+def _run(command: list[str], folder: Path) -> str:
     """Run Java or Maven in a folder of this script. Never in the project: Maven reads .mvn/jvm.config of the folder
     where it starts, so an untrusted project could run code."""
     try:
@@ -143,7 +142,7 @@ def _run(command: list[str], folder: Path, timeout: int = 120) -> str:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
+            timeout=120,
             check=False,
             creationflags=0x08000000 if os.name == "nt" else 0,  # CREATE_NO_WINDOW
         )
@@ -316,8 +315,8 @@ def prepare(project: Path) -> None:
                 log = _run([_java("java"), f"@{arguments}"], tools)
             finally:
                 arguments.unlink(missing_ok=True)
-            # The runtime last: another process that finds it takes the schemas of the connectors as complete.
-            for folder in sorted(Path(part).iterdir(), key=lambda p: p.name == f"mule-{framework.version}"):
+            # The runtime first: when the script is stopped here, the next call sees which connectors are missing.
+            for folder in sorted(Path(part).iterdir(), key=lambda p: p.name != f"mule-{framework.version}"):
                 if not (out / folder.name).exists():
                     folder.rename(out / folder.name)
         failed = dict(line[len("failed ") :].split(" ", 1) for line in log.splitlines() if line.startswith("failed "))
@@ -400,9 +399,7 @@ class Schemas:
                 depth.append(pending)
                 pending = 0
                 names = dict(bindings)
-                for key in {"type", "base", "ref", "substitutionGroup", "itemType", "memberTypes"}.intersection(
-                    value.keys()
-                ):
+                for key in REFERENCES.intersection(value.keys()):
                     words = (word.rpartition(":") for word in value.get(key).split())
                     value.set(key, "|".join(f"{names.get(prefix, '')} {local}" for prefix, _, local in words))
             else:
@@ -632,10 +629,11 @@ class Schemas:
             if depth >= DEEP and len(whole) > 1:
                 return [f"{pad}<{self.shown(element)}>{count}: describe {self.shown(element)} shows it"]
             return [whole[0] + count, *whole[1:]]
-        names = [self.shown(e) for e in self.concrete(element)]
+        concrete = self.concrete(element)
+        names = [self.shown(e) for e in concrete]
         if len(names) > MANY:
             return [f"{pad}{_family(element.name)}{count}, such as {', '.join(names[:3])}"]
-        inside = self._needed(element) if len(names) == 1 else []
+        inside = self._needed(concrete[0]) if len(names) == 1 else []
         note = f", needs {' or '.join(inside)} inside" if inside else ""
         return [pad + " | ".join(f"<{name}>" for name in names) + count + note] if names else []
 
@@ -697,11 +695,9 @@ def configuration_files(project: Path) -> list[Path]:
     return [path for root in roots if root.is_dir() for path in sorted(root.rglob("*.xml"))]
 
 
-def check(project: Path, files: list[Path], timeout: int = 60) -> list[tuple[Path, int, str]] | None:
-    """(file, line, message) of what the schemas refuse; None when there are no schemas. Generates none."""
+def check(project: Path, files: list[Path]) -> list[tuple[Path, int, str]]:
+    """(file, line, message) of what the schemas refuse. The schemas must be there already."""
     found = folders(project)
-    if not found:
-        return None
     tools = _tools()
     given = {str(file.resolve()): file for file in files}  # Java starts in another folder
     output = _run(
@@ -717,7 +713,6 @@ def check(project: Path, files: list[Path], timeout: int = 60) -> list[tuple[Pat
             *given,
         ],
         tools,
-        timeout=timeout,
     )
     rows = [line.split("\t", 2) for line in output.splitlines() if line.count("\t") >= 2]
     if not rows:
@@ -812,7 +807,7 @@ def _allowed(expected: str, schemas: Schemas) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Show or check what the schemas of Mule and its connectors allow.")
-    parser.add_argument("command", choices=("describe", "check", "prepare"))
+    parser.add_argument("command", choices=("describe", "check"))
     parser.add_argument("names", nargs="*", help="describe: elements, such as email:send; check: files")
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
     args = parser.parse_args(argv)
@@ -828,14 +823,12 @@ def main(argv: list[str] | None = None) -> int:
         result = {"check": CHECK, "status": "environment", "findings": [{"message": problem}]}
         sys.stdout.write(json.dumps(result) + "\n")
         return 3
+    if problem:  # the schemas of earlier calls are there, those of a new connector are not
+        sys.stderr.write(f"Some schemas are missing: {problem}\n")
     if args.command == "describe":
         return _describe(project, args.names)
-    if args.command == "prepare":
-        ready = [folder.name for folder in folders(project)]
-        sys.stdout.write(json.dumps({"schemas": ready, "failed": _failed(project)}, indent=2) + "\n")
-        return 0
     files = [Path(name).resolve() for name in args.names] or configuration_files(project)
-    found = check(project, files) or []
+    found = check(project, files)
     findings = [{"file": mule_lint._relative(project, f), "line": line, "message": text} for f, line, text in found]
     result = {"check": CHECK, "status": "errors" if findings else "clean", "findings": findings}
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
