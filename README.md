@@ -40,13 +40,19 @@ The skills were tested mainly with Claude Code. In Copilot CLI the check scripts
 
 The plugin includes a session-start hook. When the folder holds a Mule 4 project, or one in a direct subfolder, it tells the agent to load the matching skill; in other folders it does nothing. We added it because Haiku in Copilot CLI often did not load the skills on its own. The hook needs [Python](#installing-python) and is not tested on Windows yet.
 
+A second hook checks each edit. After the agent changes a file of a Mule 4 application, the hook runs `mule_lint.py` and shows the agent the findings that were not there before, also in files the agent did not touch. Renaming a configuration in one file, for example, can break references in another.
+
+The hook stays silent when an edit adds no finding. It never blocks an edit and never changes a file. It sees edits made with the agent's edit tools, not those made by a shell command. A silent hook does not mean the code is right, so the agent still runs the full checks. Like the first hook, it is not tested on Windows yet. The hook keeps a small state file per session, without any text of your application, and deletes it after 7 days.
+
+To switch this hook off, set the environment variable `MULE_AGENT_SKILLS_EDIT_CHECK=off` before you start the agent.
+
 Other agents that read `SKILL.md`, with the GitHub CLI:
 
 ```
 gh skill install stn1slv/mule-agent-skills plugins/mule-agent-skills/skills/mule-flows --agent <agent>
 ```
 
-Repeat for `mule-munit`, `mule-dataweave`, `mule-project` and `mule-interface` (which needs the other four). Use the full path: the skill name alone picks the source folder `skills/`, which does not hold the scripts. This route has no session-start hook.
+Repeat for `mule-munit`, `mule-dataweave`, `mule-project` and `mule-interface` (which needs the other four). Use the full path: the skill name alone picks the source folder `skills/`, which does not hold the scripts. This route has no hooks.
 
 ## Update
 
@@ -117,7 +123,7 @@ If you run Claude Code with Haiku and `--permission-mode dontAsk`, allow the com
 
 ### Installing Python
 
-The hook tries `python3`, `python` and `py` on the `PATH`, in that order.
+The hooks try `python3`, `python` and `py` on the `PATH`, in that order.
 
 - **macOS:** the `python3` from the Xcode Command Line Tools is enough, or `brew install python@3.14`.
 - **Windows:** the built-in `python3` only opens the Microsoft Store. Run `winget install Python.Python.3.14` and open a new terminal.

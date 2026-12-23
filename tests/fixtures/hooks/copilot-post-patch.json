@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "timestamp": "2026-12-23T08:00:00.000Z",
+  "cwd": "/work/orders-api",
+  "tool_use_id": "id-1",
+  "tool_name": "Edit",
+  "tool_input": "*** Begin Patch\n*** Add File: src/main/mule/new.xml\n+<mule xmlns=\"http://www.mulesoft.org/schema/mule/core\"/>\n*** Update File: src/main/mule/orders.xml\n@@\n-path=\"/orders\"\n+path=\"/orders2\"\n*** Delete File: src/main/mule/invoices.xml\n*** Update File: src/main/mule/returns.xml\n*** Move to: src/main/mule/refunds.xml\n@@\n-path=\"/returns\"\n+path=\"/refunds\"\n*** End Patch\n",
+  "tool_result": {
+    "result_type": "success",
+    "text_result_for_llm": "Added 2 file(s): /work/orders-api/src/main/mule/new.xml, /work/orders-api/src/main/mule/refunds.xml\nModified 1 file(s): /work/orders-api/src/main/mule/orders.xml\nDeleted 1 file(s): /work/orders-api/src/main/mule/invoices.xml"
+  }
+}

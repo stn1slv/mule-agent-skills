@@ -1,0 +1,16 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "timestamp": "2026-12-23T08:00:00.000Z",
+  "cwd": "/work/orders-api",
+  "tool_use_id": "id-1",
+  "tool_name": "Write",
+  "tool_input": {
+    "path": "/work/orders-api/src/main/mule/new.xml",
+    "file_text": "<mule xmlns=\"http://www.mulesoft.org/schema/mule/core\"/>\n"
+  },
+  "tool_result": {
+    "result_type": "success",
+    "text_result_for_llm": "Created file /work/orders-api/src/main/mule/new.xml with 57 characters"
+  }
+}

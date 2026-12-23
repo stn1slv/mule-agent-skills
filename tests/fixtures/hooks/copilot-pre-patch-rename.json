@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "timestamp": "2026-12-23T08:00:00.000Z",
+  "cwd": "/work/orders-api",
+  "tool_use_id": "id-1",
+  "tool_name": "Edit",
+  "tool_input": "*** Begin Patch\n*** Update File: src/main/mule/stock.xml\n*** Move to: src/main/mule/store.xml\n*** End Patch\n"
+}

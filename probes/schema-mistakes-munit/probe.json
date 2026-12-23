@@ -1,0 +1,14 @@
+{
+  "description": "What the MUnit 3.7.5 schemas refuse in a suite: description on munit-tools:error, name on munit:enable-flow-source, munit-tools:then-throw and munit-tools:before. The application holds the right form of every mistake of schema-mistakes, and good-suite.xml the right forms for the suite; neither gives a finding about the schema.",
+  "claims": [
+    "shared/scripts/mule_lint.py"
+  ],
+  "check": "munit",
+  "status": "failed",
+  "findings": [
+    "Attribute 'description' is not allowed to appear in element 'munit-tools:error'",
+    "Attribute 'name' is not allowed to appear in element 'munit:enable-flow-source'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/munit-tools\":then-throw}'",
+    "starting with element '{\"http://www.mulesoft.org/schema/mule/munit-tools\":before}'"
+  ]
+}

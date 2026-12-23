@@ -44,6 +44,7 @@ Give the bootstrap servers and the topics of a consumer as child elements. Measu
 </kafka:producer-config>
 ```
 
+- For a broker without authentication, use `kafka:consumer-plaintext-connection` and `kafka:producer-plaintext-connection` with the same child elements. There is no `kafka:consumer-connection`, `kafka:consumer-plain-connection` or `kafka:producer-plain-connection` (measured on Mule 4.9.22: `cvc-complex-type.2.4.a`).
 - The schema also accepts a `bootstrapServers` attribute, but Mule reads its value as the name of another element. Measured: `bootstrapServers="localhost:1"` passed `mule_validate.py` and the default (lazy) MUnit run, and the application did not start with `--check-all-flows` ("Element 'localhost:1' is not defined in the Mule Registry"). A `topicPatterns` attribute fails in the same way ("Element 'probe.in' is not defined in the Mule Registry"). An expression such as `bootstrapServers="#[['localhost:1']]"` or `topicPatterns="#[['probe.in']]"` fails even in the default MUnit run ("An expression value was given for parameter ... but it doesn't support expressions"). Use the child elements for both. `mule_lint.py` reports both attributes (`kafka-attribute`).
 - Each `kafka:topic-pattern` is a regular expression. Measured on Mule 4.9.22: the pattern `x.a` also received the records of the topic `x-a`. Write `orders\.v1` to name one topic exactly, in a YAML property file in single quotes.
 - `topic` and `topics` attributes on the connection or on a listener fail schema validation (`cvc-complex-type.3.2.2`).

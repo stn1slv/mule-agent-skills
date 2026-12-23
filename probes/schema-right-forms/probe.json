@@ -1,0 +1,11 @@
+{
+  "description": "The right forms that the messages of the rule schema name, on Mule 4.9.22 with MUnit 3.7.5: responseTimeout in milliseconds, a socket connectionTimeout, the parts of an http:request in their order, mimeType on set-payload, an error-handler in a try of a sub-flow and in the calling flow, ee:message before ee:variables, before-call. A mocked error with typeId has an empty description; one with a cause keeps its text and is MULE:UNKNOWN.",
+  "claims": [
+    "shared/scripts/mule_lint.py"
+  ],
+  "check": "munit",
+  "options": [
+    "--check-all-flows"
+  ],
+  "status": "passed"
+}

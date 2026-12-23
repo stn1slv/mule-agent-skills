@@ -101,6 +101,8 @@ def tool_problems(maven_home: Path, java_home: Path) -> list[str]:
 # (on macOS, java_home -v 17). main() stops with a message when they do not fit.
 MAVEN_HOME = _install_home("EVAL_MAVEN_HOME", "mvn")
 JAVA_HOME = _install_home("JAVA_HOME", "java")
+# The switch of the plugin's edit hook: "off" in the caller's environment runs the agent without the hook.
+EDIT_CHECK = "MULE_AGENT_SKILLS_EDIT_CHECK"
 DENIED_TOOLS = ("WebFetch", "WebSearch", "Agent", "Task")
 # The folder of the python3 that the agent's skill scripts run with (macOS Command Line Tools by default).
 PYTHON_TOOLS = Path(os.environ.get("EVAL_PYTHON_TOOLS", "/Library/Developer/CommandLineTools/usr/bin"))
@@ -136,7 +138,7 @@ def agent_environment(config_dir: Path, java_tmp: Path, cli_tmp: Path) -> dict[s
     return {
         "HOME": str(Path.home()),  # Maven reads ~/.m2
         # The CLI finds the login of its configuration folder in the user's keychain by these names.
-        **{name: os.environ[name] for name in ("USER", "LOGNAME", "TMPDIR") if name in os.environ},
+        **{name: os.environ[name] for name in ("USER", "LOGNAME", "TMPDIR", EDIT_CHECK) if name in os.environ},
         "PATH": path,
         "JAVA_HOME": str(JAVA_HOME),
         "JAVA_TOOL_OPTIONS": f"-Djava.io.tmpdir={java_tmp}",
@@ -1151,6 +1153,7 @@ def main(argv: list[str] | None = None) -> int:
         "timeout": args.timeout,
         "max_tokens": None if copilot else args.max_tokens,
         "plugin_sha256": digest,
+        "edit_check": os.environ.get(EDIT_CHECK, "on") if plugin is not None else None,
         **repo_state(),
         **outcome,
         **summarize(events),

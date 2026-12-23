@@ -8,6 +8,19 @@ cheap to find before Maven runs:
 
 - ``xml``: a configuration file in src/main/mule is not well-formed XML or uses
   an undeclared namespace prefix. Error: Mule cannot load such a file.
+  A test suite in src/test/munit is read too, only for this rule and for
+  ``schema``: a suite that cannot be read does not change "complete".
+- ``schema``: an attribute, an element name or an order of elements that the
+  schema of Mule, of a connector or of MUnit does not allow, from a table of
+  common mistakes: ``responseTimeoutUnit`` on an ``http:request``,
+  ``mediaType`` on ``set-payload``, ``kafka:consumer-connection``,
+  ``http:headers`` before ``http:body``, an ``error-handler`` that is not the
+  last element or stands in a ``sub-flow``, ``typeId`` together with
+  ``cause`` on ``munit-tools:error``, and others. Error: the build or
+  the test run stops (each one measured on Mule 4.9.22 with HTTP connector
+  1.11.1, Kafka connector 4.12.2 and MUnit 3.7.5). It is not a check against
+  the whole schema: mule_validate.py does that for the application, and
+  munit_run.py for the suites.
 - ``config-ref``: a literal config-ref names no global element in the project's
   configuration files, including the files they import from the project or
   from a dependency jar in the local Maven repository (files from a jar only
@@ -306,7 +319,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
 import zipfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -326,6 +339,9 @@ DB = "http://www.mulesoft.org/schema/mule/db"
 DOC = "http://www.mulesoft.org/schema/mule/documentation"
 JSON = "http://www.mulesoft.org/schema/mule/json"
 XML_MODULE = "http://www.mulesoft.org/schema/mule/xml-module"
+SOCKETS = "http://www.mulesoft.org/schema/mule/sockets"
+MUNIT = "http://www.mulesoft.org/schema/mule/munit"
+MUNIT_TOOLS = "http://www.mulesoft.org/schema/mule/munit-tools"
 # The attribute that names the schema file of a validate-schema operation. The XML module takes a comma-separated list.
 SCHEMA_ATTRIBUTES = {(JSON, "validate-schema"): "schema", (XML_MODULE, "validate-schema"): "schemas"}
 # Dependency classifiers of an API specification, fragment or Exchange asset: an archive, not a jar, whose files
@@ -335,6 +351,59 @@ SPEC_CLASSIFIERS = {"raml", "raml-fragment", "oas", "oas3", "json-schema", "even
 KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
     "topicPatterns": '<kafka:topic-patterns><kafka:topic-pattern value="..."/></kafka:topic-patterns>',
+}
+# Common mistakes that the schemas refuse, for the rule schema. How messages write a namespace:
+SCHEMA_PREFIXES = {
+    CORE: "",
+    EE: "ee:",
+    HTTP: "http:",
+    KAFKA: "kafka:",
+    SOCKETS: "sockets:",
+    MUNIT: "munit:",
+    MUNIT_TOOLS: "munit-tools:",
+}
+_TIMEOUT_UNIT = "Remove it: responseTimeout is in milliseconds"
+_TIMEOUT_PLACE = "Set responseTimeout, in milliseconds, on http:request-config or http:request"
+_SOCKET = "sockets:tcp-client-socket-properties, inside http:client-socket-properties"
+# (namespace, element, attribute that it does not have): what to write
+UNKNOWN_ATTRIBUTES = {
+    (HTTP, "request", "responseTimeoutUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request", "responseTimeUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request-config", "responseTimeoutUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request-config", "responseTimeUnit"): _TIMEOUT_UNIT,
+    (HTTP, "request-connection", "responseTimeout"): _TIMEOUT_PLACE,
+    (HTTP, "request-connection", "responseTimeoutUnit"): _TIMEOUT_PLACE,
+    (HTTP, "request-connection", "connectionTimeout"): f"Set connectionTimeout, in milliseconds, on {_SOCKET}",
+    (SOCKETS, "tcp-client-socket-properties", "connectionTimeoutUnit"): (
+        "Remove it: connectionTimeout is in milliseconds"
+    ),
+    (CORE, "set-payload", "mediaType"): "Write mimeType",
+    (KAFKA, "message-listener", "topic"): "Name the topic in kafka:topic-patterns of the kafka:consumer-config",
+    (KAFKA, "message-listener", "outputMimeType"): (
+        "Remove it: the payload is the record as bytes, so read it in DataWeave, such as "
+        "read(payload, 'application/json')"
+    ),
+    (MUNIT, "enable-flow-source", "name"): "Write value",
+    (MUNIT_TOOLS, "error", "description"): (
+        "It takes typeId, and then the description is empty, or cause, such as "
+        "#[java!java::lang::RuntimeException::new('text')], and then the type is MULE:UNKNOWN"
+    ),
+}
+# (namespace, element that does not exist): the element to write
+UNKNOWN_ELEMENTS = {
+    (CORE, "cron-scheduling-strategy"): "cron, inside the scheduling-strategy of the scheduler",
+    (CORE, "error-handling"): "error-handler",
+    (KAFKA, "consumer-connection"): "kafka:consumer-plaintext-connection",
+    (KAFKA, "consumer-plain-connection"): "kafka:consumer-plaintext-connection",
+    (KAFKA, "producer-plain-connection"): "kafka:producer-plaintext-connection",
+    (MUNIT_TOOLS, "before"): "munit-tools:before-call",
+    (MUNIT_TOOLS, "then-throw"): 'munit-tools:then-return with <munit-tools:error typeId="..."/> in it',
+}
+NULL_EXPRESSION = re.compile(r"#\[(?:\s*output\s[^\]]*---)?\s*null\s*\]")
+# (namespace, element): its children of the same namespace that must come in this order; others are not judged
+CHILD_ORDER = {
+    (HTTP, "request"): ("body", "headers", "uri-params", "query-params", "response-validator"),
+    (EE, "transform"): ("message", "variables"),
 }
 # Header names and values that carry credentials. Bare "token" is left out: paging headers use it too.
 # http:headers that only take a variable, such as #[vars.headers]
@@ -449,6 +518,18 @@ class Finding:
     line: int | None = None
     column: int | None = None
     rule: str | None = None
+    # For comparing two runs, not part of the output. subject: what the finding is about, without the parts of the
+    # message that an unrelated edit changes. keys: (file, subject, line) of each place the finding stands for; the
+    # file is "" when only the first of several places is known. unreadable: the file that could not be read.
+    subject: str = ""
+    keys: list[tuple[str, str, int | None]] = field(default_factory=list)
+    unreadable: str | None = None
+
+    def __post_init__(self) -> None:
+        self.keys = self.keys or [(self.file or "", self.subject or self.message, self.line)]
+
+    def output(self) -> dict[str, Any]:
+        return {name: value for name, value in vars(self).items() if name not in {"subject", "keys", "unreadable"}}
 
 
 @dataclass
@@ -516,6 +597,8 @@ class ConfigFile:
     swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
     # Every element: (local name, its attributes without a namespace, and doc:name and doc:id as written)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    # What the schemas refuse: (what is wrong, message, line)
+    schema_problems: list[tuple[str, str, int]] = field(default_factory=list)
 
 
 class _UnsupportedError(Exception):
@@ -547,8 +630,68 @@ def _directly_retried(tags: list[str]) -> bool:
     return not any(tag in (CORE + SEPARATOR + "error-handler", CORE + SEPARATOR + "async") for tag in between)
 
 
+class _SchemaReader:
+    """Collect the common schema mistakes of a file, element by element."""
+
+    def __init__(self, problems: list[tuple[str, str, int]]) -> None:
+        self.problems = problems
+        # Per open element: its namespace, its name, and its children so far whose place matters.
+        self.open: list[tuple[str, str, list[str]]] = []
+
+    def start(self, uri: str, local: str, attributes: dict[str, str], line: int) -> None:
+        name = SCHEMA_PREFIXES.get(uri, "") + local
+        for attribute in attributes:
+            fix = UNKNOWN_ATTRIBUTES.get((uri, local, attribute))
+            if fix:
+                self._add(f"{name} {attribute}", f"{name} has no attribute {attribute}", fix, line)
+        # With typeId, MUnit takes only null as the cause: an exception and a text both end the test (measured).
+        cause = attributes.get("cause", "#[null]").strip()
+        if (uri, local) == (MUNIT_TOOLS, "error") and "typeId" in attributes and not NULL_EXPRESSION.fullmatch(cause):
+            problem = f"{name} has both typeId and cause, so the test ends with an error"
+            self.problems.append((f"{name} typeId cause", f"{problem}. Keep typeId to mock an error type.", line))
+        if (uri, local) in UNKNOWN_ELEMENTS:
+            self._add(name, f"There is no element {name}", f"Write {UNKNOWN_ELEMENTS[(uri, local)]}", line)
+        if self.open:
+            self._place(uri, local, name, line)
+        self.open.append((uri, local, []))
+
+    def end(self) -> None:
+        self.open.pop()
+
+    def _place(self, uri: str, local: str, name: str, line: int) -> None:
+        """Compare the element with the children of its parent before it."""
+        parent_uri, parent, before = self.open[-1]
+        holder = SCHEMA_PREFIXES.get(parent_uri, "") + parent
+        order = CHILD_ORDER.get((parent_uri, parent), ()) if uri == parent_uri else ()
+        if local in order:
+            later = [child for child in before if order.index(child) > order.index(local)]
+            if later:
+                before.clear()  # one finding, not one for each child that follows
+                prefix = SCHEMA_PREFIXES[uri]
+                fix = f"The order in {holder} is {', '.join(prefix + child for child in order)}"
+                self._add(f"{holder} order", f"{name} stands after {prefix}{later[0]}", fix, line)
+            before.append(local)
+        elif parent_uri == CORE and parent in ("flow", "try", "sub-flow"):
+            handler = uri == CORE and local == "error-handler"
+            if handler and parent == "sub-flow":
+                fix = "Put it in a try inside the sub-flow, or in the flow that calls it"
+                self._add("sub-flow error-handler", "A sub-flow cannot hold an error-handler", fix, line)
+            elif "error-handler" in before:
+                before.clear()  # one finding for each handler
+                fix = f"The error-handler must be the last element of the {parent}"
+                self._add(
+                    f"{parent} error-handler", f"{name} stands after the error-handler of its {parent}", fix, line
+                )
+            if handler:
+                before.append(local)
+
+    def _add(self, subject: str, problem: str, fix: str, line: int) -> None:
+        self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
+
+
 def parse_config(path: Path, project: Path) -> ConfigFile:
-    """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a DOCTYPE."""
+    """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a
+    DOCTYPE or an encoding that Python cannot read."""
     config = ConfigFile(_relative(project, path))
     parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
     depth = 0
@@ -567,6 +710,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     # The open on-error-continue elements of a try inside an until-successful: [line, takes every error, raises]
     continues: list[list[Any]] = []
     in_async = 0  # how many async scopes are open
+    schema = _SchemaReader(config.schema_problems)
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -578,6 +722,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         parent = tags[-1] if tags else ""
         tags.append(tag)
         depth += 1
+        schema.start(uri, local, attributes, line)
         if uri == KAFKA and local.endswith("-connection"):
             if local.startswith("producer-"):
                 config.producers.append((local, attributes.get("producerAck"), line))
@@ -769,6 +914,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     def end(tag: str) -> None:
         nonlocal depth, in_async
         depth -= 1
+        schema.end()
         if tag == CORE + SEPARATOR + "async":
             in_async -= 1
         tags.pop()
@@ -825,8 +971,25 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = text
-    parser.Parse(path.read_bytes(), True)
+    _parse_all(parser, path)
     return config
+
+
+def _parse_all(parser: xml.parsers.expat.XMLParserType, path: Path) -> None:
+    content = path.read_bytes()
+    _check_encoding(content)
+    parser.Parse(content, True)
+
+
+def _check_encoding(content: bytes) -> None:
+    """Raise _UnsupportedError when Python cannot decode the encoding that the XML declaration names. A separate
+    parser without handlers does it, so that a LookupError or ValueError can only come from the encoding."""
+    try:
+        xml.parsers.expat.ParserCreate().Parse(content[: content.find(b">") + 1], True)
+    except xml.parsers.expat.ExpatError:
+        pass  # the declaration alone is no document; the real parser reports what is wrong with the file
+    except (LookupError, ValueError) as err:
+        raise _UnsupportedError(f"the encoding in its XML declaration cannot be read ({err})") from err
 
 
 def deployment_properties(project: Path) -> dict[str, str]:
@@ -977,11 +1140,56 @@ def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
     """Parse a configuration file, or return the finding that explains why it could not be analysed."""
     try:
         return parse_config(path, project)
-    except xml.parsers.expat.ExpatError as err:
+    except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
+        return _not_read(err, _relative(project, path))
+
+
+def _not_read(err: Exception, file: str) -> Finding:
+    if isinstance(err, xml.parsers.expat.ExpatError):
         message = f"Not well-formed XML: {xml.parsers.expat.ErrorString(err.code)}"
-        return Finding(CHECK, "error", message, _relative(project, path), err.lineno, err.offset + 1, "xml")
-    except (_UnsupportedError, OSError) as err:
-        return Finding(CHECK, "warning", f"File not analysed: {err}", _relative(project, path), rule="xml")
+        return Finding(CHECK, "error", message, file, err.lineno, err.offset + 1, "xml", unreadable=file)
+    return Finding(CHECK, "warning", f"File not analysed: {err}", file, rule="xml", unreadable=file)
+
+
+def _check_suites(project: Path) -> list[Finding]:
+    """The rules xml and schema on the MUnit suites. They are read apart from the application's files: a mistake in
+    a test must not stop the other rules, which need every file of the application."""
+    folder = project / "src" / "test" / "munit"
+    findings = []
+    for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
+        file = _relative(project, path)
+        try:
+            findings += _schema_findings(file, _suite_problems(path))
+        except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
+            findings.append(_not_read(err, file))
+    return findings
+
+
+def _suite_problems(path: Path) -> list[tuple[str, str, int]]:
+    problems: list[tuple[str, str, int]] = []
+    schema = _SchemaReader(problems)
+    parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
+
+    def start(tag: str, attributes: dict[str, str]) -> None:
+        uri, _, local = tag.rpartition(SEPARATOR)
+        schema.start(uri, local, attributes, parser.CurrentLineNumber)
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = lambda _: schema.end()
+    _parse_all(parser, path)
+    return problems
+
+
+def _schema_findings(file: str, problems: list[tuple[str, str, int]]) -> list[Finding]:
+    return [
+        Finding(CHECK, "error", message, file, line, rule="schema", subject=subject)
+        for subject, message, line in problems
+    ]
+
+
+def _identity(path: Path) -> tuple[int, int]:
+    status = path.stat()
+    return status.st_dev, status.st_ino
 
 
 class _Library:
@@ -1008,7 +1216,9 @@ def _read_imports(
     entries are copied into library, which mirrors the classpath; the property files of the jars go there too.
     """
     root, resources = project / "src" / "main" / "mule", project / "src" / "main" / "resources"
-    seen = {config.path for config in configs}
+    # Files are told apart by identity: on a file system that ignores case, Common.xml and common.xml are one file.
+    read = {_identity(project / config.path) for config in configs}
+    seen: set[str] = set()  # the jar entries
     found: list[ConfigFile | Finding] = []
     library_configs: list[ConfigFile] = []
     unreadable: list[str] = []
@@ -1017,9 +1227,9 @@ def _read_imports(
         name = pending.pop(0)
         local = None if "${" in name else _local_file(project, (resources, root), name)
         if local is not None:
-            if _relative(project, local) in seen:
+            if _identity(local) in read:
                 continue
-            seen.add(_relative(project, local))
+            read.add(_identity(local))
             parsed = _parse_or_finding(local, project)
             found.append(parsed)
             if isinstance(parsed, ConfigFile):
@@ -1122,7 +1332,8 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
             "checks this with certainty."
         )
         _, _, file, line = missing[0]
-        return [Finding(CHECK, "warning", message, file, line, rule="config-ref")]
+        keys: list[tuple[str, str, int | None]] = [(path, target, at) for target, _, path, at in missing]
+        return [Finding(CHECK, "warning", message, file, line, rule="config-ref", keys=keys)]
     return [
         Finding(
             CHECK,
@@ -1131,6 +1342,7 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
             file,
             line,
             rule="config-ref",
+            subject=target,
         )
         for target, uri, file, line in missing
     ]
@@ -1138,6 +1350,11 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
 
 def _count(items: list[str], one: str, many: str) -> str:
     return f"1 {one}" if len(items) == 1 else f"{len(items)} {many}"
+
+
+def _names_only(names: list[str], line: int) -> list[tuple[str, str, int | None]]:
+    """The keys of a finding that shows only the first place of each name: that place can move to another file."""
+    return [("", name, line) for name in names]
 
 
 def _listed(names: list[str], limit: int = 10) -> str:
@@ -1193,7 +1410,8 @@ def check_properties(
                     else:
                         where += ", so property keys were not checked"
                     message = f"Property file '{name}' {where}."
-                    problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
+                    subject = f"file {name}"
+                    problems.append(Finding(CHECK, "warning", message, config.path, rule="property", subject=subject))
                     continue
                 for path in files:
                     keys = _keys_or_error(path)
@@ -1208,7 +1426,16 @@ def check_properties(
                             f"Property file '{_relative(project, path)}' could not be read ({keys}), so property keys "
                             "were not checked."
                         )
-                        problems.append(Finding(CHECK, "warning", message, config.path, rule="property"))
+                        problem = Finding(
+                            CHECK,
+                            "warning",
+                            message,
+                            config.path,
+                            rule="property",
+                            subject=f"file {_relative(project, path)}",
+                        )
+                        problem.unreadable = _relative(project, path)
+                        problems.append(problem)
                     else:
                         target |= keys
     if problems:
@@ -1240,7 +1467,8 @@ def check_properties(
             "using such a property does not start without a value (measured on Mule 4.9.22); the value can come "
             f"from a test property file or systemPropertyVariables of the MUnit plugin{other}."
         )
-        found.append(Finding(CHECK, "warning", message, file, line, rule="property"))
+        places = _names_only(by_deployment, line)
+        found.append(Finding(CHECK, "warning", message, file, line, rule="property", keys=places))
         for key in by_deployment:
             del first[key]
     if first and unreadable:
@@ -1254,7 +1482,8 @@ def check_properties(
             f"nor from a dependency jar in the local Maven repository ({_listed(unreadable)}), or from the "
             "deployment."
         )
-        return [*found, Finding(CHECK, "warning", message, file, line, rule="property")], True
+        places = _names_only(undefined, line)
+        return [*found, Finding(CHECK, "warning", message, file, line, rule="property", keys=places)], True
     findings = found
     for key, (file, line) in sorted(first.items(), key=lambda item: item[1]):
         source = "a secure properties file" if key.startswith("secure::") else "a property file, a global-property"
@@ -1263,7 +1492,8 @@ def check_properties(
             f"Property '{key}'{uses} is not defined in {source} or a built-in property; "
             "it must come from the deployment."
         )
-        findings.append(Finding(CHECK, "warning", message, file, line, rule="property"))
+        places = _names_only([key], line)
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="property", keys=places))
     return findings, True
 
 
@@ -1560,7 +1790,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
         text = _read_text(path)
         if text is None:
             message = "File not analysed: it could not be read as UTF-8 text, so its imports were not checked."
-            findings.append(Finding(CHECK, "warning", message, _relative(project, path), rule="dw-module"))
+            name = _relative(project, path)
+            findings.append(Finding(CHECK, "warning", message, name, rule="dw-module", unreadable=name))
         else:
             sources.append((_relative(project, path), text, 1, True))
     read_all = not findings
@@ -1592,7 +1823,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             f"the check again; unless a dependency supplies {'it' if one else 'these modules'}, the scripts that "
             f"import {'it' if one else 'them'} fail when they run."
         )
-        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+        keys = _names_only([module for module, _ in missing], line)
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module", keys=keys))
         missing = []
     for module, (file, line) in missing:
         count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
@@ -1600,7 +1832,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "
             "src/main/resources; unless a dependency supplies it, the scripts that import it fail when they run."
         )
-        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module"))
+        keys = _names_only([module], line)
+        findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module", keys=keys))
     for module, (file, line) in sorted(hyphens.items(), key=lambda item: item[1]):
         message = (
             f"DataWeave module name '{module}' contains a hyphen, so the script that imports it does not compile "
@@ -1608,7 +1841,8 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
             "the import, with letters, digits and underscores only. A hyphen is allowed in a script loaded with "
             "resource=, not in an imported module."
         )
-        findings.append(Finding(CHECK, "error", message, file, line, rule="dw-module"))
+        keys = _names_only([module], line)
+        findings.append(Finding(CHECK, "error", message, file, line, rule="dw-module", keys=keys))
     return findings, read_all
 
 
@@ -1955,6 +2189,7 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
                             config.path,
                             line,
                             rule="unreachable-handler",
+                            subject=f"{local} {type_ or ''}",
                         )
                     )
                 if not judged or conditional:
@@ -2037,7 +2272,10 @@ def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) ->
                 "Move the type to one of them, also in the handlers and tests that name it, or add "
                 f"{namespace.upper()} to errors.custom-namespace in mule-conventions.yaml."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="error-namespace"))
+            subject = f"{element} {type_}"
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="error-namespace", subject=subject)
+            )
         for handlers in config.error_handlers:
             for local, type_, _, line in handlers:
                 for listed in (type_ or "").split(","):
@@ -2379,7 +2617,9 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
                     "key headers, cookies and query parameters, and the headers written as JSON show every value. Log "
                     "the fields you need."
                 )
-                findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-attributes"))
+                findings.append(
+                    Finding(CHECK, "warning", text, config.path, line, rule="logger-attributes", subject=what)
+                )
     return findings
 
 
@@ -2582,7 +2822,9 @@ def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[s
                     "Kafka connector 4.12.2). Lower the timeout or raise maximumPollingInterval, and make the "
                     "processing safe to repeat."
                 )
-                findings.append(Finding(CHECK, "warning", message, file, request_line, rule="kafka-poll-timeout"))
+                findings.append(
+                    Finding(CHECK, "warning", message, file, request_line, rule="kafka-poll-timeout", subject=flow)
+                )
     return findings
 
 
@@ -2604,7 +2846,10 @@ def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
                 "(measured on Mule 4.9.9). Catch the errors that a retry cannot fix inside the scope with a try and "
                 f"on-error-continue, and raise them after it.{duplicate}"
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered"))
+            subject = " ".join(["until-successful", *unsafe])
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered", subject=subject)
+            )
     return findings
 
 
@@ -2619,7 +2864,10 @@ def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
                 "4.9.22: the body ran once). Give it the types that a retry cannot fix, or raise the error again "
                 "inside it, so that the other errors reach the until-successful."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all"))
+            subject = "on-error-continue"
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all", subject=subject)
+            )
     return findings
 
 
@@ -2657,6 +2905,7 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
             by_config = bool(reference) and follow is None and not (inline or from_variable)
             if by_config and reference in shared:
                 shared[reference][1].setdefault(config.path, []).append(line)
+                shared[reference][0].keys.append((config.path, reference, line))
                 continue
             if inline:
                 source = "its headers"
@@ -2674,7 +2923,10 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
                 'basic authentication and an OAuth client-credentials token). Set followRedirects="false" on the '
                 "request or on its http:request-config, and handle a 3xx status like any other unexpected status."
             )
-            finding = Finding(CHECK, "warning", message, config.path, line, rule="credentials-redirect")
+            subject = source if inline or from_variable else reference or ""
+            finding = Finding(
+                CHECK, "warning", message, config.path, line, rule="credentials-redirect", subject=subject
+            )
             findings.append(finding)
             if by_config:
                 shared[reference] = (finding, {})
@@ -2736,7 +2988,9 @@ def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[st
                     f"{setting}, rule RES-01). Without one it fails with HTTP:TIMEOUT after 10 seconds (measured on "
                     "Mule 4.9.22). Set responseTimeout on the request or its http:request-config."
                 )
-                findings.append(Finding(CHECK, "warning", message, config.path, line, rule="http-timeout"))
+                findings.append(
+                    Finding(CHECK, "warning", message, config.path, line, rule="http-timeout", subject=problem)
+                )
     return findings
 
 
@@ -2781,7 +3035,10 @@ def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> 
                 f'(messaging.kafka-producer-ack). {loss} Set producerAck="{required}", or lower '
                 "messaging.kafka-producer-ack in mule-conventions.yaml when the team accepts the loss."
             )
-            findings.append(Finding(CHECK, "warning", message, config.path, line, rule="kafka-producer-ack"))
+            subject = f"{element} {value}"
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="kafka-producer-ack", subject=subject)
+            )
     return findings
 
 
@@ -2913,7 +3170,7 @@ def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]
     return [element for config in every for element in config.elements], unreadable
 
 
-def _point_to_references(findings: list[Finding]) -> None:
+def point_to_references(findings: list[Finding]) -> None:
     """Name the reference of a rule at its first finding, so the reader opens it when it matters."""
     named: set[str] = set()
     for finding in findings:
@@ -2923,8 +3180,8 @@ def _point_to_references(findings: list[Finding]) -> None:
             finding.message += f" See references/{reference[1]} of the {reference[0]} skill."
 
 
-def lint(project: Path) -> dict[str, Any]:
-    """Run every check on the project and return the result as a JSON-ready dictionary."""
+def find_problems(project: Path) -> tuple[list[Finding], bool]:
+    """Run every check on the project; return (findings, whether every file and property source could be read)."""
     root = project / "src" / "main" / "mule"
     findings: list[Finding] = []
     configs: list[ConfigFile] = []
@@ -2952,6 +3209,9 @@ def lint(project: Path) -> dict[str, Any]:
             findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
             findings += property_findings
+    for config in configs:
+        findings += _schema_findings(config.path, config.schema_problems)
+    findings += _check_suites(project)
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
@@ -2979,9 +3239,15 @@ def lint(project: Path) -> dict[str, Any]:
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read
-    _point_to_references(findings)
+    return findings, complete
+
+
+def lint(project: Path) -> dict[str, Any]:
+    """Run every check on the project and return the result as a JSON-ready dictionary."""
+    findings, complete = find_problems(project)
+    point_to_references(findings)
     status = "errors" if any(finding.severity == "error" for finding in findings) else "clean"
-    return {"check": CHECK, "status": status, "complete": complete, "findings": [asdict(f) for f in findings]}
+    return {"check": CHECK, "status": status, "complete": complete, "findings": [f.output() for f in findings]}
 
 
 def main(argv: list[str] | None = None) -> int:
