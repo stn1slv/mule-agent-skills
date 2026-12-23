@@ -117,4 +117,8 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><munit:set-event><munit:payload value="#[MunitTools::getResourceAsString('testdata/order-as-json.json')]" mediaType="application/json"/></munit:set-event><flow-ref name="read-the-order"/></munit:execution>
     <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 codes=')]"/></munit:validation>
   </munit:test>
+  <munit:test name="t-empty-element-is-null-but-its-key-exists">
+    <munit:execution><set-payload value="#[output application/java --- do { var t = read('&lt;t>&lt;empty/>&lt;attr a=&quot;1&quot;/>&lt;text>x&lt;/text>&lt;/t>', 'application/xml').t --- [t.empty != null, t.empty?, t.attr != null, t.attr?, t.missing?, t.text != null] }]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#[output application/java --- [false, true, false, true, false, true]]"/></munit:validation>
+  </munit:test>
 </mule>
