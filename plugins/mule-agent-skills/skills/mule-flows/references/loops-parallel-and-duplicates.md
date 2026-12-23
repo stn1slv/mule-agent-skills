@@ -31,6 +31,8 @@ To process every item and report the failed ones, put a `try` inside the loop an
 
 Measured: all three items ran, the failed list held `{index: 2, error: "item 2 failed"}` (`vars.counter` is the position, counted from 1, not the item), and after the loop `payload` was the original collection `[1, 2, 3]`, whatever the items had set. Without the first `set-variable`, the handler failed with `MULE:EXPRESSION` (`null ++ [...]`) and the loop stopped at item 2.
 
+On Mule 4.9.9 to 4.9.11, a `foreach` can hang on the second item that fails, without an error: the flow never ends, and a scheduler with `disallowConcurrentExecution="true"` does not start it again. Measured when the loop calls a `sub-flow` whose `try` uses `<error-handler ref="..."/>`, and the error comes from an `ee:transform` in that `try` or from an `http:request` in another sub-flow that the `try` calls. On Mule 4.9.22 and 4.9.24 the same loops ended. The release notes of 4.9.12 list a similar hang as fixed, for batch jobs with `try` scopes and global error handlers (W-17738563); 4.9.12 itself was not measured. When the application can run on a version before 4.9.12, use one of the forms that worked on 4.9.9: write the `on-error-continue` in the `try` itself, put the `try` directly in the `foreach`, or make the sub-flow a `flow` with `<error-handler ref="..."/>`.
+
 The collection decides whether the loop runs at all. Measured with `collection="#[vars.items]"`:
 
 | The collection | What happened |
