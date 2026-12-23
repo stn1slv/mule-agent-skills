@@ -92,6 +92,20 @@ For a smaller task, such as a bug fix or one flow, mapping or test, just describ
 | `mule-dataweave` | Write DataWeave and run it on sample inputs through MUnit |
 | `mule-project` | Set up property files per environment, secrets, `pom.xml` and `mule-artifact.json`, and check every environment |
 
+## Connector syntax
+
+Most connector jars do not contain the XML schema, so an agent has to guess how an element is written or unpack the jar. `mule_schema.py describe` answers from the real schema of the connector version in `pom.xml`:
+
+```
+python3 <skill folder>/scripts/mule_schema.py describe email:send --project .
+```
+
+It prints the attributes, the allowed values and the child elements in their order. The `mule-flows` skill tells the agent to use it, and you can run it yourself.
+
+The script uses the Mule Maven plugin to generate the schemas. It needs version 4.10 or later of `mule-maven-plugin` in the local Maven repository. Your project can use an older one. The script downloads nothing: if the plugin is missing, it says so, and the other checks work as before.
+
+The first call for a project takes about ten seconds. The schemas are kept in the `target` folder of the project, and about 150 MB of the plugin's files in the temporary folder of the system.
+
 ## Secrets
 
 `mule-project` supports Secure Configuration Properties (the default), Azure Key Vault, HashiCorp Vault and AWS Secrets Manager. Choose one in `mule-conventions.yaml`:
