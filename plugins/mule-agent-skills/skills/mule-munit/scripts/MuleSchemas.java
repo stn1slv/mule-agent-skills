@@ -65,8 +65,8 @@ class MuleSchemas {
         String element = model.getXmlDslModel().getPrefix() + ":" + name;
         MetadataType payload = component.getOutput().getType();
         MetadataType attributes = component.getOutputAttributes().getType();
-        if (!(payload instanceof VoidType)) lines.add(element + "\tpayload\t" + show(payload, true));
-        if (!(attributes instanceof VoidType)) lines.add(element + "\tattributes\t" + show(attributes, true));
+        if (!(payload instanceof VoidType)) lines.add(element + "\tpayload\t" + show(payload, 2));
+        if (!(attributes instanceof VoidType)) lines.add(element + "\tattributes\t" + show(attributes, 2));
       }
 
       @Override
@@ -82,20 +82,23 @@ class MuleSchemas {
     Files.write(folder.resolve("output.tsv"), lines);
   }
 
-  /** A type as text. The fields of an object inside an object are left out, except in the messages of a list. */
-  private static String show(MetadataType type, boolean fields) {
-    if (type instanceof ArrayType) return "list of " + show(((ArrayType) type).getType(), true);
+  /**
+   * A type as text. The fields of an object inside an object are left out, except in a message, which has a payload and
+   * attributes. The levels end a type that holds itself.
+   */
+  private static String show(MetadataType type, int levels) {
+    if (type instanceof ArrayType) return "list of " + show(((ArrayType) type).getType(), levels);
     if (type instanceof UnionType) {
-      return String.join(" or ", ((UnionType) type).getTypes().stream().map(t -> show(t, fields)).toList());
+      return String.join(" or ", ((UnionType) type).getTypes().stream().map(t -> show(t, levels)).toList());
     }
     if (type instanceof ObjectType) {
       var all = ((ObjectType) type).getFields();
-      if (!fields || all.isEmpty()) return "object";
+      if (levels < 1 || all.isEmpty()) return "object";
       Set<String> names = new TreeSet<>();
       all.forEach(f -> names.add(f.getKey().getName().getLocalPart()));
       boolean message = names.contains("payload") && names.contains("attributes");
       return "{" + String.join(", ", all.stream()
-          .map(f -> f.getKey().getName().getLocalPart() + ": " + show(f.getValue(), message)).toList()) + "}";
+          .map(f -> f.getKey().getName().getLocalPart() + ": " + show(f.getValue(), message ? levels - 1 : 0)).toList()) + "}";
     }
     return type.getClass().getSimpleName().replaceAll("^Default|Type$", "").toLowerCase();
   }

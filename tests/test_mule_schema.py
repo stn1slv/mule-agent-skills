@@ -312,7 +312,7 @@ def java_program(monkeypatch: pytest.MonkeyPatch, works: Callable[[list[str]], b
         calls.append(words)
         plugin = words[-1].split(":")
         if not works(words):
-            return f"failed {words[-1]} no such name mapper\n"
+            return f"failed {words[-1]} Unknown NameMapper name: 'gaecv'\n"
         folder = Path(words[next(i for i, w in enumerate(words) if w.endswith("MuleSchemas.java")) + 1])
         for name in ("mule-4.13.0", f"{plugin[1]}-{plugin[2]}"):
             (folder / name).mkdir()
@@ -385,3 +385,18 @@ def test_a_path_that_java_cannot_read_is_named(fake_framework, tmp_path, monkeyp
     java_program(monkeypatch, lambda _: True)
     with pytest.raises(mule_schema.SchemaError, match="code page"):
         mule_schema.prepare(fake_framework)
+
+
+def test_another_error_gets_no_second_try(fake_framework, tmp_path, monkeypatch):
+    """The second try writes into the local repository, so it is only for the error that it helps against."""
+    add_plugin(fake_framework, tmp_path / "repository", ("com.example", "old-connector", "1.0.0"))
+    calls = []
+
+    def run(command, _):
+        calls.append(command)
+        return "failed com.example:old-connector:1.0.0 Extension 'Old' does not support Java 17\n"
+
+    monkeypatch.setattr(mule_schema, "_run", run)
+    mule_schema.prepare(fake_framework)
+    assert len(calls) == 1
+    assert "Java 17" in mule_schema._failed(fake_framework)["com.example:old-connector:1.0.0"]

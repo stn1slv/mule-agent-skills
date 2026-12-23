@@ -58,6 +58,7 @@ OUTPUT = "output.tsv"  # what the operations and sources of a connector return
 # no build has downloaded all jars of the older one. This switch of the client avoids it. It writes a folder .locks into
 # the local repository, so it is only the second try.
 OWN_LOCKS = "-Dmule.maven.client.concurrent.local.repository=true"
+RESOLVER_ERROR = re.compile(r"NameMapper|getCause\(\)")  # the client itself fails while it reports the first one
 NATIVE = "mbcs" if os.name == "nt" else "utf-8"  # what Java reads in an argument file and writes to a pipe
 NAMESPACE = "http://www.mulesoft.org/schema/mule/"
 CORE = NAMESPACE + "core"
@@ -300,8 +301,8 @@ def _lock(out: Path) -> Iterator[None]:
 
 def _generate(
     needed: list[Coordinates], options: list[str], framework: _Framework, unpacked: tuple[Path, Path], out: Path
-) -> str:
-    """Write the schemas of the plugins into the folder; return what MuleSchemas says."""
+) -> dict[str, str]:
+    """Write the schemas of the plugins into the folder; return the plugins that failed, with the reason."""
     repository, tools = mule_lint._local_repository(), _tools()
     arguments = tools / f"arguments-{os.getpid()}"
     with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
@@ -323,7 +324,7 @@ def _generate(
                 folder.rename(out / folder.name)
             elif (folder / OUTPUT).is_file():
                 (folder / OUTPUT).replace(out / folder.name / OUTPUT)
-    return log
+    return dict(line.split(" ", 2)[1:] for line in log.splitlines() if line.startswith("failed "))
 
 
 def prepare(project: Path) -> None:
@@ -347,11 +348,9 @@ def prepare(project: Path) -> None:
             runtime = _unpack(framework.runtime, tools / framework.runtime.stem)
             implementation = _unpack(framework.implementation, tools / framework.implementation.stem)
         java = ["-cp", os.pathsep.join(jars)]
-        for options in (java, [OWN_LOCKS, *java]):
-            log = _generate(needed, options, framework, (runtime, implementation), out)
-            failed = dict(line.split(" ", 2)[1:] for line in log.splitlines() if line.startswith("failed "))
-            if len(failed) < len(needed):
-                break
+        failed = _generate(needed, java, framework, (runtime, implementation), out)
+        if any(RESOLVER_ERROR.search(reason) for reason in failed.values()) and os.access(repository, os.W_OK):
+            failed = _generate(needed, [OWN_LOCKS, *java], framework, (runtime, implementation), out)
         if failed and not folders(project):  # not the fault of one connector: try again next time
             raise SchemaError(f"no schema could be generated: {next(iter(failed.values()))[:300]}")
         if failed:
