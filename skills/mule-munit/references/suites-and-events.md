@@ -137,6 +137,8 @@ Keep payloads in files under the conventions' `testdata-dir` (by default `src/te
 
 Always give `readUrl` the content type as its second argument (`application/json`, `application/xml`, `application/csv`). Without it, DataWeave reads the file as a DataWeave script. Measured on Mule 4.9.22 with MUnit 3.7.5: plain JSON worked, but `"$5"` in a JSON file failed, `"x $(1+1) y"` became `"x 2 y"` without an error, and XML and CSV files failed.
 
+For an XML payload with attributes or repeated elements, do not use `readUrl` alone: in `munit:payload` it gives Java maps, so two `item` elements became one and the attributes were lost, without an error. `value="#[MunitTools::getResourceAsString('testdata/order.xml')]"` with `mediaType="application/xml"`, or `#[output application/xml --- readUrl('classpath://testdata/order.xml', 'application/xml')]`, kept them (measured on Mule 4.9.22 with MUnit 3.7.5).
+
 Measured: `readUrl(...)` together with the attribute `mediaType="application/json"` fails as soon as the flow reads a field (`'application/json' requires a Stream Compatible content but found ... LinkedHashMap`). `getResourceAsString(...)` returns a String, so in a variable without a `mediaType`, `vars.order.status` fails (`You called the function 'Value Selector' with these arguments: 1: String`). A mock payload without `mediaType` takes the media type of the payload before the call, so the same mock can pass in one test and fail in another ([mocking.md](mocking.md)).
 
 ## Tests through HTTP

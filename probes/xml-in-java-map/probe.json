@@ -1,8 +1,10 @@
 {
-  "description": "An XML response put into an output application/java object (targetValue or ee:set-variable) becomes Java maps: repeated elements collapse to the last one and attributes are lost. No target, a target without targetValue, or write() keep the XML. A mock without mediaType keeps the media type of the payload before the call; a mocked target variable skips targetValue.",
+  "description": "An XML response put into an output application/java object (targetValue or ee:set-variable) becomes Java maps: repeated elements collapse to the last one and attributes are lost. No target, a target without targetValue, or write() keep the XML. A mock without mediaType keeps the media type of the payload before the call; a mocked target variable skips targetValue. readUrl of an XML file in munit:set-event gives Java maps too; getResourceAsString with mediaType, or an output application/xml directive, keeps the XML.",
   "claims": [
     "skills/mule-flows/references/flows-and-properties.md",
     "skills/mule-munit/references/mocking.md",
+    "skills/mule-munit/references/suites-and-events.md",
+    "skills/mule-munit/references/existing-behaviour.md",
     "skills/mule-dataweave/references/formats.md"
   ],
   "check": "munit",

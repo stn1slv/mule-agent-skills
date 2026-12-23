@@ -100,4 +100,17 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <flow-ref name="no-target"/>
     </munit:execution>
   </munit:test>
+  <sub-flow name="read-the-order"><set-payload value="#['count=' ++ sizeOf(payload.order.*item) ++ ' codes=' ++ ((payload.order.*item.@code default []) joinBy ',')]"/></sub-flow>
+  <munit:test name="t-event-xml-from-a-string">
+    <munit:execution><munit:set-event><munit:payload value="#[MunitTools::getResourceAsString('testdata/order.xml')]" mediaType="application/xml"/></munit:set-event><flow-ref name="read-the-order"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-event-xml-from-read-url-with-output">
+    <munit:execution><munit:set-event><munit:payload value="#[output application/xml --- readUrl('classpath://testdata/order.xml', 'application/xml')]"/></munit:set-event><flow-ref name="read-the-order"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=2 codes=A,B')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-event-xml-from-read-url-collapses">
+    <munit:execution><munit:set-event><munit:payload value="#[readUrl('classpath://testdata/order.xml', 'application/xml')]"/></munit:set-event><flow-ref name="read-the-order"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload as String]" is="#[MunitTools::equalTo('count=1 codes=')]"/></munit:validation>
+  </munit:test>
 </mule>
