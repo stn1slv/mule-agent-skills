@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <!-- Every test runs on H2 and on Derby. The parameters are the codes that differ between the two. -->
+  <munit:config name="database-errors-suite.xml">
+    <munit:parameterizations>
+      <munit:parameterization name="h2">
+        <munit:parameters>
+          <munit:parameter propertyName="db" value="h2"/>
+          <munit:parameter propertyName="timeoutType" value="DB:QUERY_EXECUTION"/>
+          <munit:parameter propertyName="rowsKept" value="1,2,4"/>
+          <munit:parameter propertyName="foreignKey" value="23506"/>
+          <munit:parameter propertyName="lock" value="HYT00"/>
+          <munit:parameter propertyName="timeout" value="57014"/>
+          <munit:parameter propertyName="column" value="42S22"/>
+          <munit:parameter propertyName="table" value="42S02"/>
+          <munit:parameter propertyName="syntax" value="42001"/>
+          <munit:parameter propertyName="key" value="ID"/>
+        </munit:parameters>
+      </munit:parameterization>
+      <munit:parameterization name="derby">
+        <munit:parameters>
+          <munit:parameter propertyName="db" value="derby"/>
+          <munit:parameter propertyName="timeoutType" value="DB:CONNECTIVITY"/>
+          <munit:parameter propertyName="rowsKept" value="1,2"/>
+          <munit:parameter propertyName="foreignKey" value="23503"/>
+          <munit:parameter propertyName="lock" value="40XL1"/>
+          <munit:parameter propertyName="timeout" value="XCL52"/>
+          <munit:parameter propertyName="column" value="42X04"/>
+          <munit:parameter propertyName="table" value="42X05"/>
+          <munit:parameter propertyName="syntax" value="42X01"/>
+          <munit:parameter propertyName="key" value="1"/>
+        </munit:parameters>
+      </munit:parameterization>
+    </munit:parameterizations>
+  </munit:config>
+  <!-- A row that the database refuses is DB:QUERY_EXECUTION; only the SQLSTATE says why. The description quotes the value. -->
+  <munit:test name="refused-rows">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('${db}')]"/>
+      <set-variable variableName="op" value="${db} insert"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 1, name: 'x'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="duplicate" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} insert"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name, parent_id) VALUES (:id, :name, 99)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 2, name: 'x'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="foreignKey" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} insert"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name, amount) VALUES (:id, :name, -1)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 2, name: 'x'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="check" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} insert"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 2, name: 'longer than five'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="tooLong" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} insert"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 2, name: null}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="missing" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.duplicate.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.duplicate.states[-1]]" expected="#['23505']"/>
+      <munit-tools:assert-equals actual="#[vars.foreignKey.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.foreignKey.states[-1]]" expected="#['${foreignKey}']"/>
+      <munit-tools:assert-equals actual="#[vars.check.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.check.states[-1]]" expected="#['23513']"/>
+      <munit-tools:assert-equals actual="#[vars.tooLong.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.tooLong.states[-1]]" expected="#['22001']"/>
+      <munit-tools:assert-equals actual="#[vars.missing.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.missing.states[-1]]" expected="#['23502']"/>
+      <munit-tools:assert-equals actual="#[vars.duplicate.first]" expected="#['23505']"/>
+      <munit-tools:assert-that expression="#[vars.tooLong.text contains 'longer than five']" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+  <!-- Wrong SQL is DB:BAD_SQL_SYNTAX, with the SQLSTATE deeper in the causes; a parameter without a value is MULE:UNKNOWN. -->
+  <munit:test name="wrong-sql">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('${db}')]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT id FROM t WHERE"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="syntax" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT id FROM nothere"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="table" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT nothere FROM t"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="column" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT id FROM t WHERE id = :id AND name = :name"/>
+      <set-variable variableName="params" value="#[output application/java --- {id: 1}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="parameter" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.syntax.kind]" expected="#['DB:BAD_SQL_SYNTAX']"/>
+      <munit-tools:assert-equals actual="#[vars.syntax.states[-1]]" expected="#['${syntax}']"/>
+      <munit-tools:assert-equals actual="#[vars.table.kind]" expected="#['DB:BAD_SQL_SYNTAX']"/>
+      <munit-tools:assert-equals actual="#[vars.table.states[-1]]" expected="#['${table}']"/>
+      <munit-tools:assert-equals actual="#[vars.column.kind]" expected="#['DB:BAD_SQL_SYNTAX']"/>
+      <munit-tools:assert-equals actual="#[vars.column.states[-1]]" expected="#['${column}']"/>
+      <munit-tools:assert-equals actual="#[vars.syntax.first]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[vars.parameter.kind]" expected="#['MULE:UNKNOWN']"/>
+    </munit:validation>
+  </munit:test>
+  <!-- queryTimeout (1 second) ends a long SELECT, but not a wait for a lock: that ends after the 4 seconds of the database. The error type of the timeout depends on the driver. -->
+  <munit:test name="query-timeout">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('${db}')]"/>
+      <set-payload value="#[java!com::example::probe::TestDatabase::lock('${db}')]"/>
+      <set-variable variableName="op" value="${db} update"/>
+      <set-variable variableName="sql" value="UPDATE t SET name = :name WHERE id = 1"/>
+      <set-variable variableName="params" value="#[output application/java --- {name: 'x'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="lock" value="#[payload]"/>
+      <set-payload value="#[java!com::example::probe::TestDatabase::unlock()]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="#[if ('${db}' == 'h2') 'SELECT COUNT(*) AS n FROM SYSTEM_RANGE(1, 100000) a, SYSTEM_RANGE(1, 1000000) b' else 'SELECT COUNT(*) AS n FROM sys.syscolumns a, sys.syscolumns b, sys.syscolumns c, sys.syscolumns d']"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="slow" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.lock.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.lock.states[-1]]" expected="#['${lock}']"/>
+      <munit-tools:assert-that expression="#[vars.lock.ms &gt;= 3500]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-equals actual="#[vars.slow.kind]" expected="#['${timeoutType}']"/>
+      <munit-tools:assert-equals actual="#[vars.slow.states[-1]]" expected="#['${timeout}']"/>
+      <munit-tools:assert-that expression="#[vars.slow.ms &lt; 3500]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+  <!-- Without a transaction db:bulk-insert keeps the rows before the refused one, and on H2 also the row after it. -->
+  <munit:test name="bulk-insert">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('${db}')]"/>
+      <set-variable variableName="op" value="${db} bulk"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- [{id: 2, name: 'a'}, {id: 3, name: 'longer than five'}, {id: 4, name: 'b'}]]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="bulk" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT id FROM t ORDER BY id"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="rows" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} bulk in transaction"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- [{id: 5, name: 'a'}, {id: 6, name: 'longer than five'}, {id: 7, name: 'b'}]]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="inTransaction" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT id FROM t WHERE id &gt; 4 ORDER BY id"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="rowsAfter" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} bulk"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- []]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="empty" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} bulk"/>
+      <set-variable variableName="sql" value="INSERT INTO t (id, name) VALUES (:id, :name)"/>
+      <set-variable variableName="params" value="#[output application/java --- [{id: 8, name: 'a'}, {id: 1, name: 'b'}]]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="duplicate" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.bulk.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.bulk.states[-1]]" expected="#['22001']"/>
+      <munit-tools:assert-equals actual="#[vars.bulk.first]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[vars.rows.ok.ID joinBy ',']" expected="#['${rowsKept}']"/>
+      <munit-tools:assert-equals actual="#[vars.inTransaction.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.inTransaction.states[-1]]" expected="#['22001']"/>
+      <munit-tools:assert-equals actual="#[sizeOf(vars.rowsAfter.ok)]" expected="#[0]"/>
+      <munit-tools:assert-equals actual="#[sizeOf(vars.empty.ok)]" expected="#[0]"/>
+      <munit-tools:assert-equals actual="#[vars.duplicate.kind]" expected="#['DB:QUERY_EXECUTION']"/>
+      <munit-tools:assert-equals actual="#[vars.duplicate.states[-1]]" expected="#['23505']"/>
+    </munit:validation>
+  </munit:test>
+  <!-- generatedKeys is empty without autoGenerateKeys, and the name of the key depends on the driver. -->
+  <munit:test name="generated-keys">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('${db}')]"/>
+      <set-variable variableName="op" value="${db} insert"/>
+      <set-variable variableName="sql" value="INSERT INTO numbered (name) VALUES (:name)"/>
+      <set-variable variableName="params" value="#[output application/java --- {name: 'a'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="without" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} insert with keys"/>
+      <set-variable variableName="sql" value="INSERT INTO numbered (name) VALUES (:name)"/>
+      <set-variable variableName="params" value="#[output application/java --- {name: 'a'}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="keys" value="#[payload]"/>
+      <set-variable variableName="op" value="${db} select"/>
+      <set-variable variableName="sql" value="SELECT MAX(id) AS id FROM numbered"/>
+      <set-variable variableName="params" value="#[output application/java --- {}]"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="last" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[isEmpty(vars.without.ok.generatedKeys)]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-equals actual="#[(keysOf(vars.keys.ok.generatedKeys)[0]) as String]" expected="#['${key}']"/>
+      <munit-tools:assert-equals actual="#[valuesOf(vars.keys.ok.generatedKeys)[0] as Number]" expected="#[vars.last.ok[0].ID as Number]"/>
+    </munit:validation>
+  </munit:test>
+  <!-- A pool without a free connection: DB:CONNECTIVITY after maxWait (1 second), without an SQLSTATE. -->
+  <munit:test name="full-pool">
+    <munit:execution>
+      <set-payload value="#[java!com::example::probe::TestDatabase::reset('${db}')]"/>
+      <set-variable variableName="op" value="${db} full pool"/>
+      <flow-ref name="op"/>
+      <set-variable variableName="full" value="#[payload]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.full.kind]" expected="#['DB:CONNECTIVITY']"/>
+      <munit-tools:assert-that expression="#[isEmpty(vars.full.states)]" is="#[MunitTools::equalTo(true)]"/>
+      <munit-tools:assert-that expression="#[vars.full.ms &gt;= 900 and vars.full.ms &lt; 4000]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
