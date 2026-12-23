@@ -1,0 +1,6 @@
+{
+  "description": "On Mule 4.9.22 a foreach over a sub-flow whose try names a shared error-handler with ref handles every failing item. On Mule 4.9.9 to 4.9.11 the same loop hangs, see the probe foreach-shared-handler-4.9.9.",
+  "claims": ["skills/mule-flows/references/loops-parallel-and-duplicates.md"],
+  "check": "munit",
+  "status": "passed"
+}
