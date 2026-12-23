@@ -155,7 +155,12 @@ Read each record through its `payload` and `attributes`, not through `serByteArr
 
 ## Two replicas
 
-Measured on Mule 4.9.22 with two processes in one group, a topic with two partitions and `AUTO`: each replica got one partition. When one was killed while it handled a record, the other took over its partition after 12 seconds and handled that record again from the start. So a record can be handled twice, also without an error in the flow: make the work safe to repeat (see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md)).
+Measured on Mule 4.9.22 with two processes in one group, a topic with two partitions and `AUTO`: each replica got one partition. One replica was killed while it handled a record (one run each):
+
+- The other replica was idle: 12 seconds later it had the partition and handled that record again from the start.
+- The other replica was busy with records of 20 seconds each: after 100 seconds it had not taken that record yet, and it handled one of its own records twice.
+
+So a record can be handled twice, also without an error in the flow: make the work safe to repeat (see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md)).
 
 ## `kafka:seek`
 
@@ -167,7 +172,7 @@ Measured on Mule 4.9.22 with two processes in one group, a topic with two partit
 - The seek waits for the listener. With `operationTimeout="1"` it raised `KAFKA:TIMEOUT` while a record was in work. Without it, the seek returned after that record when the topic held no other. With more records waiting, the listener also processed the next one before the seek took effect (3 of 3 runs), so a seek forward does not reliably skip the record after the one in work.
 - It raised `KAFKA:NOT_FOUND` ("There is no consumer for the topic") when nothing had read through that configuration yet, when it used another configuration with the same `groupId`, and for a partition that does not exist. After a `kafka:consume` (`IMMEDIATE`) on the configuration it worked without a listener, and the next `kafka:consume` read from the new offset. A negative offset raised `KAFKA:INVALID_OFFSET`.
 
-Use the listener's own configuration in `config-ref`. In an application with several replicas, each replica holds only some partitions, so the request can reach a replica that does not hold the partition and get `KAFKA:NOT_FOUND`. Measured with two replicas and two partitions: each replica could move only its own partition. Send the request to every replica, or stop all but one.
+Use the listener's own configuration in `config-ref`. In an application with several replicas, each replica holds only some partitions, so the request can reach a replica that does not hold the partition and get `KAFKA:NOT_FOUND`. Measured with two replicas and two partitions: each replica could move only its own partition.
 
 ## Measured without a broker (Mule 4.9.9)
 

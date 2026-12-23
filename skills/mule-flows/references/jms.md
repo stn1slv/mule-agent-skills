@@ -11,7 +11,7 @@ Measured with JMS connector 1.10.6 and an ActiveMQ 5.15.4 broker on Mule 4.9.22 
 
 ## Lost messages
 
-- **A published message is not persistent by default**, so the broker may lose it when it restarts. When the message must not be lost, set it in the configuration:
+- **A published message is not persistent by default** (delivery mode 1, measured). By the JMS specification, the broker may lose such a message when it stops. When the message must not be lost, set it in the configuration:
 
 ```xml
 <jms:config name="jms">
