@@ -548,7 +548,8 @@ def _directly_retried(tags: list[str]) -> bool:
 
 
 def parse_config(path: Path, project: Path) -> ConfigFile:
-    """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a DOCTYPE."""
+    """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a
+    DOCTYPE or an encoding that Python cannot read."""
     config = ConfigFile(_relative(project, path))
     parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
     depth = 0
@@ -825,8 +826,21 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.CharacterDataHandler = text
-    parser.Parse(path.read_bytes(), True)
+    content = path.read_bytes()
+    _check_encoding(content)
+    parser.Parse(content, True)
     return config
+
+
+def _check_encoding(content: bytes) -> None:
+    """Raise _UnsupportedError when Python cannot decode the encoding that the XML declaration names. A separate
+    parser without handlers does it, so that a LookupError or ValueError can only come from the encoding."""
+    try:
+        xml.parsers.expat.ParserCreate().Parse(content[: content.find(b">") + 1], True)
+    except xml.parsers.expat.ExpatError:
+        pass  # the declaration alone is no document; the real parser reports what is wrong with the file
+    except (LookupError, ValueError) as err:
+        raise _UnsupportedError(f"the encoding in its XML declaration cannot be read ({err})") from err
 
 
 def deployment_properties(project: Path) -> dict[str, str]:
@@ -984,6 +998,11 @@ def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
         return Finding(CHECK, "warning", f"File not analysed: {err}", _relative(project, path), rule="xml")
 
 
+def _identity(path: Path) -> tuple[int, int]:
+    status = path.stat()
+    return status.st_dev, status.st_ino
+
+
 class _Library:
     """A folder that mirrors the classpath of the dependency jars, filled on first use: their property files, and
     the .xml entries that imports name."""
@@ -1008,7 +1027,9 @@ def _read_imports(
     entries are copied into library, which mirrors the classpath; the property files of the jars go there too.
     """
     root, resources = project / "src" / "main" / "mule", project / "src" / "main" / "resources"
-    seen = {config.path for config in configs}
+    # Files are told apart by identity: on a file system that ignores case, Common.xml and common.xml are one file.
+    read = {_identity(project / config.path) for config in configs}
+    seen: set[str] = set()  # the jar entries
     found: list[ConfigFile | Finding] = []
     library_configs: list[ConfigFile] = []
     unreadable: list[str] = []
@@ -1017,9 +1038,9 @@ def _read_imports(
         name = pending.pop(0)
         local = None if "${" in name else _local_file(project, (resources, root), name)
         if local is not None:
-            if _relative(project, local) in seen:
+            if _identity(local) in read:
                 continue
-            seen.add(_relative(project, local))
+            read.add(_identity(local))
             parsed = _parse_or_finding(local, project)
             found.append(parsed)
             if isinstance(parsed, ConfigFile):

@@ -68,6 +68,32 @@ def test_a_doctype_is_not_analysed(project):
     assert "DOCTYPE" in result["findings"][0]["message"]
 
 
+@pytest.mark.parametrize("encoding", ["no-such-encoding", "rot13", "shift_jis"])
+def test_an_encoding_that_python_cannot_read_is_not_analysed(project, encoding):
+    # Mule refuses the first one too: the Maven build ends with UnsupportedEncodingException.
+    write(project, "src/main/mule/extra.xml", f'<?xml version="1.0" encoding="{encoding}"?>\n<mule/>\n')
+    result = mule_lint.lint(project)
+    assert result["complete"] is False
+    [finding] = result["findings"]
+    assert (finding["file"], finding["severity"], finding["rule"]) == ("src/main/mule/extra.xml", "warning", "xml")
+    assert finding["message"].startswith("File not analysed: the encoding in its XML declaration cannot be read")
+
+
+def test_a_single_byte_encoding_is_read(project):
+    path = config(project, '<flow name="caf\u00e9"/>')
+    text = path.read_text(encoding="utf-8")
+    path.write_bytes(b'<?xml version="1.0" encoding="windows-1252"?>\n' + text.encode("windows-1252"))
+    assert mule_lint.lint(project)["complete"] is True
+
+
+def test_an_import_with_another_case_is_read_once(project):
+    config(project, '<import file="Common.xml"/>')
+    path = config(project, '<flow name="a"><http:request config-ref="missing-cfg" path="/"/></flow>', "common.xml")
+    if not path.with_name("Common.xml").exists():
+        pytest.skip("this file system tells the two names apart")
+    assert [f["file"] for f in findings(project, "config-ref")] == ["src/main/mule/common.xml"]
+
+
 def test_a_missing_config_ref_target_is_a_warning(project):
     config(project, '<flow name="a">\n<http:request config-ref="request-cfg" path="/"/>\n</flow>')
     [finding] = findings(project, "config-ref")
