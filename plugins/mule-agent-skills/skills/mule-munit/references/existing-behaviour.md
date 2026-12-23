@@ -7,6 +7,7 @@ Use this page when the user asks to record what a flow does before it changes, o
 1. **Limit the scope.** Take the flows that the change touches and the flows that call them. Do not test the whole application.
 2. **Check that the application starts.** `project_check.py --project . --start <env>` of the `mule-project` skill starts it without tests. The tests also need the MUnit setup in `pom.xml` and a property file for the test environment, with plain test values for secrets. When these are missing, propose them to the user first. Do not change `src/main/mule` to make a flow testable before its behaviour is recorded.
 3. **Write down the list of cases before the first test:** the main path; each branch; an error reply from each called system, once for each way in which the error handlers treat it; one case through each flow that calls the flow you will change (search `src/main/mule` for a `flow-ref` with its name, and call that flow with `flow-ref`); and the inputs at the edges (a missing field, an empty list, a value of the wrong type). Change the flow only when every case on the list has a test that passes. Read the real shape of each reply from the contract or the code. Never copy production data into a test file.
+4. **Give a flow its input in the format in which it arrives.** For a sub-flow, look up what the calling flow gives it: test data for a payload that arrives as XML is an XML file, read with `readUrl('classpath://testdata/order.xml', 'application/xml')`. With the same data as JSON, `payload.order.*item` returned the whole list as one item and `payload.order.@id` returned `null` (measured), so the recording would keep a reply that the application never sends.
 
 ## The recording is complete when
 
@@ -176,7 +177,7 @@ Compare everything of one case in **one** assertion against a placeholder. The f
 
 Keep `output application/json` in the expression: a Java value is printed with the class of every field, and a binary one in Base64. For a reply in XML, compare `write(payload, 'application/xml')`: as JSON it loses its attributes.
 
-Run the suite. Each finding of `munit_run.py` shows the actual value after `but:`. Read it critically. Then copy it, up to the last ` as Object {encoding`, without a change into a file of its own, and compare with that file. The printed value is DataWeave, so nothing needs escaping:
+Run the suite. Each finding of `munit_run.py` shows the actual value after `but:`. Read it critically: when a field that the script maps is missing, check your test data first. Then copy it, up to the last ` as Object {encoding`, without a change into a file of its own, and compare with that file. The printed value is DataWeave, so nothing needs escaping:
 
 ```xml
 expected="#[readUrl('classpath://testdata/existing-behaviour/create-order-standard.dwl', 'application/dw')]"
