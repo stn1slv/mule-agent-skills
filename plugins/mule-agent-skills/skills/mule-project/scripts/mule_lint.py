@@ -1252,7 +1252,12 @@ def check_properties(
                             "were not checked."
                         )
                         problem = Finding(
-                            CHECK, "warning", message, config.path, rule="property", subject=f"file {name}"
+                            CHECK,
+                            "warning",
+                            message,
+                            config.path,
+                            rule="property",
+                            subject=f"file {_relative(project, path)}",
                         )
                         problem.unreadable = _relative(project, path)
                         problems.append(problem)

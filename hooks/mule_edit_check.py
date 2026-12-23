@@ -17,6 +17,7 @@ import re
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,8 @@ SUFFIXES = {".xml", ".dwl", ".yaml", ".yml", ".properties"}  # with pom.xml and 
 MAIN = ("src", "main", "mule")
 # These rules run only when every configuration and property file can be read.
 NEED_ALL_FILES = {"config-ref", "property", "autodiscovery-flow", "cache-invalidate-strategy"}
+# These rules follow a config-ref, so they find nothing while its target does not exist.
+FOLLOW_CONFIG_REF = {"http-timeout", "credentials-redirect", "kafka-poll-timeout"}
 MAX_FINDINGS = 10
 MAX_MESSAGE = 700
 MAX_TEXT = 4000
@@ -48,9 +51,12 @@ def edited_files(data: dict[str, Any]) -> list[Path]:
         names = [name] if isinstance(name, str) else []
     else:
         names = []
+    return list(dict.fromkeys(_folder(data) / name for name in names))
+
+
+def _folder(data: dict[str, Any]) -> Path:
     cwd = data.get("cwd")
-    folder = Path(cwd) if isinstance(cwd, str) else Path()
-    return list(dict.fromkeys(folder / name for name in names))
+    return Path(cwd) if isinstance(cwd, str) else Path()
 
 
 def _application(file: Path) -> Path | None:
@@ -113,12 +119,12 @@ def _delete_old(states: Path) -> None:
                 continue  # another hook deleted it
 
 
-def _hash(rule: str | None, subject: str) -> str:
-    return hashlib.sha256(f"{rule}\0{subject}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
+def _key(rule: str | None, subject: str) -> str:
+    return f"{rule} {hashlib.sha256(subject.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}"
 
 
 class Check:
-    """The findings of an application now. places: (file, hash of rule and subject) -> the lines."""
+    """The findings of an application now. places: (file, rule and hash of the subject) -> the lines."""
 
     def __init__(self, app: Path) -> None:
         if str(SCRIPTS) not in sys.path:
@@ -131,31 +137,34 @@ class Check:
         self.places: dict[tuple[str, str], list[int | None]] = {}
         for finding in self.findings:
             for file, subject, line in finding.keys:
-                self.places.setdefault((file, _hash(finding.rule, subject)), []).append(line)
-        # A rule that follows a config-ref, such as http-timeout, finds nothing while the target does not exist.
+                self.places.setdefault((file, _key(finding.rule, subject)), []).append(line)
         targets = {f"{file} {target}" for f in self.findings if f.rule == "config-ref" for file, target, _ in f.keys}
-        self.dangling = sorted(_hash("config-ref", target) for target in targets)
+        self.dangling = sorted(_key("config-ref", target) for target in targets)
 
     def state(self) -> dict[str, Any]:
-        """What to save: hashes and counts, no text of the application."""
+        """What to save: rules, hashes and counts, no text of the application."""
         saved: dict[str, dict[str, int]] = {}
         for (file, key), lines in self.places.items():
             saved.setdefault(file, {})[key] = len(lines)
         return {"complete": self.complete, "broken": self.broken, "dangling": self.dangling, "findings": saved}
 
     def next_state(self, before: dict[str, Any]) -> dict[str, Any]:
-        """The state after this check. While it reads fewer files or finds fewer targets of a config-ref than before,
-        findings can be missing only because their rules had nothing to check: then nothing is taken out, and the marks
-        of the last better check stay."""
+        """The state after this check. Findings can be missing only because their rules had nothing to check: every
+        rule while fewer files can be read than before, the rules that follow a config-ref while more targets are
+        missing than before. Those findings stay, with the marks of the last better check."""
         now = self.state()
-        if not self._hides(before):
-            return now
-        findings = {file: dict(keys) for file, keys in before["findings"].items()}
-        for file, keys in now["findings"].items():
-            known = findings.setdefault(file, {})
-            for key, count in keys.items():
-                known[key] = max(count, known.get(key, 0))
-        return {**before, "findings": findings}
+        less, dangling = self._reads_less(before), bool(set(self.dangling) - set(before["dangling"]))
+        if less or dangling:
+            for file, keys in before["findings"].items():
+                for key, count in keys.items():
+                    if less or key.split()[0] in FOLLOW_CONFIG_REF:
+                        known = now["findings"].setdefault(file, {})
+                        known[key] = max(count, known.get(key, 0))
+        if less:
+            now.update(complete=before["complete"], broken=before["broken"])
+        if dangling:
+            now["dangling"] = before["dangling"]
+        return now
 
     def _reads_less(self, before: dict[str, Any]) -> bool:
         """Fewer files than before."""
@@ -166,33 +175,30 @@ class Check:
         more = set(before["broken"]) - set(self.broken) or (self.complete and not before["complete"])
         return bool(more) and not self._reads_less(before)
 
-    def _hides(self, before: dict[str, Any]) -> bool:
-        """Findings of the state before can be missing only because their rules had nothing to check."""
-        dangling = set(self.dangling) - set(before["dangling"])
-        return self._reads_less(before) or (bool(dangling) and not self._reads_more(before))
-
     def report(self, before: dict[str, Any] | None, edited: set[str], shown_app: str) -> list[tuple[bool, str]]:
         """(is an error, text) of each finding that the state before does not have. Without a state, and for a file
         that still cannot be read after its edit, only the finding that says so."""
         # A finding of a file that is gone, such as a renamed one, is not new in another file.
-        gone = [
-            keys
-            for file, keys in (before["findings"] if before else {}).items()
-            if file and "!/" not in file and not (self.app / file).is_file()
-        ]
+        gone: Counter[str] = Counter()
+        for file, keys in (before["findings"] if before else {}).items():
+            if file and "!/" not in file and not (self.app / file).is_file():
+                gone.update(keys)
         first_time = before is not None and self._reads_more(before)
         shown = []
         done: set[tuple[str, str]] = set()
         for finding in self.findings:
             new: dict[tuple[str, str], tuple[str, int]] = {}  # place: its subject, the count before
             for file, subject, _ in finding.keys:
-                place = (file, _hash(finding.rule, subject))
+                place = (file, _key(finding.rule, subject))
                 if before is None or place in done:
                     continue
-                if first_time and finding.rule in NEED_ALL_FILES and (file or finding.file) not in edited:
-                    continue  # this rule could not run before, so the finding may be old
-                count = before["findings"].get(file, {}).get(place[1], 0) + sum(k.get(place[1], 0) for k in gone)
-                if len(self.places[place]) > count:
+                old = first_time and finding.rule in NEED_ALL_FILES
+                if old and ((file or finding.file) not in edited or (not file and len(finding.keys) > 1)):
+                    continue  # this rule could not run before, so the finding may be older than the edit
+                count = before["findings"].get(file, {}).get(place[1], 0)
+                moved = min(gone[place[1]], max(0, len(self.places[place]) - count))
+                gone[place[1]] -= moved
+                if len(self.places[place]) > count + moved:
                     new[place] = subject, count
             if new or finding.unreadable in edited:
                 done |= set(new)
@@ -269,10 +275,10 @@ def check_edit(data: dict[str, Any]) -> str:
                 _delete_old(states)
         return ""
     for folder in above:  # only the applications of this session: checking every one would take too long
-        for child in folder.iterdir():
+        for child in (path.resolve() for path in folder.iterdir()):
             if child.joinpath(*MAIN).is_dir() and _state_file(states, session, child).exists():
                 apps.setdefault(child, set())
-    cwd = Path(str(data.get("cwd"))).resolve()
+    cwd = _folder(data).resolve()
     found = []
     for app, edited in apps.items():
         if not app.joinpath(*MAIN).is_dir():

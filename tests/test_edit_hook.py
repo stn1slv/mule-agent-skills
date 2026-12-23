@@ -254,6 +254,54 @@ def test_an_old_finding_that_a_broken_reference_hides_is_not_new_after_the_repai
     assert after(file) == ""
 
 
+def test_a_dangling_reference_keeps_only_the_findings_of_rules_that_follow_it(app):
+    bug = '<flow name="b"><choice><when expression="#[attributes.statusCode == &quot;404&quot;]"/></choice></flow>'
+    file, other = app / "src/main/mule/orders.xml", write(app, "b.xml", '<flow name="b"/>')
+    before(file)
+    write(app, "orders.xml", f'<flow name="orders">{GET.format("later")}</flow>')
+    write(app, "b.xml", bug)
+    assert "[status-code-text]" in after(file)
+    write(app, "b.xml", '<flow name="b"/>')
+    assert after(other) == ""
+    write(app, "b.xml", bug)
+    assert "[status-code-text]" in after(other)  # the reference to "later" is still open
+
+
+def test_a_repair_that_also_breaks_a_reference_keeps_the_hidden_finding(app):
+    use = '<flow name="a"><http:request config-ref="{}" path="/" method="GET"/></flow>'
+    orders, file = write(app, "orders.xml", use.format("billing")), app / "src/main/mule/global.xml"
+    good = file.read_text(encoding="utf-8")
+    broken = write(app, "broken.xml", "").with_name("broken.xml")
+    broken.write_text("<mule>", encoding="utf-8")
+    before(broken)
+    write(app, "broken.xml", "")
+    file.write_text(good.replace('"billing"', '"invoices"'), encoding="utf-8")
+    after(broken, file)
+    write(app, "orders.xml", use.format("invoices"))
+    assert after(orders) == ""  # its http-timeout is older than the session
+
+
+def test_a_deleted_file_hides_one_finding_not_one_in_each_file(app):
+    bug = '<flow name="{}"><scheduler/></flow>'
+    old = write(app, "old.xml", bug.format("old"))
+    files = [write(app, name, "") for name in ("x.xml", "y.xml")]
+    before(old, *files)
+    old.unlink()
+    for file in files:
+        write(app, file.name, bug.format(file.stem))
+    assert after(old, *files).count("[scheduler-overlap]") == 1
+
+
+def test_old_properties_are_not_new_when_the_name_of_their_file_is_repaired(app):
+    write(app, "imports.xml", '<import file="not-here.xml"/>')
+    text = '<configuration-properties file="{}"/>\n<http:request-config name="billing"/>\n<flow name="g">{}</flow>'
+    names = '<logger message="${a.b}"/><logger message="${c.d}"/>'
+    file = write(app, "global.xml", text.format("typo.yaml", names))
+    before(file)
+    write(app, "global.xml", text.format("app.yaml", names))
+    assert "a.b" not in after(file)
+
+
 def test_a_property_file_that_stays_broken_is_shown_after_each_edit(app):
     file = app / "src/main/resources/app.yaml"
     before(file)
