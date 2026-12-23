@@ -1,0 +1,16 @@
+[INFO] --- mule:4.3.0:process-sources (default-process-sources) @ orders-app ---
+[INFO] About to fetch required dependencies for artifact: com.example:orders-app:pom:1.0.0-SNAPSHOT. This may take a while...
+[INFO] Artifact com.mulesoft.module:mule4-azure-key-vault-properties-provider:pom:2.2.4 is present in the local repository, but cached from a remote repository ID that is unavailable in current build context, verifying that is downloadable from [anypoint-exchange-v3 (https://maven.anypoint.mulesoft.com/api/v3/maven, default, releases+snapshots), mulesoft-releases (https://repository.mulesoft.org/releases/, default, releases+snapshots), central (https://repo.maven.apache.org/maven2, default, releases)]
+[INFO] Artifact com.mulesoft.module:mule4-azure-key-vault-properties-provider:pom:2.2.4 is present in the local repository, but cached from a remote repository ID that is unavailable in current build context, verifying that is downloadable from [anypoint-exchange-v3 (https://maven.anypoint.mulesoft.com/api/v3/maven, default, releases+snapshots), mulesoft-releases (https://repository.mulesoft.org/releases/, default, releases+snapshots), central (https://repo.maven.apache.org/maven2, default, releases)]
+[WARNING] Failed to write tracking file '/home/user/.m2/repository/com/mulesoft/module/mule4-azure-key-vault-properties-provider/2.2.4/mule4-azure-key-vault-properties-provider-2.2.4.pom.lastUpdated'
+java.nio.file.FileSystemException: /home/user/.m2/repository/com/mulesoft/module/mule4-azure-key-vault-properties-provider/2.2.4/mule4-azure-key-vault-properties-provider-2.2.4.pom.lastUpdated: Operation not permitted
+    at sun.nio.fs.UnixException.translateToIOException (UnixException.java:100)
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD FAILURE
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  5.187 s
+[INFO] Finished at: 2026-12-23T05:44:49+01:00
+[INFO] ------------------------------------------------------------------------
+[ERROR] Failed to execute goal org.mule.tools.maven:mule-maven-plugin:4.3.0:process-sources (default-process-sources) on project orders-app: There was an exception while creating the repository of [MavenProject: com.example:orders-app:1.0.0-SNAPSHOT @ /work/orders-app/pom.xml]: java.nio.file.FileSystemException: /home/user/.m2/repository/com/mulesoft/module/mule4-azure-key-vault-properties-provider/2.2.4/mule4-azure-key-vault-properties-provider-2.2.4.pom.lastUpdated: Operation not permitted -> [Help 1]
+[ERROR] 
+[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.

@@ -163,12 +163,14 @@ NUMBER_CAST_ADVICE = (
 ENVIRONMENT_PATTERNS = (
     # Measured with mule-maven-plugin 4.3.0 in an agent sandbox that could not write to ~/.m2: the plugin checks the
     # metadata of a version range once a day by default, also with -o, and stops when it cannot write the result.
+    # It stops in the same way (X.lastUpdated) for an artifact that came from a repository the project does not declare.
     (
         "local-repository",
         re.compile(
-            r"^\[ERROR\] Failed to execute goal [^\n]*(?:FileSystemException: [^\n]*resolver-status\.properties"
+            r"^\[ERROR\] Failed to execute goal [^\n]*(?:FileSystemException: "
+            r"[^\n]*(?:resolver-status\.properties|\.lastUpdated)"
             r"[^\n]*: (?:Operation not permitted|Read-only file system)"
-            r"|AccessDeniedException: [^\n]*resolver-status\.properties)",
+            r"|AccessDeniedException: [^\n]*(?:resolver-status\.properties|\.lastUpdated))",
             re.MULTILINE,
         ),
     ),
@@ -192,6 +194,10 @@ ENVIRONMENT_PATTERNS = (
             r"|Could not find artifact|Failed to read artifact descriptor|Non-resolvable"
         ),
     ),
+)
+# The marker that Maven could not write for an artifact, on the line of the failed goal.
+BLOCKED_MARKER = re.compile(
+    r"^\[ERROR\] Failed to execute goal [^\n]*Exception: ([^\n]+?)\.lastUpdated\b", re.MULTILINE
 )
 UNKNOWN_ERROR = re.compile(r"^Could not find error '([A-Z][A-Z0-9_-]*):([A-Z0-9_]+)'")
 # Error namespaces whose connector name differs from the namespace.
@@ -492,9 +498,22 @@ def classify_failure(output: str, version: str | None, project: Path | None = No
             advice += _local_versions_hint(output)
         if kind == "authentication":
             advice += _repository_hint(output)
+        if kind == "local-repository" and (marker := BLOCKED_MARKER.search(output)):
+            advice = _undeclared_repository_advice(Path(marker.group(1)))
         message = f"Maven could not run the check ({kind}). {advice} Maven said: {_excerpt(output)}"
         return "environment", [Finding(CHECK, "error", _cap(message))]
     return "errors", [Finding(CHECK, "error", _cap(f"Maven failed without a recognised error: {_excerpt(output)}"))]
+
+
+def _undeclared_repository_advice(file: Path) -> str:
+    """Advice for a cached artifact that came from a repository the project does not declare."""
+    ids = _recorded_ids(file.parent / "_remote.repositories", file.name)
+    source = f"the repository {', '.join(repr(i) for i in ids)}" if ids else "another repository"
+    return (
+        f"The local Maven repository has {file.name}, downloaded through {source}, which neither pom.xml nor "
+        "settings.xml declares, and this session may not write there. Keep the version: add a <repository> with that "
+        "<id> to pom.xml, or ask the user to run the same command once outside the sandbox."
+    )
 
 
 def _repository_hint(output: str) -> str:
@@ -543,7 +562,12 @@ def _version_key(version: str) -> tuple[tuple[int, ...], int, str]:
 
 def _recorded_repositories(group: str, artifact: str, version: str, file: str) -> list[str]:
     """The repository ids that Maven recorded for a file in _remote.repositories ("file>id=" lines)."""
-    path = _local_repository().joinpath(*group.split("."), artifact, version, "_remote.repositories")
+    return _recorded_ids(
+        _local_repository().joinpath(*group.split("."), artifact, version, "_remote.repositories"), file
+    )
+
+
+def _recorded_ids(path: Path, file: str) -> list[str]:
     ids: list[str] = []
     with contextlib.suppress(OSError, UnicodeDecodeError):
         for line in path.read_text(encoding="utf-8").splitlines():
