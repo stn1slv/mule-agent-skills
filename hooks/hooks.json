@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_session_start.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_session_start.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_session_start.py\"",
-            "powershell": "$s = Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks/mule_session_start.py'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a $s; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 1"
+            "command": "echo \"\\\" <#\" >/dev/null; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_session_start.py\" || python \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_session_start.py\" || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_session_start.py\"; exit #> >$null; $PSModuleAutoLoadingPreference = 'None'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a \"$env:CLAUDE_PLUGIN_ROOT/hooks/mule_session_start.py\"; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 1",
+            "powershell": "$PSModuleAutoLoadingPreference = 'None'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a \"$env:CLAUDE_PLUGIN_ROOT/hooks/mule_session_start.py\"; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 1"
           }
         ]
       }
@@ -17,8 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || exit 0",
-            "powershell": "$s = Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks/mule_edit_check.py'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a $s 2>$null; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 0",
+            "command": "echo \"\\\" <#\" >/dev/null; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null; exit 0 #> >$null; $PSModuleAutoLoadingPreference = 'None'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a \"$env:CLAUDE_PLUGIN_ROOT/hooks/mule_edit_check.py\" 2>$null; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 0",
+            "powershell": "$PSModuleAutoLoadingPreference = 'None'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a \"$env:CLAUDE_PLUGIN_ROOT/hooks/mule_edit_check.py\" 2>$null; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 0",
             "timeout": 10
           }
         ]
@@ -30,8 +30,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || exit 0",
-            "powershell": "$s = Join-Path $env:CLAUDE_PLUGIN_ROOT 'hooks/mule_edit_check.py'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a $s 2>$null; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 0",
+            "command": "echo \"\\\" <#\" >/dev/null; python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || python \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null || py -3 \"${CLAUDE_PLUGIN_ROOT}/hooks/mule_edit_check.py\" 2>/dev/null; exit 0 #> >$null; $PSModuleAutoLoadingPreference = 'None'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a \"$env:CLAUDE_PLUGIN_ROOT/hooks/mule_edit_check.py\" 2>$null; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 0",
+            "powershell": "$PSModuleAutoLoadingPreference = 'None'; foreach ($c in 'python3', 'python', 'py -3') { $n, $a = -split $c; if (Get-Command $n -CommandType Application -ErrorAction SilentlyContinue) { $global:LASTEXITCODE = 1; & $n $a \"$env:CLAUDE_PLUGIN_ROOT/hooks/mule_edit_check.py\" 2>$null; if ($LASTEXITCODE -eq 0) { exit 0 } } }; exit 0",
             "timeout": 10
           }
         ]

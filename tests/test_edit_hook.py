@@ -182,8 +182,8 @@ def test_one_edit_in_two_applications(app):
     for folder, name in ((app, "new.xml"), (other, "stock.xml")):
         write(folder, name, f'<flow name="f">{GET.format("nowhere")}</flow>')
     text = after(*files)
-    assert f"{app}/src/main/mule/new.xml:2 [config-ref]" in text  # the session runs in a folder below
-    assert f"{other}/src/main/mule/stock.xml:2 [config-ref]" in text
+    assert f"{app.as_posix()}/src/main/mule/new.xml:2 [config-ref]" in text  # the session runs in a folder below
+    assert f"{other.as_posix()}/src/main/mule/stock.xml:2 [config-ref]" in text
 
 
 def test_paths_are_shown_relative_to_the_folder_of_the_session(app):
