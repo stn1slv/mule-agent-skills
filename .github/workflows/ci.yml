@@ -52,8 +52,8 @@ jobs:
       - run: make setup
       - run: make test
 
-  windows-hooks:
-    # The hooks are on by default, and Windows runs their commands in Git Bash or in PowerShell 5.1 or 7.
+  windows:
+    # The hooks and the lint that they run. Windows runs the hook commands in Git Bash or in PowerShell 5.1 or 7.
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -64,4 +64,4 @@ jobs:
         with:
           python-version: "3.14"
       - run: uv sync
-      - run: uv run pytest tests/test_edit_hook.py tests/test_session_hook.py
+      - run: uv run pytest tests/test_edit_hook.py tests/test_session_hook.py tests/test_mule_lint.py

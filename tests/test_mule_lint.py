@@ -2385,3 +2385,16 @@ def test_a_broken_test_suite_does_not_stop_the_other_rules(project):
     assert result["complete"] is True
     assert [f["file"] for f in findings(project, "xml")] == ["src/test/munit/broken-suite.xml"]
     assert len(findings(project, "config-ref")) == 1
+
+
+@pytest.mark.parametrize(
+    ("options", "path"),
+    [
+        (r"-Xmx1g -Dmaven.repo.local=C:\Users\me\m2", r"C:\Users\me\m2"),
+        (r"-Dmaven.repo.local=C:\Users\O'Brien\m2 -Xmx1g", r"C:\Users\O'Brien\m2"),
+        (r'"-Dmaven.repo.local=C:\my repo\m2"', r"C:\my repo\m2"),
+        (r'-Dmaven.repo.local="\\server\my share\m2"', r"\\server\my share\m2"),
+    ],
+)
+def test_a_repository_path_in_maven_opts_on_windows(options, path):
+    assert f"-Dmaven.repo.local={path}" in mule_lint._split_options(options, windows=True)

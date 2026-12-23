@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <http:request-config name="closed-port"><http:request-connection host="localhost" port="1"/></http:request-config>
+  <error-handler name="shared-handler">
+    <on-error-continue type="ANY" logException="false">
+      <set-variable variableName="failed" value="#[(vars.failed default []) + vars.counter]"/>
+    </on-error-continue>
+  </error-handler>
+
+  <!-- A shared handler in a try of a sub-flow that a foreach calls: hangs on Mule 4.9.9 to 4.9.11. -->
+  <sub-flow name="transform-shared">
+    <try>
+      <ee:transform><ee:variables><ee:set-variable variableName="order"><![CDATA[#[read("not json", "application/json").id]]]></ee:set-variable></ee:variables></ee:transform>
+      <error-handler ref="shared-handler"/>
+    </try>
+  </sub-flow>
+  <sub-flow name="call-system"><http:request config-ref="closed-port" method="GET" path="/" responseTimeout="1000"/></sub-flow>
+  <sub-flow name="request-shared">
+    <try>
+      <flow-ref name="call-system"/>
+      <error-handler ref="shared-handler"/>
+    </try>
+  </sub-flow>
+  <flow name="loop-transform-shared"><foreach collection="#[1 to 3]"><flow-ref name="transform-shared"/></foreach></flow>
+  <flow name="loop-request-shared"><foreach collection="#[1 to 3]"><flow-ref name="request-shared"/></foreach></flow>
+
+  <!-- The forms that work in every version. -->
+  <sub-flow name="transform-inline">
+    <try>
+      <ee:transform><ee:variables><ee:set-variable variableName="order"><![CDATA[#[read("not json", "application/json").id]]]></ee:set-variable></ee:variables></ee:transform>
+      <error-handler>
+        <on-error-continue type="ANY" logException="false">
+      <set-variable variableName="failed" value="#[(vars.failed default []) + vars.counter]"/>
+    </on-error-continue>
+      </error-handler>
+    </try>
+  </sub-flow>
+  <flow name="request-shared-flow">
+    <flow-ref name="call-system"/>
+    <error-handler ref="shared-handler"/>
+  </flow>
+  <flow name="loop-transform-inline"><foreach collection="#[1 to 3]"><flow-ref name="transform-inline"/></foreach></flow>
+  <flow name="loop-request-shared-flow"><foreach collection="#[1 to 3]"><flow-ref name="request-shared-flow"/></foreach></flow>
+  <flow name="loop-try-in-foreach">
+    <foreach collection="#[1 to 3]">
+      <try>
+        <flow-ref name="call-system"/>
+        <error-handler ref="shared-handler"/>
+      </try>
+    </foreach>
+  </flow>
+</mule>

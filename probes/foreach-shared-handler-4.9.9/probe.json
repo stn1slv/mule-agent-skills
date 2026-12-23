@@ -1,0 +1,10 @@
+{
+  "description": "On Mule 4.9.9 a foreach hangs, without an error, when an item fails again in a sub-flow whose try names a shared error-handler with ref: once with a failing ee:transform in the try, once with an http:request in another sub-flow. Each of these tests ends by its MUnit time limit of 10 s. The same loops end with the handler written in the try, with a flow instead of the sub-flow, and with the try directly in the foreach. The runtime is fixed in pom.xml, so --runtime does not change it; the probe foreach-shared-handler shows a later version.",
+  "claims": ["skills/mule-flows/references/loops-parallel-and-duplicates.md"],
+  "check": "munit",
+  "status": "failed",
+  "findings": [
+    "'foreach-shared-handler-suite-transform-shared' timeout after 10000 milliseconds",
+    "'foreach-shared-handler-suite-request-shared' timeout after 10000 milliseconds"
+  ]
+}

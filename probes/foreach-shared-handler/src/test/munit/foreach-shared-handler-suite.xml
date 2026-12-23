@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="foreach-shared-handler-suite.xml"/>
+  <munit:test name="foreach-shared-handler-suite-transform-shared" timeOut="10000">
+    <munit:execution><flow-ref name="loop-transform-shared"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.failed]" expected="#[[1, 2, 3]]"/></munit:validation>
+  </munit:test>
+  <munit:test name="foreach-shared-handler-suite-request-shared" timeOut="10000">
+    <munit:execution><flow-ref name="loop-request-shared"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.failed]" expected="#[[1, 2, 3]]"/></munit:validation>
+  </munit:test>
+  <munit:test name="foreach-shared-handler-suite-transform-inline" timeOut="10000">
+    <munit:execution><flow-ref name="loop-transform-inline"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.failed]" expected="#[[1, 2, 3]]"/></munit:validation>
+  </munit:test>
+  <munit:test name="foreach-shared-handler-suite-request-shared-flow" timeOut="10000">
+    <munit:execution><flow-ref name="loop-request-shared-flow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.failed]" expected="#[[1, 2, 3]]"/></munit:validation>
+  </munit:test>
+  <munit:test name="foreach-shared-handler-suite-try-in-foreach" timeOut="10000">
+    <munit:execution><flow-ref name="loop-try-in-foreach"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.failed]" expected="#[[1, 2, 3]]"/></munit:validation>
+  </munit:test>
+</mule>
