@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="email-restart-test-suite.xml"/>
+  <munit:before-suite name="start-server-for-restart">
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::start(p('smtp.port'), p('imap.port'))]"/>
+  </munit:before-suite>
+  <munit:test name="email-restart-test-suite-kept-connection" timeOut="60000">
+    <munit:execution>
+      <email:list-imap config-ref="imap"/><set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::restart(p('smtp.port'), p('imap.port'))]"/>
+      <try>
+        <email:list-imap config-ref="imap"><reconnect frequency="200" count="2"/></email:list-imap>
+        <set-variable variableName="n" value="#[sizeOf(payload)]"/>
+        <error-handler><on-error-continue type="EMAIL:ACCESSING_FOLDER"><set-variable variableName="failed" value="#[true]"/></on-error-continue></error-handler>
+      </try>
+      <email:list-imap config-ref="imap"/><set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <munit-tools:assert-equals actual="#[vars.failed]" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-restart-test-suite-no-idle-connection" timeOut="60000">
+    <munit:execution>
+      <email:list-imap config-ref="imap-no-idle"/><set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::restart(p('smtp.port'), p('imap.port'))]"/>
+      <email:list-imap config-ref="imap-no-idle"/><set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <munit-tools:assert-equals actual="#[vars.n]" expected="#[0]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-restart-test-suite-retry-of-the-list" timeOut="60000">
+    <munit:execution>
+      <email:list-imap config-ref="imap-retry"/><set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::restart(p('smtp.port'), p('imap.port'))]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('INBOX', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <until-successful maxRetries="1" millisBetweenRetries="500">
+        <email:list-imap config-ref="imap-retry"/>
+      </until-successful>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.attachments.'c.txt' as String]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#['plain']"/>
+    </munit:execution>
+  </munit:test>
+</mule>

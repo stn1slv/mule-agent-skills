@@ -42,6 +42,7 @@ Measured with Email connector 1.8.0 on Mule 4.9.22 and 4.9.24 against a local Gr
 - `attributes.fromAddresses` is a list and holds the display name: `"Lab, A" <Lab@example.com>`. Take the address out of the angle brackets and compare it in lower case.
 - Names in `attributes.headers` are case-sensitive: `'Message-ID'` was found, `'message-id'` gave null. When several senders write to the mailbox, compare the names in lower case.
 - `attributes.subject` is null for a mail without a subject. A mail with a text and an HTML version has both in `payload.body`, one after the other. Two attachments of the same name get different names (`c.txt`, `c_1.txt`). A name in the encoded form `=?UTF-8?B?...?=` stays encoded.
+- **Not every file is in `attachments`.** A mail that is one CSV file, without other parts, has no attachments: the file is `payload.body`, parsed as in the table, and its name stands only in the headers `Content-Disposition` or `Content-Type`. A file in a multipart inside another multipart was not there under its name either. Log a mail without the expected file, do not drop it.
 - The newest mail comes first, so `limit="2"` gives the two newest. An empty folder gives an empty list.
 - Reading marks the mails as read. With the connection property `mail.imap.peek` = `true` they stayed unread. `<email:imap-matcher seen="EXCLUDE"/>` takes only unread mails; without it, `email:list-imap` returns all.
 - `email:move-to-folder` needs an existing folder (`EMAIL:ACCESSING_FOLDER`), or `createTargetFolder="true"`. `email:delete` removed the mail at once.
@@ -100,6 +101,11 @@ vars.rows]]></ee:set-variable>
 ## Connection
 
 - Connecting, reading and writing time out after 5 seconds each by default (schema: `connectionTimeout`, `readTimeout`, `writeTimeout`, `timeoutUnit`). Raise them for large attachments.
+- **A kept IMAP connection that the server has closed makes the next call fail.** Measured with a restart of the server: the next `email:list-imap` failed once with `EMAIL:ACCESSING_FOLDER`, also with `<reconnect>` inside the operation, and the call after it worked. Mail servers also close quiet connections, so a scheduler with long pauses can meet this. Two ways out worked:
+  - `<until-successful maxRetries="1" millisBetweenRetries="500">` around `email:list-imap` alone, not around the loop.
+  - `<pooling-profile maxIdle="0"/>` as a child of `email:imap-connection`. No connection is kept, so each operation opens its own: a list and 10 moves took 11 connections instead of 2 (measured outside the probe). Use it for a few mails for each run only.
+
+  `email:send` worked after the restart without any of this (measured outside the probe).
 - `email:smtp-connection` and `email:imap-connection` use no TLS; `email:smtps-connection` and `email:imaps-connection` use TLS from the start. For a server that wants STARTTLS on port 587, set the connection properties `mail.smtp.starttls.enable` and `mail.smtp.starttls.required` to `true` (JavaMail documentation, not measured): without `required`, the login and the mail can go out unencrypted when the server does not offer it.
 
 ## Error types
