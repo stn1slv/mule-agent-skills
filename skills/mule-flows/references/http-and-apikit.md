@@ -69,6 +69,8 @@ Inside `http:response` and `http:error-response`, `http:body` comes before `http
 
 ## Request configuration
 
+`protocol` takes only `HTTP` and `HTTPS`, in capital letters. The schema refuses `protocol="http"`, but not a property with that value. Measured on Mule 4.9.22: with `protocol="${api.protocol}"` and the value `http`, on the request and on the listener connection, the application did not start ("Could not transform simple value 'http' to type 'Protocol'"). An expression in `protocol` is not supported either. `mule_lint.py` reads the property files and reports a wrong value (`http-protocol`).
+
 ```xml
 <http:request-config name="customers-sys-config" basePath="${customers.sys.basePath}"
                      responseTimeout="${customers.sys.responseTimeout}" sendCorrelationId="ALWAYS">

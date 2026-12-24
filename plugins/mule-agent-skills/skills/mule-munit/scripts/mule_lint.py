@@ -306,6 +306,11 @@ cheap to find before Maven runs:
   Warning: the first attempt reads the value, and the next one sends it empty,
   without an error (measured as above).
 
+- ``http-protocol``: ``protocol="${...}"`` on an ``http:request-connection`` or
+  ``http:listener-connection``, and a property file sets the key to something
+  else than ``HTTP`` or ``HTTPS``, such as ``http``. Error: the application
+  does not start (measured on Mule 4.9.22). The schema refuses a fixed value.
+
 - ``json-text``: an ``http:body``, ``kafka:message``, ``file:content``,
   ``vm:content`` or ``set-payload`` that is only ``write(...,
   "application/json")`` without an ``output`` directive. Error, and a warning
@@ -659,6 +664,7 @@ class ConfigFile:
     kafka_consumers: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
     # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
+    http_protocols: list[tuple[str, str, int]] = field(default_factory=list)  # (element, protocol property, line)
     # Per value that is only a write() to JSON without an output directive: (element, line)
     json_texts: list[tuple[str, int]] = field(default_factory=list)
     # Per kafka:additional-property that names a class of the Kafka client: (key, class, line)
@@ -986,6 +992,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         depth += 1
         schema.start(uri, local, attributes, line)
         kafka.start(uri, local, attributes, line)
+        if uri == HTTP and local in ("request-connection", "listener-connection"):
+            protocol = PLACEHOLDER.fullmatch(attributes.get("protocol", "").strip())
+            if protocol:
+                config.http_protocols.append((local, protocol.group(1), line))
         if (uri, local) == (CORE, "set-payload") and _json_text_only(attributes.get("value", "")):
             config.json_texts.append(("set-payload", line))
         if uri == KAFKA and local == "additional-property" and attributes.get("key", "").strip() in KAFKA_SERIALIZERS:
@@ -2376,6 +2386,28 @@ def check_json_texts(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def check_http_protocols(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
+    """A protocol property whose value the HTTP connector does not take. The schema refuses such a fixed value."""
+    findings = []
+    for config in configs:
+        for element, key, line in config.http_protocols:
+            for value in sorted(values.get(key, set())):
+                if value in ("HTTP", "HTTPS") or "${" in value or value.startswith("!["):
+                    continue
+                right = value.strip().upper()
+                fix = f"Write {right}" if right in ("HTTP", "HTTPS") else "Use HTTP or HTTPS"
+                message = (
+                    f"protocol on http:{element} reads ${{{key}}}, which a property file sets to {value!r}. The "
+                    "connector takes only HTTP and HTTPS, in capital letters, so the application does not start "
+                    f"(\"Could not transform simple value '{value}' to type 'Protocol'\", measured on Mule 4.9.22). "
+                    f"MUnit shows it only when it starts this configuration. {fix} in the property file."
+                )
+                findings.append(
+                    Finding(CHECK, "error", message, config.path, line, rule="http-protocol", subject=f"{key} {value}")
+                )
+    return findings
+
+
 def team_error_namespaces(project: Path) -> set[str] | None:
     """errors.custom-namespace in upper case, only when the team's conventions file sets it."""
     try:
@@ -3326,6 +3358,7 @@ RULE_REFERENCES = {
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "http-timeout": ("mule-flows", "http-and-apikit.md"),
+    "http-protocol": ("mule-flows", "http-and-apikit.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "json-text": ("mule-flows", "flows-and-properties.md"),
     "error-mapping-lost": ("mule-flows", "error-handling.md"),
@@ -3429,6 +3462,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
     values = _property_values(configs, project)
     findings += check_redirects(configs, values)
     findings += check_cron_zones(configs, values)
+    findings += check_http_protocols(configs, values)
     findings += check_schema_files(configs, project, values)
     findings += check_loggers(configs)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)

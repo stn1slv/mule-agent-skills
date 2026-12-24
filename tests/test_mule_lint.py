@@ -1951,6 +1951,31 @@ def test_other_values_are_not_reported_as_a_json_text(project, expression):
     assert not findings(project, "json-text")
 
 
+@pytest.mark.parametrize("element", ["request", "listener"])
+@pytest.mark.parametrize(
+    ("value", "fix"),
+    [
+        ("http", "Write HTTP "),
+        ("Https", "Write HTTPS "),
+        ("tcp", "Use HTTP or HTTPS "),
+        ("HTTP", None),
+        ("HTTPS", None),
+    ],
+)
+def test_a_protocol_property_that_the_http_connector_refuses_is_an_error(project, element, value, fix):
+    write(project, "src/main/resources/config.yaml", f'api:\n  protocol: "{value}"\n')
+    config(
+        project,
+        f'<configuration-properties file="config.yaml"/>\n<http:{element}-config name="c">\n'
+        f'<http:{element}-connection protocol="${{api.protocol}}" host="h" port="1"/>\n</http:{element}-config>',
+    )
+    found = findings(project, "http-protocol")
+    assert [(f["severity"], f["line"]) for f in found] == ([("error", 4)] if fix else [])
+    if fix:
+        assert f"a property file sets to '{value}'" in found[0]["message"]
+        assert fix in found[0]["message"]
+
+
 def test_the_first_finding_of_a_rule_names_its_reference(project):
     body = (
         '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'
