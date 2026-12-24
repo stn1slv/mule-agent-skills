@@ -1,7 +1,7 @@
-name: Windows python3 probe
+name: Windows skill path probe
 
-# Temporary, only on this branch: do the skill commands, which start with python3, run on Windows after the install
-# that README.md names? No secrets, no model.
+# Temporary, only on this branch: does the base directory that Claude Code names for a skill work, without quotes, in
+# Git Bash on Windows? No secrets and no paid model: the agent talks to a stand-in API on localhost.
 on:
   push:
     branches: [probe/windows-python3]
@@ -10,31 +10,13 @@ permissions:
   contents: read
 
 jobs:
-  python3:
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, windows-11-arm]
+  skill-path:
+    runs-on: windows-2025
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Before the install
-        shell: powershell
-        run: .github/windows-probe/python3.ps1 -When before
-      - name: Install Python as README.md says
-        shell: powershell
-        run: |
-          winget install Python.Python.3.14 --accept-source-agreements --accept-package-agreements --disable-interactivity
-          "exit $LASTEXITCODE"
-          exit 0
-      - name: After the install, Windows PowerShell
-        if: always()
-        shell: powershell
-        run: .github/windows-probe/python3.ps1 -When after
-      - name: After the install, PowerShell 7
-        if: always()
-        shell: pwsh
-        run: .github/windows-probe/python3.ps1 -When after
+      - run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - shell: pwsh
+        run: python -X utf8 .github/windows-probe/skill_dir.py plugins/mule-agent-skills (Get-Command claude.cmd).Source
