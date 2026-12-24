@@ -1925,6 +1925,7 @@ def test_a_payload_that_is_only_a_json_text_is_a_warning(project):
     [
         "#[%dw 2.0\n---\nwrite({id: vars.id, name: 'a)'}, \"application/json\", {indent: false})]",
         "#[ write(vars.order, 'application/json') ]",
+        "#[write(read(vars.s, 'application/csv'), 'application/json')]",
     ],
 )
 def test_a_json_text_with_a_header_or_options_is_reported(project, expression):
@@ -1942,6 +1943,9 @@ def test_a_json_text_with_a_header_or_options_is_reported(project, expression):
         "#[write(payload, 'application/json') ++ write(vars.a, 'application/json')]",
         "#[{text: write(payload, 'application/json')}]",
         "#[write(payload, 'application/csv')]",
+        "#[write(read(vars.s, 'application/json'), 'application/xml')]",
+        "#[write(['x', 'application/json'], 'text/csv')]",
+        "#[write(payload)]",
         "#[payload]",
         "write(payload, 'application/json')",
     ],
@@ -2017,6 +2021,9 @@ def test_a_soap_address_with_a_scheme_in_capital_letters_is_an_error(project, ad
         ("vars.n mod 4 + 1", "(a mod b) + c"),
         ("1 + vars.n mod 4", "a + (b mod c)"),
         ("9 > vars.n mod 4", "a > (b mod c)"),
+        ("(vars.a) - vars.n mod 4", "a - (b mod c)"),
+        ("9-vars.n mod 4", "a - (b mod c)"),
+        ("vars.n mod 4 * 2", "(a mod b) * c"),
         ("vars.ok and vars.n mod 2 == 1", "(a mod b) == c"),
     ],
 )
@@ -2047,6 +2054,16 @@ def test_an_operator_beside_an_infix_call_is_an_error(project, expression, expec
         "vars.mod == 2 and vars.b",
         "{mod: 1 + 2, and: vars.t contains 'b'}",
         "mod(vars.n, 2) == 0",
+        "{r: -vars.n mod 4}",
+        "if (vars.ok) -vars.n mod 4 else 0",
+        "%dw 2.0\n---\n-vars.n mod 4",
+        "1e-5 mod 2",
+        "vars.n mod payload.and",
+        "vars.n mod payload.or",
+        "vars.n mod payload.*item[0]",
+        "vars.a ++ vars.b mod 2",
+        "vars.n mod vars.x ++ 'a'",
+        "{a: vars.n mod 2, b: -1}",
     ],
 )
 def test_infix_calls_that_stand_alone_are_not_reported(project, expression):

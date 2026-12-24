@@ -49,6 +49,14 @@
       <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
     </try>
   </flow>
+  <flow name="http-java-input">
+    <set-payload value="#[output application/java --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[write(payload, 'application/json', {indent: false})]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
   <flow name="file-json-of-json">
     <set-payload value="#[output application/json --- {a: 1}]"/>
     <try>
