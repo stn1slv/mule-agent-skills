@@ -1,6 +1,6 @@
 # JMS
 
-Measured with JMS connector 1.10.6 and an ActiveMQ 5.15.4 broker on Mule 4.9.22 (probe `jms`), unless a line says otherwise. Other brokers were not measured. JMS connector 2.0.3 needs Mule 4.10 or later (its metadata).
+Measured with JMS connector 1.10.6 and ActiveMQ brokers 5.15.4 and 5.19.8 on Mule 4.9.22 (probe `jms`), unless a line says otherwise. Other brokers were not measured. JMS connector 2.0.3 needs Mule 4.10 or later (its metadata).
 
 ## What a message looks like
 
