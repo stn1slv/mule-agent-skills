@@ -1902,6 +1902,55 @@ def test_mappings_that_work_are_not_reported_as_lost(project, body):
     assert not findings(project, "error-mapping-lost")
 
 
+MODULES = " ".join(f'xmlns:{name}="http://www.mulesoft.org/schema/mule/{name}"' for name in ("file", "kafka", "vm"))
+JSON_TEXT = "#[write(payload, 'application/json')]"
+
+
+@pytest.mark.parametrize("element", ["http:body", "kafka:message", "file:content", "vm:content"])
+def test_a_json_text_that_is_written_once_more_is_an_error(project, element):
+    config(project, f'<flow name="f" {MODULES}>\n<{element}><![CDATA[{JSON_TEXT}]]></{element}>\n</flow>')
+    [finding] = findings(project, "json-text")
+    assert (finding["severity"], finding["line"]) == ("error", 3)
+    assert finding["message"].startswith(f"{element} holds only write(")
+
+
+def test_a_payload_that_is_only_a_json_text_is_a_warning(project):
+    config(project, f'<flow name="f">\n<set-payload value="{JSON_TEXT}"/>\n</flow>')
+    [finding] = findings(project, "json-text")
+    assert (finding["severity"], finding["line"]) == ("warning", 3)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "#[%dw 2.0\n---\nwrite({id: vars.id, name: 'a)'}, \"application/json\", {indent: false})]",
+        "#[ write(vars.order, 'application/json') ]",
+    ],
+)
+def test_a_json_text_with_a_header_or_options_is_reported(project, expression):
+    config(project, f'<flow name="f"><http:body><![CDATA[{expression}]]></http:body></flow>')
+    assert findings(project, "json-text")
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "#[output application/json --- payload]",
+        "#[output text/plain --- write(payload, 'application/json')]",
+        "#[%dw 2.0\noutput application/java\n---\nwrite(payload, 'application/json')]",
+        "#[write(payload, 'application/json') as Binary]",
+        "#[write(payload, 'application/json') ++ write(vars.a, 'application/json')]",
+        "#[{text: write(payload, 'application/json')}]",
+        "#[write(payload, 'application/csv')]",
+        "#[payload]",
+        "write(payload, 'application/json')",
+    ],
+)
+def test_other_values_are_not_reported_as_a_json_text(project, expression):
+    config(project, f'<flow name="f"><http:body><![CDATA[{expression}]]></http:body></flow>')
+    assert not findings(project, "json-text")
+
+
 def test_the_first_finding_of_a_rule_names_its_reference(project):
     body = (
         '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'

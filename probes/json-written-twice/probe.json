@@ -1,0 +1,6 @@
+{
+  "description": "Mule 4.9.22: a value that is only write(..., 'application/json') and names no output is sent as a JSON string in quotes by http:body (request and response), file:content, vm:content and set-payload before a listener's response; with an output directive the object is sent.",
+  "claims": ["skills/mule-flows/references/flows-and-properties.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

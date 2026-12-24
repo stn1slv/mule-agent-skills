@@ -29,6 +29,7 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-merged-before-out', 1000000)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-merged-here-out', 1000000)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-direct-out', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('json-text', 1000000)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('retry', 200)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('retry-complete', 200)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('key-bytes', 'v')]"/>
@@ -92,6 +93,10 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
   <munit:test name="t-consume-key-bytes">
     <munit:execution><try><flow-ref name="run-consume-key-bytes"/><set-variable variableName="v" value="#[payload as String]"/><error-handler><on-error-continue><set-variable variableName="v" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['MULE:UNKNOWN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-json-text">
+    <munit:execution><flow-ref name="publish-json-text"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('json-text', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/&quot;{\\&quot;a\\&quot;: 1}&quot;/none']"/></munit:validation>
   </munit:test>
   <munit:test name="t-retry">
     <munit:execution><flow-ref name="publish-retry"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('retry', 1)]"/></munit:execution>
