@@ -1,0 +1,6 @@
+{
+  "description": "Database connector 1.16.6 on Mule 4.9.22 with in-memory H2 2.4.240 and Derby 10.16.1.1: a CHAR column arrives padded with spaces and RTRIM removes them, Derby's CHAR(...) of a timestamp or a number is padded too and CAST(... AS VARCHAR(n)) is not, and an input parameter outside the range of an INTEGER column fails with SQLSTATE 22003.",
+  "claims": ["skills/mule-flows/references/database.md"],
+  "check": "munit",
+  "status": "passed"
+}

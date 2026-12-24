@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="database-values-suite"/>
+  <munit:test name="t-derby-char-column">
+    <munit:execution><flow-ref name="derby-char-column"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-char-function-timestamp">
+    <munit:execution><flow-ref name="derby-char-function-timestamp"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[2026-11-18 07:05:12.45       ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-cast-varchar-timestamp">
+    <munit:execution><flow-ref name="derby-cast-varchar-timestamp"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[2026-11-18 07:05:12.45]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-char-function-int">
+    <munit:execution><flow-ref name="derby-char-function-int"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[1          ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-char-where">
+    <munit:execution><flow-ref name="derby-char-where"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-rtrim">
+    <munit:execution><flow-ref name="derby-rtrim"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-int-ok">
+    <munit:execution><flow-ref name="derby-int-ok"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-int-too-small">
+    <munit:execution><flow-ref name="derby-int-too-small"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['QUERY_EXECUTION 22003']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-int-too-large">
+    <munit:execution><flow-ref name="derby-int-too-large"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['QUERY_EXECUTION 22003']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-derby-int-too-small-text">
+    <munit:execution><flow-ref name="derby-int-too-small-text"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-char-column">
+    <munit:execution><flow-ref name="h2-char-column"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-cast-varchar-timestamp">
+    <munit:execution><flow-ref name="h2-cast-varchar-timestamp"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[2026-11-18 07:05:12.45]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-char-where">
+    <munit:execution><flow-ref name="h2-char-where"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-rtrim">
+    <munit:execution><flow-ref name="h2-rtrim"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-int-ok">
+    <munit:execution><flow-ref name="h2-int-ok"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-int-too-small">
+    <munit:execution><flow-ref name="h2-int-too-small"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['QUERY_EXECUTION 22003']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-int-too-large">
+    <munit:execution><flow-ref name="h2-int-too-large"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['QUERY_EXECUTION 22003']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-h2-int-too-small-text">
+    <munit:execution><flow-ref name="h2-int-too-small-text"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[AB   ]']"/></munit:validation>
+  </munit:test>
+</mule>
