@@ -1,0 +1,6 @@
+{
+  "description": "The DataWeave examples of the references compile and give the output that the page shows. tests/test_reference_examples.py compares their text with the pages.",
+  "claims": ["skills/mule-dataweave/references/language.md", "skills/mule-flows/references/error-handling.md"],
+  "check": "munit",
+  "status": "passed"
+}

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="examples-suite.xml"/>
+  <munit:test name="t-shape">
+    <munit:behavior><munit:set-event><munit:payload value="#[readUrl('classpath://examples/payload.json', 'application/json')]"/></munit:set-event></munit:behavior>
+    <munit:execution><flow-ref name="shape"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[write(payload, 'application/json', {indent: false})]" expected="#[write(readUrl('classpath://examples/shape.json', 'application/json'), 'application/json', {indent: false})]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-modules">
+    <munit:behavior><munit:set-event><munit:payload value="#[readUrl('classpath://examples/payload.json', 'application/json')]"/></munit:set-event></munit:behavior>
+    <munit:execution><flow-ref name="modules"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[write(payload, 'application/json', {indent: false})]" expected="#[write(readUrl('classpath://examples/modules.json', 'application/json'), 'application/json', {indent: false})]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-project-module">
+    <munit:behavior><munit:set-event><munit:payload value="#[readUrl('classpath://examples/payload.json', 'application/json')]"/></munit:set-event></munit:behavior>
+    <munit:execution><flow-ref name="project-module"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[write(payload, 'application/json', {indent: false})]" expected="#[write(readUrl('classpath://examples/project-module.json', 'application/json'), 'application/json', {indent: false})]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-problem-details">
+    <munit:execution><flow-ref name="problem-details"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[write(payload, 'application/json', {indent: false})]" expected="#[write({'type': 'about:blank', title: 'Customer not found', status: 404, detail: 'No customer has the requested ID.', correlationId: correlationId}, 'application/json', {indent: false})]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-property-function">
+    <munit:execution><flow-ref name="property-function"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[write(payload, 'application/json', {indent: false})]" expected="#[write('north', 'application/json', {indent: false})]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
