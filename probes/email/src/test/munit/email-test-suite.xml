@@ -385,4 +385,24 @@
       <munit-tools:assert-equals actual="#[vars.got contains 'Cc:']" expected="#[false]"/>
     </munit:execution>
   </munit:test>
+  <munit:test name="email-test-suite-mail-that-is-one-file" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('N3', 'From: a@example.com|Subject: single|MIME-Version: 1.0|Content-Type: text/csv; name=&quot;s.csv&quot;|Content-Disposition: attachment; filename=&quot;s.csv&quot;||id;n|1;2|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="N3"/>
+      <foreach>
+        <set-variable variableName="a" value="#[[sizeOf(payload.attachments default {}), payload.body.^raw as String]]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[[vars.a[0], trim(vars.a[1])]]" expected="#[[0, 'id;n\r\n1;2']]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-attachment-in-a-nested-part" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('N4', 'From: a@example.com|Subject: nested|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=A||--A|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hi|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;n.csv&quot;||id;n|1;2|--B--|--A--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="N4"/>
+      <foreach>
+        <set-variable variableName="a" value="#[namesOf(payload.attachments default {}) map ($ as String)]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a contains 'n.csv']" expected="#[false]"/>
+    </munit:execution>
+  </munit:test>
 </mule>

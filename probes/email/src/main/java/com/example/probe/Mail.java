@@ -64,6 +64,13 @@ public class Mail {
     return "none";
   }
 
+  /** Stops the server and starts it again on the same ports, with an empty mailbox. */
+  public static synchronized String restart(String smtp, String imap) {
+    g.stop();
+    g = null;
+    return start(smtp, imap);
+  }
+
   public static String saw(String what) { seen.add(what); return what; }
 
   public static int count(String what) { return (int) seen.stream().filter(what::equals).count(); }
