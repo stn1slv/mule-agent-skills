@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:file="http://www.mulesoft.org/schema/mule/file" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:os="http://www.mulesoft.org/schema/mule/os"
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:file="http://www.mulesoft.org/schema/mule/file" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:wsc="http://www.mulesoft.org/schema/mule/wsc"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
-http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/wsc http://www.mulesoft.org/schema/mule/wsc/current/mule-wsc.xsd">
   <http:listener-config name="listener"><http:listener-connection host="localhost" port="${p}"/></http:listener-config>
   <http:request-config name="self"><http:request-connection host="localhost" port="${p}"/></http:request-config>
   <http:request-config name="nobody"><http:request-connection host="localhost" port="1"/></http:request-config>
@@ -67,5 +68,9 @@ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/htt
   </flow>
   <flow name="mocked-http-specific-then-any">
     <try><http:request doc:name="http-specific-then-any" config-ref="self" method="GET" path="/missing"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <wsc:config name="orders"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:1/x"/></wsc:config>
+  <flow name="wsc-specific-then-any">
+    <try><wsc:consume config-ref="orders" operation="Find"><error-mapping sourceType="WSC:CANNOT_DISPATCH" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
   </flow>
 </mule>

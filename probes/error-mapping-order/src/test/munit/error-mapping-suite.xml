@@ -88,4 +88,8 @@
     <munit:execution><flow-ref name="mocked-http-specific-then-any"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
   </munit:test>
+  <munit:test name="t-wsc-specific-then-any">
+    <munit:execution><flow-ref name="wsc-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
 </mule>

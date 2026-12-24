@@ -2165,7 +2165,9 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
             last, line = mappings[-1]
             if len(mappings) > 1 and last.get("sourceType", "").strip().upper() in ("", "ANY", "MULE:ANY"):
                 replaced[line] = mappings[:-1]
-                sources = " and ".join(attributes.get("sourceType", "") for attributes, _ in mappings[:-1])
+                sources = " and ".join(
+                    attributes.get("sourceType", "").strip() or "ANY" for attributes, _ in mappings[:-1]
+                )
                 every = last.get("targetType") or "its target type"
                 message = (
                     f"On an http:request, this last error-mapping takes every real error, also {sources}: they arrive "
