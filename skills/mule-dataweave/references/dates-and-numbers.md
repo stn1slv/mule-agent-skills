@@ -26,6 +26,9 @@ Measured with DataWeave 2.9 on Mule 4.9.9.
   - `DD` is the day of the year: 2024-12-30 gave `365`. Use `dd`.
   - A letter `T` must be quoted: `'T'`. `"yyyy-MM-ddTHH:mm:ss"` fails with "Unknown pattern letter: T" in a coercion to String and in reading a String. A DateTime that carries such a format failed when it was written out, while comparing it worked.
   - `mule_lint.py` reports these as `date-pattern`.
+- A `Z` in quotes, `'Z'`, is only a letter and no time zone (measured on Mule 4.9.22):
+  - Reading a text fails: `"2026-11-01T06:30:00.000Z" as DateTime {format: "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"}`. A text in this form needs no format, `as DateTime`, or `X` in place of `'Z'`.
+  - Writing gives a wrong time without an error when the value is not in UTC: `|2026-11-01T06:30:00+01:00|` with that format is `"2026-11-01T06:30:00.000Z"`, one hour off. Convert first: `(value >> "UTC") as String {format: ...}` is `"2026-11-01T05:30:00.000Z"`.
 - `now()` is the current date and time; `today()` needs `import * from dw::core::Dates`.
 
 ## Numbers

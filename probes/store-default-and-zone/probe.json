@@ -1,0 +1,6 @@
+{
+  "description": "Mule 4.9.22, Object Store connector 1.3.4: os:retrieve with a default of #[null] raises OS:KEY_NOT_FOUND, and other defaults are returned. DataWeave: a quoted Z in a date format fails when a text is read as DateTime, and writes the local time with a Z; X and no format read the text.",
+  "claims": ["skills/mule-flows/references/object-store-and-batch.md", "skills/mule-dataweave/references/dates-and-numbers.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

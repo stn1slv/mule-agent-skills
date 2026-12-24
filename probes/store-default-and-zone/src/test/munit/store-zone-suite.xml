@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="store-zone-suite"/>
+  <munit:test name="t-read-datetime-quoted">
+    <munit:execution><flow-ref name="read-datetime-quoted"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-read-datetime-plain">
+    <munit:execution><flow-ref name="read-datetime-plain"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T06:30:00Z']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-read-datetime-x">
+    <munit:execution><flow-ref name="read-datetime-x"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T06:30:00Z']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-read-local-quoted">
+    <munit:execution><flow-ref name="read-local-quoted"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T06:30:00Z']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-datetime-to-datetime-quoted">
+    <munit:execution><flow-ref name="datetime-to-datetime-quoted"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;d&quot;: &quot;2026-11-01T06:30:00.000Z&quot;}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-quoted">
+    <munit:execution><flow-ref name="write-quoted"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T06:30:00.000Z']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-quoted-utc">
+    <munit:execution><flow-ref name="write-quoted-utc"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T05:30:00.000Z']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-x">
+    <munit:execution><flow-ref name="write-x"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T06:30:00.000+01']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-local-quoted">
+    <munit:execution><flow-ref name="write-local-quoted"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2026-11-01T06:30:00.000Z']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-write-date-local-x">
+    <munit:execution><flow-ref name="write-date-local-x"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-store-null">
+    <munit:execution><flow-ref name="store-null"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['OS:KEY_NOT_FOUND']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-store-null-java">
+    <munit:execution><flow-ref name="store-null-java"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['OS:KEY_NOT_FOUND']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-store-empty-text">
+    <munit:execution><flow-ref name="store-empty-text"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value &quot;&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-store-empty-object">
+    <munit:execution><flow-ref name="store-empty-object"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value {}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-store-null-text">
+    <munit:execution><flow-ref name="store-null-text"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value &quot;null&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-store-zero">
+    <munit:execution><flow-ref name="store-zero"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value 0']"/></munit:validation>
+  </munit:test>
+</mule>
