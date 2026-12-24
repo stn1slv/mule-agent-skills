@@ -2,7 +2,7 @@
   <img src="assets/banner.png" alt="mule-agent-skills: Agent Skills for Mule 4 development" width="800">
 </p>
 
-[![Release](https://img.shields.io/github/v/release/stn1slv/mule-agent-skills?sort=semver)](https://github.com/stn1slv/mule-agent-skills/releases/latest) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE) [![CI](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml) [![Mule 4.9 LTS](https://img.shields.io/badge/Mule-4.9_LTS-00A0DF)](#scope) [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](#requirements)
+[![Release](https://img.shields.io/github/v/release/stn1slv/mule-agent-skills?sort=semver)](https://github.com/stn1slv/mule-agent-skills/releases/latest) [![CI](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/stn1slv/mule-agent-skills/actions/workflows/ci.yml) [![Mule 4.9 LTS](https://img.shields.io/badge/Mule-4.9_LTS-00A0DF)](#scope) [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](#requirements) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 Agent Skills for MuleSoft development on Mule 4.9 LTS, in the [Agent Skills](https://agentskills.io) format.
 
