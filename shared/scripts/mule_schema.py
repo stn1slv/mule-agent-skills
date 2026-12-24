@@ -718,12 +718,15 @@ def _plain(name: str) -> str:
     return name.replace("-", "").lower()
 
 
+OWN_PREFIXES = {"ee/core": "ee", "mule-apikit": "apikit"}  # end of the namespace: the prefix that everybody uses
+
+
 def _prefix(space: str) -> str:
-    """The usual prefix of a namespace: none for the core, ee for ee/core, else its last part."""
+    """The usual prefix of a namespace: none for the core, a few of their own, else its last part."""
     if space == CORE:
         return ""
     name = space[len(NAMESPACE) :] if space.startswith(NAMESPACE) else space.rstrip("/").rsplit("/", 1)[-1]
-    return ("ee" if name == "ee/core" else name.rsplit("/", 1)[-1]) + ":"
+    return OWN_PREFIXES.get(name, name.rsplit("/", 1)[-1]) + ":"
 
 
 # ---------------------------------------------------------------- check
@@ -879,7 +882,10 @@ def main(argv: list[str] | None = None) -> int:
         return _describe(project, args.names)
     files = [Path(name).resolve() for name in args.names] or configuration_files(project)
     found = check(project, files)
-    findings = [{"file": f.relative_to(project).as_posix(), "line": line, "message": text} for f, line, text in found]
+    findings = [
+        {"file": (f.relative_to(project) if project in f.parents else f).as_posix(), "line": line, "message": text}
+        for f, line, text in found
+    ]
     result = {"check": CHECK, "status": "errors" if findings else "clean", "findings": findings}
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 1 if findings else 0

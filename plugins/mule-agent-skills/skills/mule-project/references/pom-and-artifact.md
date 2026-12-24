@@ -104,7 +104,7 @@ These fail at once, but some messages point elsewhere:
 
 The `mule-maven-plugin` deploys with a section such as `cloudhub2Deployment` or `runtimeFabricDeployment`. Its `<properties>` become application properties. Put secrets, such as `anypoint.platform.client_secret` or an encryption key, in `<secureProperties>` of the same section instead. MuleSoft documentation: they "instruct CloudHub 2.0 to encrypt the values before storing them", and the same for Runtime Fabric. A `${...}` value that CI fills in is still stored without encryption when it is in `<properties>`. `project_check.py` reports such a key as `deploy-plain-secret`, in `pom.xml` and in other POM files of the project, such as a deployment POM of a CI pipeline.
 
-On CloudHub 2.0, a POM that has `<properties>` or `<secureProperties>` replaces the whole set: per the documentation, a deployment then removes every property that is set only in Runtime Manager. Before you add one of these elements to a POM that has neither, ask which properties are set there and put all of them in the POM.
+On CloudHub 2.0, a POM that has `<properties>` replaces the whole set: per the documentation, a deployment then overrides every property that is set in Runtime Manager. The documentation does not say whether `<secureProperties>` does the same, and this was not measured, so expect it. Before you add one of these elements to a POM that has neither, ask which properties are set there and put all of them in the POM.
 
 ```xml
 <runtimeFabricDeployment>

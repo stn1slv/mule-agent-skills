@@ -215,6 +215,24 @@ def test_the_files_are_named_as_they_were_given(project, monkeypatch):
 
 
 @needs_java
+def test_a_file_outside_the_project_is_named_with_its_full_path(project, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mule_schema, "prepare", lambda _: None)
+    other = tmp_path / "other" / "b.xml"
+    other.parent.mkdir()
+    other.write_text(f'{HEAD}\n<flow name="a"><mail:send/></flow>\n</mule>\n', encoding="utf-8")
+    assert mule_schema.main(["check", str(other), "--project", str(project)]) == 1
+    findings = json.loads(capsys.readouterr().out)["findings"]
+    assert {finding["file"] for finding in findings} == {other.resolve().as_posix()}
+
+
+@pytest.mark.parametrize(
+    ("end", "prefix"), [("core", ""), ("ee/core", "ee:"), ("mule-apikit", "apikit:"), ("email", "email:")]
+)
+def test_a_namespace_gets_the_prefix_that_projects_use(end, prefix):
+    assert mule_schema._prefix(NS + end) == prefix
+
+
+@needs_java
 def test_a_schema_of_another_vendor_is_not_judged(project):
     beans = "http://www.springframework.org/schema/beans"
     location = f"{beans} {beans}/spring-beans-current.xsd {NS}core {NS}core/current/mule.xsd"

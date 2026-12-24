@@ -75,4 +75,4 @@ In MUnit tests of an application, mock the SFTP operations with `mock-when`, mat
 
 ## File connector
 
-The File connector has the same listener settings for a local or mounted folder. The notes above were measured with SFTP 2.x only. Do not assume that `file:list`, or `sftp:list` of SFTP connector 1.x, also gives paths instead of content: check what it returns. The `file:read` stream note in [flows-and-properties.md](flows-and-properties.md) was measured with File connector 1.5.7. Measure a File behaviour your flow depends on before you rely on it.
+The File connector has the same listener settings for a local or mounted folder, except the watermark: `file:listener` takes `watermarkMode` (`DISABLED`, `MODIFIED_TIMESTAMP` or `CREATED_TIMESTAMP`) and has no `watermarkEnabled` (schema of File 1.5.7). The notes above were measured with SFTP 2.x only. Do not assume that `file:list`, or `sftp:list` of SFTP connector 1.x, also gives paths instead of content: check what it returns. The `file:read` stream note in [flows-and-properties.md](flows-and-properties.md) was measured with File connector 1.5.7. Measure a File behaviour your flow depends on before you rely on it.
