@@ -1008,7 +1008,7 @@ def test_offline_names_the_versions_in_the_local_repository(tmp_path, monkeypatc
     (module / "2.6.0").mkdir()  # the pom and a jar without the classifier: not the artifact Maven needs
     (module / "2.6.0" / "mule-json-module-2.6.0.pom").write_text("<project/>")
     (module / "2.6.0" / "mule-json-module-2.6.0.jar").write_bytes(b"")
-    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
     kind, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert kind == "environment"
     hint = "The local repository has org.mule.modules:mule-json-module in versions 2.5.11, 2.5.4, 2.4.2, not 2.5.3"
@@ -1017,7 +1017,7 @@ def test_offline_names_the_versions_in_the_local_repository(tmp_path, monkeypatc
 
 
 def test_offline_with_no_local_version_says_to_check_the_coordinates(tmp_path, monkeypatch):
-    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert "has no version of org.mule.modules:mule-json-module; check its group and name" in finding.message
 
@@ -1026,7 +1026,7 @@ def test_offline_with_the_artifact_in_another_group_names_that_group(tmp_path, m
     folder = tmp_path / "com" / "mulesoft" / "modules" / "mule-json-module" / "2.5.4"
     folder.mkdir(parents=True)
     (folder / "mule-json-module-2.5.4-mule-plugin.jar").write_bytes(b"")
-    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert (
         "has no version of org.mule.modules:mule-json-module, but it has com.mulesoft.modules:mule-json-module in "
@@ -1043,7 +1043,7 @@ def test_offline_with_the_wanted_version_names_the_recorded_repository(tmp_path,
         "mule-json-module-2.5.3.pom>anypoint-exchange-v2=\n"
         "mule-json-module-2.5.3-mule-plugin.jar>anypoint-exchange-v2=\n"
     )
-    monkeypatch.setattr(mule_validate, "_local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert (
         "The local repository has org.mule.modules:mule-json-module:2.5.3, downloaded through the repository "
@@ -1121,16 +1121,3 @@ def test_java_versions_that_the_plugin_rejects_point_to_the_artifact_file(declar
     status, [finding] = mule_validate.classify_failure(output, "3.9.16")
     assert (status, finding.file) == ("errors", "mule-artifact.json")
     assert all(text in finding.message for text in expected)
-
-
-@pytest.mark.parametrize(
-    ("options", "path"),
-    [
-        (r"-Xmx1g -Dmaven.repo.local=C:\Users\me\m2", r"C:\Users\me\m2"),
-        (r"-Dmaven.repo.local=C:\Users\O'Brien\m2 -Xmx1g", r"C:\Users\O'Brien\m2"),
-        (r'"-Dmaven.repo.local=C:\my repo\m2"', r"C:\my repo\m2"),
-        (r'-Dmaven.repo.local="\\server\my share\m2"', r"\\server\my share\m2"),
-    ],
-)
-def test_a_repository_path_in_maven_opts_on_windows(options, path):
-    assert f"-Dmaven.repo.local={path}" in mule_validate._split_options(options, windows=True)

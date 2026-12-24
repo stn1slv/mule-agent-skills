@@ -178,9 +178,9 @@ from pathlib import Path
 from typing import Any
 
 import conventions
-from mule_lint import _local_file, _local_repository, _pom_walk, read_property_keys
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
+from project_files import local_file, local_repository, pom_walk, read_property_keys
 
 CHECK = "project-check"
 CORE = "{http://www.mulesoft.org/schema/mule/core}"
@@ -601,7 +601,7 @@ def _configs(project: Path) -> list[tuple[Path, ET.Element]]:
     while index < len(found):  # imported files can import other files
         for element in found[index][1].iter(CORE + "import"):
             name = element.get("file", "")
-            local = None if not name or "${" in name else _local_file(project, (resources, mule), name)
+            local = None if not name or "${" in name else local_file(project, (resources, mule), name)
             if local is None or local.resolve() in seen:
                 continue
             seen.add(local.resolve())
@@ -1009,7 +1009,7 @@ def _external_imports(project: Path, configs: list[tuple[Path, ET.Element]]) -> 
     """True when a configuration file imports a file that is not in the project, such as one from a library."""
     folders = (project / "src" / "main" / "resources", project / "src" / "main" / "mule")
     return any(
-        not name or "${" in name or _local_file(project, folders, name) is None
+        not name or "${" in name or local_file(project, folders, name) is None
         for _, root in configs
         for name in (e.get("file", "") for e in root.iter(CORE + "import"))
     )
@@ -1695,7 +1695,7 @@ def check_artifact(project: Path) -> list[Finding]:
 def _munit_in_parents(project: Path) -> bool | None:
     """Whether a parent POM declares the munit-maven-plugin (in plugins or pluginManagement); None when a parent
     is neither next to the project nor in the local Maven repository."""
-    chain, missing = _pom_walk(project / "pom.xml", _local_repository())
+    chain, missing = pom_walk(project / "pom.xml", local_repository())
     for parent in chain[1:]:
         if any(plugin.findtext(POM + "artifactId") == "munit-maven-plugin" for plugin in parent.iter(POM + "plugin")):
             return True

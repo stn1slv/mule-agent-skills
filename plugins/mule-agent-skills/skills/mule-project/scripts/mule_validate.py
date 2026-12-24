@@ -70,7 +70,6 @@ import contextlib
 import difflib
 import json
 import re
-import shlex
 import shutil
 import struct
 import subprocess
@@ -80,6 +79,8 @@ import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+from project_files import local_repository
 
 CHECK = "mule-validate"
 # Where select_maven() looks for a Maven 3.9 when mvn on PATH is missing or too new.
@@ -534,22 +535,6 @@ def _repository_hint(output: str) -> str:
     return "".join(hints)
 
 
-def _split_options(options: str, *, windows: bool) -> list[str]:
-    """The options of MAVEN_OPTS. On Windows only " is a quote, and a backslash is part of a path."""
-    if not windows:
-        return shlex.split(options)
-    return [option.replace('"', "") for option in re.findall(r'(?:"[^"]*"|[^\s"])+', options)]
-
-
-def _local_repository() -> Path:
-    """Maven's local repository: -Dmaven.repo.local in MAVEN_OPTS, else ~/.m2/repository."""
-    with contextlib.suppress(ValueError):  # unbalanced quotes
-        for option in _split_options(os.environ.get("MAVEN_OPTS", ""), windows=os.name == "nt"):
-            if option.startswith("-Dmaven.repo.local="):
-                return Path(option.split("=", 1)[1]).expanduser()
-    return Path.home() / ".m2" / "repository"
-
-
 def _local_versions(group: str, artifact: str, extension: str, classifier: str | None) -> list[str]:
     """The versions of an artifact whose exact file (same type and classifier) is in the local repository.
 
@@ -558,7 +543,7 @@ def _local_versions(group: str, artifact: str, extension: str, classifier: str |
     """
     if ".." in group.split(".") or artifact in (".", ".."):
         return []
-    folder = _local_repository().joinpath(*group.split("."), artifact)
+    folder = local_repository().joinpath(*group.split("."), artifact)
     suffix = f"-{classifier}.{extension}" if classifier else f".{extension}"
     found: list[str] = []
     with contextlib.suppress(OSError):
@@ -576,7 +561,7 @@ def _version_key(version: str) -> tuple[tuple[int, ...], int, str]:
 def _recorded_repositories(group: str, artifact: str, version: str, file: str) -> list[str]:
     """The repository ids that Maven recorded for a file in _remote.repositories ("file>id=" lines)."""
     return _recorded_ids(
-        _local_repository().joinpath(*group.split("."), artifact, version, "_remote.repositories"), file
+        local_repository().joinpath(*group.split("."), artifact, version, "_remote.repositories"), file
     )
 
 
@@ -874,9 +859,7 @@ def _known_types(namespace: str, dependencies: list[Dependency]) -> list[str]:
         core = re.sub(r"^mule4?-|-(connector|module|extension)$", "", artifact)
         if core != wanted or ".." in group.split(".") or not version:
             continue
-        jar = _local_repository().joinpath(
-            *group.split("."), artifact, version, f"{artifact}-{version}-mule-plugin.jar"
-        )
+        jar = local_repository().joinpath(*group.split("."), artifact, version, f"{artifact}-{version}-mule-plugin.jar")
         return _error_enums(jar)
     return []
 

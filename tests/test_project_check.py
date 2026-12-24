@@ -1481,7 +1481,7 @@ def test_start_declares_the_munit_plugin_of_a_parent_pom_and_keeps_the_parent(tm
 
 
 def test_start_with_a_parent_pom_that_is_not_there_is_a_usage_error(tmp_path, monkeypatch):
-    monkeypatch.setattr(project_check, "_local_repository", lambda: tmp_path / "empty-repository")
+    monkeypatch.setattr(project_check, "local_repository", lambda: tmp_path / "empty-repository")
     root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
     with pytest.raises(project_check.UsageError, match="parent POM is neither next to the project"):
         project_check.check(root, starts=["prod"], maven=["mvn"])

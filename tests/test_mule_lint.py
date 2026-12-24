@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import mule_lint
+import project_files
 import pytest
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -283,7 +284,7 @@ def test_the_projects_own_dependencies_come_before_the_parents(project, tmp_path
         "<dependencies><dependency><groupId>com.example</groupId><artifactId>from-project</artifactId>"
         "<version>1.0.0</version></dependency></dependencies></project>",
     )
-    assert [jar.name for jar in mule_lint.dependency_jars(project)] == [
+    assert [jar.name for jar in project_files.dependency_jars(project)] == [
         "from-project-1.0.0.jar",
         "from-parent-1.0.0.jar",
     ]
@@ -660,7 +661,7 @@ def test_an_empty_relative_path_skips_the_parent_folder_and_a_cycle_stops(projec
             "<relativePath>.</relativePath></parent><artifactId>app</artifactId>"
         ),
     )
-    assert mule_lint.dependency_modules(project) == set()
+    assert project_files.dependency_modules(project) == set()
 
 
 def test_only_dataweave_element_text_is_read_as_dataweave(project):
@@ -1627,11 +1628,11 @@ def test_a_config_ref_placeholder_counts_as_every_configuration_it_can_name(proj
 
 
 def test_property_values_follow_java_rules():
-    assert mule_lint._property_entry("a.b\\ c = x\\ty ") == ("a.b c", "x\ty ")
-    assert mule_lint._property_entry("key:value") == ("key", "value")
-    assert mule_lint._property_entry("key value") == ("key", "value")
-    assert mule_lint._property_entry("k\\u0041 = \\u0042\\\\") == ("kA", "B\\")
-    assert mule_lint._property_entry("empty") == ("empty", "")
+    assert project_files._property_entry("a.b\\ c = x\\ty ") == ("a.b c", "x\ty ")
+    assert project_files._property_entry("key:value") == ("key", "value")
+    assert project_files._property_entry("key value") == ("key", "value")
+    assert project_files._property_entry("k\\u0041 = \\u0042\\\\") == ("kA", "B\\")
+    assert project_files._property_entry("empty") == ("empty", "")
 
 
 def test_an_unknown_name_in_a_config_ref_placeholder_is_not_hidden_by_a_safe_one(project):
@@ -1854,7 +1855,7 @@ def test_a_parent_that_was_not_looked_for_is_not_missing(project, tmp_path, monk
         f'<project xmlns="http://maven.apache.org/POM/4.0.0"><parent>{parent}</parent>'
         "<groupId>com.example</groupId><artifactId>app</artifactId><version>1</version></project>",
     )
-    assert mule_lint.missing_parent(project) is None
+    assert project_files.missing_parent(project) is None
 
 
 def test_one_module_unknown_because_the_parent_is_missing_is_named_in_the_singular(project, tmp_path, monkeypatch):
@@ -2522,7 +2523,7 @@ def test_a_mock_for_two_targets_names_both(project):
     ],
 )
 def test_a_repository_path_in_maven_opts_on_windows(options, path):
-    assert f"-Dmaven.repo.local={path}" in mule_lint._split_options(options, windows=True)
+    assert f"-Dmaven.repo.local={path}" in project_files.split_options(options, windows=True)
 
 
 def test_errors_come_before_warnings(project):
