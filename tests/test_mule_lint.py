@@ -81,6 +81,39 @@ def test_broken_xml_is_an_error(project, body, message):
     assert finding["column"] is not None
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param(
+            '<flow name="a">\n<logger doc:name="Log"/></flow>',
+            "unbound prefix 'doc'. Declare "
+            'xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" on the root element',
+            id="doc attribute",
+        ),
+        pytest.param(
+            '<flow name="a">\n<vm:publish doc:name="Send"/></flow>',
+            "unbound prefix 'vm'. Declare xmlns:vm and its schema location on the root element",
+            id="element before its attribute",
+        ),
+        pytest.param(
+            '<flow name="a"><vm:x xmlns:vm="urn:vm"/>\n<vm:publish/></flow>',
+            "unbound prefix 'vm'. Declare xmlns:vm and its schema location on the root element",
+            id="declared only on another element",
+        ),
+        pytest.param(
+            '<flow name="a">\n<xmlns:a/><logger doc:name="Log"/></flow>',
+            "unbound prefix",
+            id="a prefix that cannot be declared, before another one",
+        ),
+    ],
+)
+def test_an_unbound_prefix_is_named_with_its_declaration(project, body, expected):
+    config(project, body)
+    [finding] = mule_lint.lint(project)["findings"]
+    assert finding["message"] == f"Not well-formed XML: {expected}"
+    assert finding["line"] == 3
+
+
 def test_a_doctype_is_not_analysed(project):
     write(project, "src/main/mule/extra.xml", '<!DOCTYPE mule [<!ENTITY a "b">]>\n<mule/>\n')
     result = mule_lint.lint(project)

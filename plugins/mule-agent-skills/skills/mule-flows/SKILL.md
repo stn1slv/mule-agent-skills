@@ -39,6 +39,7 @@ Read `pom.xml` (connector versions, MUnit configuration, system properties for t
 
 - Reuse the global elements that exist. Before you add a configuration, check whether one with the same purpose is there, usually in the global configuration file named in the conventions.
 - Keep the names the project uses. Flow names that an APIkit router or a test refers to must not change.
+- The first `doc:name` in a file needs `xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"` on `<mule>`.
 - Change `pom.xml`, `mule-artifact.json`, the API specification and existing tests only when the task asks for it.
 - When `src/test/munit` has tests, run them now with the MUnit check of Step 4, before you change any file and before any `dw_run.py` call. Note which tests pass. A test that passes here and fails later shows a break that your change caused. When some tests fail already, or the run cannot finish, note that, go on, and report it in your answer; fix those failures only when the task asks for it.
 - In an existing application, run the lint of Step 4 now too and note its errors, for the same reason.
