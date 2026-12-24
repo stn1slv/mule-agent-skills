@@ -93,12 +93,13 @@ cheap to find before Maven runs:
   condition is always false (``!=``: always true). ``~=``, ``as String`` and
   other paths, such as ``payload.statusCode``, are not reported.
 
-- ``infix-precedence``: ``contains``, ``startsWith``, ``endsWith`` or
-  ``matches`` written between two operands, whose right operand runs into an
-  ``and`` or ``or`` that is not inside parentheses, such as
-  ``payload.tags contains "a" and vars.ok``. Error: the call takes the
-  ``and`` and what follows as its operand, so the expression fails or, with a
-  Boolean operand, gives a wrong value (measured on Mule 4.9.9).
+- ``infix-precedence``: ``contains``, ``startsWith``, ``endsWith``,
+  ``matches`` or ``mod`` written between two operands, with an ``and``, ``or``
+  or ``not`` beside it that is not inside parentheses, such as
+  ``payload.tags contains "a" and vars.ok`` or ``vars.ok and vars.t matches
+  /a/``; for ``mod`` also a comparison or a calculation, such as ``vars.n mod
+  2 == 0``. Error: the call takes all of it as its operand, so the expression
+  fails or gives a wrong value (measured on Mule 4.9.9 and 4.9.22).
 
 - ``error-mapping-any``: an ``error-mapping`` without ``sourceType`` (or with
   an empty one). Warning: the mapping then takes every error of the operation
@@ -2144,8 +2145,11 @@ _LOGICAL = re.compile(r"\b(?P<op>and|or)\b(?!\s*:)")
 _NOT_INFIX_AFTER = re.compile(r"\s*(?:!=|~=|[<>=:])")
 
 
-def _infix_logical(text: str) -> list[tuple[int, str, str]]:
-    """(position, call name, operator) for each infix call whose right operand runs into an "and" or "or"."""
+_Call = tuple[int, str, str, int]  # position of the call, its name, the operator beside it and its position
+
+
+def _infix_logical(text: str) -> list[_Call]:
+    """Each infix call whose right operand runs into an "and" or "or"."""
     masked, with_strings = _mask(text), _mask(text, keep_strings=True)
     found = []
     for match in _INFIX.finditer(masked):
@@ -2170,22 +2174,126 @@ def _infix_logical(text: str) -> list[tuple[int, str, str]]:
                 logical = _LOGICAL.match(masked, index)
                 if logical and (index == 0 or not (masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&")):
                     if text[match.end() : index].strip():  # a right operand stands before the and / or
-                        found.append((match.start(), match.group("name"), logical.group("op")))
+                        found.append((match.start(), match.group("name"), logical.group("op"), index))
                     break
             index += 1
     return found
 
 
+# Where the left operand of an infix call starts, scanning backwards at one nesting level.
+_LEFT_STOPS = re.compile(
+    r"(?:,|;|->|---|(?<![=!<>~])=(?!=)|(?<!:):(?!:)|(?<![\w.$@#])(?:if|else|var|fun|do|case|match|unless|otherwise|default))$"
+)
+_LEFT_LOGICAL = re.compile(r"(?<![\w.$@#])(?:and|or|not)$")
+_MOD = re.compile(r"(?<![\w.$@#:])mod\b(?!\s*[(:.])")
+_BEFORE_MOD = re.compile(r"(?:(?<=[\w)\]\s])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
+_AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|\+(?!\+)|\*|/|-(?![->])")
+
+
+def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, int] | None:
+    """The "and", "or" or "not" at the same level before an infix call: DataWeave takes it into the left operand. For
+    mod also a "+", a "-" or a comparison (calculation)."""
+    depth, index = 0, position - 1
+    while index >= 0:
+        char = masked[index]
+        if char in ")]}":
+            depth += 1
+        elif char in "([{":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0 and not char.isspace():
+            before, after = masked[max(0, index - 12) : index + 1], masked[index + 1 : index + 2]
+            if char.isalpha() and (after.isalnum() or after in ("_", "$", ":")):
+                index -= 1
+                continue  # inside a longer name, or a key
+            if logical := _LEFT_LOGICAL.search(before):
+                return logical.group(0), logical.start() + max(0, index - 12)
+            if calculation and (operator := _BEFORE_MOD.search(before)) and after != ">":
+                return operator.group(0), operator.start() + max(0, index - 12)
+            if _LEFT_STOPS.search(before) and not (char in "=:" and after == char):
+                return None
+        index -= 1
+    return None
+
+
+def _mod_right(text: str) -> list[_Call]:
+    """Each infix mod whose right operand runs into a comparison, a calculation, an "and" or an "or"."""
+    masked, with_strings = _mask(text), _mask(text, keep_strings=True)
+    found = []
+    for match in _MOD.finditer(masked):
+        before = with_strings[: match.start()].rstrip()
+        previous = re.search(r"(\w+)$", before)
+        if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
+            continue
+        depth, index = 0, match.end()
+        while index < len(masked):
+            char = masked[index]
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0:
+                if _ENDS.match(masked, index):
+                    break
+                operator = _AFTER_MOD.match(masked, index) or _LOGICAL.match(masked, index)
+                if operator and masked[match.end() : index].strip():
+                    found.append((match.start(), "mod", operator.group(0), index))
+                    break
+            index += 1
+    return found
+
+
+def _infix_left(text: str) -> list[_Call]:
+    """Each infix call whose left operand takes the operator before it."""
+    masked, with_strings = _mask(text), _mask(text, keep_strings=True)
+    found = []
+    for match in sorted([*_INFIX.finditer(masked), *_MOD.finditer(masked)], key=lambda m: m.start()):
+        before = with_strings[: match.start()].rstrip()
+        previous = re.search(r"(\w+)$", before)
+        if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
+            continue
+        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+            continue
+        name = match.group(0).strip()
+        operator = _left_operator(masked, match.start(), name == "mod")
+        if operator:
+            found.append((match.start(), name, *operator))
+    return found
+
+
 def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Finding]:
-    """An infix call such as contains whose right operand runs into "and" or "or" without parentheses."""
+    """An infix call such as contains or mod, without parentheses, whose operands take an operator beside the call."""
     findings = []
     for file, text, first in _dataweave_sources(configs, project):
-        for position, name, op in _infix_logical(text):
+        right = [*_infix_logical(text), *_mod_right(text)]
+        reported = {position for position, *_ in right} | {operator for *_, operator in right}
+        for position, name, op, operator in _infix_left(text):
+            if position in reported or operator in reported:
+                continue  # one finding for a call, and one for an operator between two calls
+            call = f"not (a {name} b)" if op == "not" else f"a {op} (b {name} c)"
+            message = (
+                f"'{op} ... {name}': in DataWeave the left operand of {name} starts at the beginning of the "
+                f"expression, so it takes the '{op}' too. Measured on Mule 4.9.22: 'true and \"abc\" matches /a.*/' "
+                "fails (\"Cannot coerce String (abc) to Boolean\"), and '1 + 7 mod 4' is 0. Put parentheses around the "
+                f"call: {call}."
+            )
+            line = first + text.count("\n", 0, position)
+            findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
+        for position, name, op, _ in right:
+            measured = (
+                "Measured on Mule 4.9.22: '7 mod 2 == 1' fails (\"You called the function 'mod' with these "
+                "arguments\"), and '7 mod 4 + 1' is 2"
+                if name == "mod"
+                else 'Measured on Mule 4.9.9: \'["a"] contains "a" and false\' fails ("Cannot coerce String (a) to '
+                'Boolean"), and with a Boolean operand the result is wrong without an error'
+            )
             message = (
                 f"'{name} ... {op}': in DataWeave the right operand of {name} runs to the end of the expression, "
-                f'so it takes the \'{op}\' and what follows. Measured on Mule 4.9.9: \'["a"] contains "a" and '
-                'false\' fails ("Cannot coerce String (a) to Boolean"), and with a Boolean operand the result is '
-                f"wrong without an error. Put parentheses around the call: (a {name} b) {op} c."
+                f"so it takes the '{op}' and what follows. {measured}. Put parentheses around the call: "
+                f"(a {name} b) {op} c."
             )
             line = first + text.count("\n", 0, position)
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))

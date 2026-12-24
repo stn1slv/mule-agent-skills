@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="infix-suite"/>
+  <munit:test name="t-and-matches">
+    <munit:execution><flow-ref name="and-matches"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-and-matches-false">
+    <munit:execution><flow-ref name="and-matches-false"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-and-contains-list">
+    <munit:execution><flow-ref name="and-contains-list"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-or-contains">
+    <munit:execution><flow-ref name="or-contains"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-and-startsWith">
+    <munit:execution><flow-ref name="and-startsWith"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-is-and-matches">
+    <munit:execution><flow-ref name="is-and-matches"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-not-contains">
+    <munit:execution><flow-ref name="not-contains"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-not-word-matches">
+    <munit:execution><flow-ref name="not-word-matches"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-eq-left">
+    <munit:execution><flow-ref name="eq-left"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-and-parens">
+    <munit:execution><flow-ref name="and-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-function-form">
+    <munit:execution><flow-ref name="function-form"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mod-eq">
+    <munit:execution><flow-ref name="mod-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mod-eq-parens">
+    <munit:execution><flow-ref name="mod-eq-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mod-plus">
+    <munit:execution><flow-ref name="mod-plus"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-plus-mod">
+    <munit:execution><flow-ref name="plus-mod"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['0']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-times-mod">
+    <munit:execution><flow-ref name="times-mod"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-and-mod-eq">
+    <munit:execution><flow-ref name="and-mod-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-and-mod-parens">
+    <munit:execution><flow-ref name="and-mod-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-gt-left">
+    <munit:execution><flow-ref name="gt-left"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-plusplus-left">
+    <munit:execution><flow-ref name="plusplus-left"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-left">
+    <munit:execution><flow-ref name="default-left"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-filter-and">
+    <munit:execution><flow-ref name="filter-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-sizeOf-eq-splitBy">
+    <munit:execution><flow-ref name="sizeOf-eq-splitBy"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-eq-contains-right">
+    <munit:execution><flow-ref name="eq-contains-right"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-if-cond">
+    <munit:execution><flow-ref name="if-cond"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-map-then-joinBy">
+    <munit:execution><flow-ref name="map-then-joinBy"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;A,B&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-eq-mod">
+    <munit:execution><flow-ref name="eq-mod"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-gt-mod">
+    <munit:execution><flow-ref name="gt-mod"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-minus-mod">
+    <munit:execution><flow-ref name="minus-mod"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mod-times">
+    <munit:execution><flow-ref name="mod-times"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['7']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mod-lt">
+    <munit:execution><flow-ref name="mod-lt"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['fails']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-contains-eq">
+    <munit:execution><flow-ref name="contains-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-matches-in-if-and">
+    <munit:execution><flow-ref name="matches-in-if-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-to-and">
+    <munit:execution><flow-ref name="to-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+</mule>

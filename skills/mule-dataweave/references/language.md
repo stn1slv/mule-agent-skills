@@ -65,7 +65,16 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
   | `[1, 2, 3] map (n) -> {v: n} filter ($.v > 1)` | fails: "You called the function 'filter' with these arguments: 1: Object" (the `filter` is inside the lambda) |
   | `([1, 2, 3] map (n) -> {v: n}) filter ($.v > 1)` | `[{"v": 2}, {"v": 3}]` |
 
-  `startsWith`, `endsWith` and `matches` between two operands behave like `contains`: measured, each one failed with an `and` or `or` after its right operand, also when that operand was a call such as `trim(vars.t)`. `mule_lint.py` reports these (`infix-precedence`).
+  `startsWith`, `endsWith` and `matches` between two operands behave like `contains`: measured, each one failed with an `and` or `or` after its right operand, also when that operand was a call such as `trim(vars.t)`. The left operand runs in the same way to the start of the expression, and `mod` behaves like them. Measured on Mule 4.9.22, with `t` = `"abc"` and `n` = 7:
+
+  | Expression | Result |
+  |---|---|
+  | `t is String and t matches /a.*/` | fails: "Cannot coerce String (abc) to Boolean" (`matches` takes `t is String and t`) |
+  | `not t contains "z"` | fails: `contains` takes `not t` |
+  | `n mod 2 == 1` | fails: `mod` takes `2 == 1` |
+  | `1 + n mod 4` and `n mod 4 + 1` | `0` and `2`, without an error; with parentheses, `1 + (n mod 4)` is `4` |
+
+  Put parentheses around each such call: `(t is String) and (t matches /a.*/)`, `(n mod 2) == 1`. The form `contains(t, "b")` needs none. `mule_lint.py` reports these (`infix-precedence`).
 
 ## Objects
 

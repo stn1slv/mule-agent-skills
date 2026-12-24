@@ -1,0 +1,6 @@
+{
+  "description": "DataWeave on Mule 4.9.22: contains, startsWith, matches and mod between two operands take everything beside them at the same level, on the left and on the right; with parentheses or in the form contains(a, b) they do not.",
+  "claims": ["skills/mule-dataweave/references/language.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

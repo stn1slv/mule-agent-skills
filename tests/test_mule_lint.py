@@ -2005,6 +2005,59 @@ def test_a_soap_address_with_a_scheme_in_capital_letters_is_an_error(project, ad
         assert f"Write {reported.lower()}://" in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("vars.ok and vars.t matches /a.*/", "'and ... matches'"),
+        ("vars.t is String and vars.t matches /a.*/", "'and ... matches'"),
+        ("vars.n > 3 or vars.l contains 'a'", "'or ... contains'"),
+        ("not vars.t startsWith 'z'", "not (a startsWith b)"),
+        ("if (vars.n == 7 and vars.t contains 'b') 1 else 2", "'and ... contains'"),
+        ("vars.n mod 2 == 0", "(a mod b) == c"),
+        ("vars.n mod 4 + 1", "(a mod b) + c"),
+        ("1 + vars.n mod 4", "a + (b mod c)"),
+        ("9 > vars.n mod 4", "a > (b mod c)"),
+        ("vars.ok and vars.n mod 2 == 1", "(a mod b) == c"),
+    ],
+)
+def test_an_operator_beside_an_infix_call_is_an_error(project, expression, expected):
+    escaped = expression.replace(">", "&gt;")
+    config(project, f'<flow name="f">\n<set-variable variableName="x" value="#[{escaped}]"/>\n</flow>')
+    [finding] = findings(project, "infix-precedence")
+    assert (finding["severity"], finding["line"]) == ("error", 3)
+    assert expected in finding["message"]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "vars.ok and (vars.t matches /a.*/)",
+        "vars.ok and contains(vars.t, 'b')",
+        "(vars.n mod 2) == 0",
+        "vars.n * 10 mod 4",
+        "vars.a default 'ab' contains 'b'",
+        "'x' ++ vars.t contains 'xa'",
+        "if (vars.a and vars.b) vars.t contains 'b' else false",
+        "if (vars.a) vars.b and vars.c else vars.t contains 'b'",
+        "{a: vars.a and vars.b, c: vars.t contains 'b'}",
+        "vars.list filter (item) -> item.t contains 'b'",
+        "%dw 2.0\nvar a = vars.a and vars.b\nvar c = vars.t contains 'b'\n---\nc",
+        "%dw 2.0\nvar a = vars.a and vars.b\n---\nvars.t contains 'b'",
+        "%dw 2.0\nfun f(n) = n - 1\n---\nf(vars.n) mod 2",
+        "vars.mod == 2 and vars.b",
+        "{mod: 1 + 2, and: vars.t contains 'b'}",
+        "mod(vars.n, 2) == 0",
+    ],
+)
+def test_infix_calls_that_stand_alone_are_not_reported(project, expression):
+    config(
+        project,
+        f'<flow name="f">\n<ee:transform><ee:message><ee:set-payload><![CDATA[{expression}]]></ee:set-payload>'
+        "</ee:message></ee:transform>\n</flow>",
+    )
+    assert not findings(project, "infix-precedence")
+
+
 def test_the_first_finding_of_a_rule_names_its_reference(project):
     body = (
         '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'
