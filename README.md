@@ -139,7 +139,7 @@ If you run Claude Code with Haiku and `--permission-mode dontAsk`, allow the com
 
 ### Installing Python
 
-The hooks try `python3`, `python` and `py` on the `PATH`, in that order.
+The hooks try `python3`, `python` and `py` on the `PATH`, in that order. The skills name `python3` and tell the agent to use `python` or `py -3` when it does not work.
 
 - **macOS:** the `python3` from the Xcode Command Line Tools is enough, or `brew install python@3.14`.
 - **Windows:** the built-in `python3` only opens the Microsoft Store. Run `winget install Python.Python.3.14` and open a new terminal.
