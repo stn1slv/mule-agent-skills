@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <db:config name="not-shared"><db:generic-connection url="jdbc:h2:mem:x" driverClassName="org.h2.Driver"/></db:config>
+  <flow name="read-not-shared">
+    <db:select config-ref="not-shared"><db:sql>SELECT 1 AS A</db:sql></db:select>
+  </flow>
+  <db:config name="dependency-of-shared"><db:generic-connection url="jdbc:derby:memory:x;create=true" driverClassName="org.apache.derby.iapi.jdbc.AutoloadedDriver"/></db:config>
+  <flow name="read-dependency-of-shared">
+    <db:select config-ref="dependency-of-shared"><db:sql>SELECT 1 AS A FROM SYSIBM.SYSDUMMY1</db:sql></db:select>
+  </flow>
+</mule>

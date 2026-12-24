@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="driver-library-suite"/>
+  <munit:test name="t-a-driver-that-is-only-a-dependency-is-not-loaded">
+    <munit:execution><try><flow-ref name="read-not-shared"/><error-handler><on-error-continue type="DB:CONNECTIVITY"><set-variable variableName="d" value="#[error.description]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.d contains &quot;Cannot load class 'org.h2.Driver'&quot;]" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-a-driver-in-a-dependency-of-a-shared-library-is-loaded">
+    <munit:execution><flow-ref name="read-dependency-of-shared"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload[0].A]" expected="#[1]"/></munit:validation>
+  </munit:test>
+</mule>

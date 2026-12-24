@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -1527,3 +1528,123 @@ def test_a_deployment_section_repeated_in_profiles_is_one_warning(tmp_path):
     files = {**ENVS, "pom.xml": pom, "mule-conventions.yaml": "version: 1\ndeployment:\n  target: cloudhub2\n"}
     result = project_check.check(project(tmp_path, files))
     assert len([f for f in result["findings"] if f["rule"] == "deployment-target"]) == 1
+
+
+DB_NS = 'xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"'
+DRIVER = "org.example.net.jdbc.Driver"
+
+
+def library(repository: Path, artifact: str, *entries: str, needs: str = "") -> None:
+    """A library of the group org.example.db with its POM in the local Maven repository."""
+    folder = repository / "org/example/db" / artifact / "1.0.0"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / f"{artifact}-1.0.0.jar", "w") as jar:
+        for entry in entries:
+            jar.writestr(entry, "")
+    (folder / f"{artifact}-1.0.0.pom").write_text(
+        f'<project xmlns="http://maven.apache.org/POM/4.0.0"><artifactId>{artifact}</artifactId>'
+        f"<dependencies>{needs}</dependencies></project>",
+        encoding="utf-8",
+    )
+
+
+def coordinates(element: str, artifact: str, more: str = "") -> str:
+    return f"<{element}><groupId>org.example.db</groupId><artifactId>{artifact}</artifactId>{more}</{element}>"
+
+
+def driver_findings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    needs: list[str],
+    shared: list[str],
+    connection: str = f'<db:generic-connection url="${{db.url}}" driverClassName="{DRIVER}"/>',
+    more: str = "",
+) -> list[dict[str, Any]]:
+    """Findings for a project whose local repository holds db-client, db-tools (the driver class) and db-all, which
+    depends on db-tools."""
+    repository = tmp_path / "repository"
+    library(repository, "db-client", "org/example/net/client/Driver.class")
+    library(repository, "db-tools", DRIVER.replace(".", "/") + ".class", "com/mysql/cj/jdbc/Driver.class")
+    library(repository, "db-all", needs=coordinates("dependency", "db-tools", "<version>1.0.0</version>"))
+    library(repository, "db-lost", needs=coordinates("dependency", "db-elsewhere", "<version>1.0.0</version>"))
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    listed = "".join(coordinates("sharedLibrary", name) for name in shared)
+    pom = (
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><build><plugins><plugin>'
+        f"<artifactId>mule-maven-plugin</artifactId><configuration><sharedLibraries>{listed}</sharedLibraries>{more}"
+        "</configuration></plugin></plugins></build><dependencies>"
+        + "".join(coordinates("dependency", name, "<version>1.0.0</version>") for name in needs)
+        + "</dependencies></project>"
+    )
+    config = f'<mule {DB_NS}>\n  <db:config name="d">\n    {connection}\n  </db:config>\n</mule>\n'
+    result = project_check.check(project(tmp_path, {"pom.xml": pom, "src/main/mule/global.xml": config}))
+    return [f for f in result["findings"] if f["rule"] == "driver-library"]
+
+
+@pytest.mark.parametrize(
+    ("needs", "shared", "expected"),
+    [
+        (["db-tools"], [], "lists no <sharedLibrary>. "),
+        (["db-client", "db-tools"], ["db-client"], "the listed libraries (db-client) do not hold it"),
+        (["db-client"], ["db-client"], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
+        (["db-client"], [], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
+        (["db-client", "db-tools"], ["db-client"], "db-tools holds it. List <sharedLibrary><groupId>org.example.db"),
+    ],
+)
+def test_a_driver_class_in_no_shared_library_is_an_error(tmp_path, monkeypatch, needs, shared, expected):
+    [finding] = driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared)
+    assert (finding["file"], finding["line"], finding["severity"]) == ("src/main/mule/global.xml", 3, "error")
+    assert expected in finding["message"]
+    assert DRIVER in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("needs", "shared", "more"),
+    [
+        pytest.param(["db-tools"], ["db-tools"], "", id="listed"),
+        pytest.param(["db-all"], ["db-all"], "", id="a dependency of a listed library holds it"),
+        pytest.param(["db-lost"], ["db-lost"], "", id="a dependency of a listed library is not local"),
+        pytest.param(["db-client"], ["db-client", "db-unknown"], "", id="a listed library is not local"),
+        pytest.param(["db-tools"], [], "<additionalPluginDependencies/>", id="given to the connector alone"),
+        pytest.param(["db-tools"], [], "<classifier>mule-domain</classifier>", id="a domain"),
+    ],
+)
+def test_a_driver_class_that_is_or_may_be_shared_is_not_reported(tmp_path, monkeypatch, needs, shared, more):
+    assert not driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared, more=more)
+
+
+@pytest.mark.parametrize(
+    ("connection", "reported"),
+    [
+        ('<db:my-sql-connection host="h" port="1" user="u" password="p"/>', True),
+        ('<db:generic-connection url="u" driverClassName="${db.driver}"/>', False),
+        ('<db:generic-connection url="u"/>', False),
+        ('<db:data-source-connection dataSourceRef="ds"/>', False),
+    ],
+)
+def test_the_driver_of_a_typed_connection_is_checked_and_an_unknown_one_is_not(
+    tmp_path, monkeypatch, connection, reported
+):
+    found = driver_findings(tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=connection)
+    assert [f["message"].split(" loads")[0] for f in found] == (["db:my-sql-connection"] if reported else [])
+
+
+@pytest.mark.parametrize("shared", [["db-tools"], ["db-all"]])
+def test_the_poms_of_a_driver_can_have_no_namespace(tmp_path, monkeypatch, shared):
+    original = Path.write_text
+
+    def without_namespace(path: Path, text: str, encoding: str) -> int:
+        return original(path, text.replace(' xmlns="http://maven.apache.org/POM/4.0.0"', ""), encoding=encoding)
+
+    monkeypatch.setattr(Path, "write_text", without_namespace)
+    assert not driver_findings(tmp_path, monkeypatch, needs=shared, shared=shared)
+    assert "xmlns" not in (tmp_path / "app" / "pom.xml").read_text(encoding="utf-8")
+
+
+def test_a_driver_is_reported_with_another_prefix_and_an_artifact_named_like_a_domain(tmp_path, monkeypatch):
+    connection = f'<x:generic-connection xmlns:x="http://www.mulesoft.org/schema/mule/db" driverClassName="{DRIVER}"/>'
+    [finding] = driver_findings(
+        tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=connection, more="<name>mule-domain-app</name>"
+    )
+    assert finding["line"] == 3
