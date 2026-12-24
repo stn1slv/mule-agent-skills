@@ -25,4 +25,18 @@
       <munit-tools:assert-equals actual="#[vars.n]" expected="#[0]"/>
     </munit:execution>
   </munit:test>
+  <munit:test name="email-restart-test-suite-retry-of-the-list" timeOut="60000">
+    <munit:execution>
+      <email:list-imap config-ref="imap-retry"/><set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::restart(p('smtp.port'), p('imap.port'))]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('INBOX', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <until-successful maxRetries="1" millisBetweenRetries="500">
+        <email:list-imap config-ref="imap-retry"/>
+      </until-successful>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.attachments.'c.txt' as String]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#['plain']"/>
+    </munit:execution>
+  </munit:test>
 </mule>

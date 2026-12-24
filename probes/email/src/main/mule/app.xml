@@ -6,6 +6,7 @@
   <email:smtp-config name="smtp-wrong-login" from="shop@example.com"><email:smtp-connection host="127.0.0.1" port="${smtp.port}" user="orders" password="wrong"/></email:smtp-config>
   <email:imap-config name="imap"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="secret-pw"></email:imap-connection></email:imap-config>
   <email:imap-config name="imap-peek"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="secret-pw"><email:properties><email:property key="mail.imap.peek" value="true"/></email:properties></email:imap-connection></email:imap-config>
+  <email:imap-config name="imap-retry"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="secret-pw"/></email:imap-config>
   <email:imap-config name="imap-no-idle"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="secret-pw"><pooling-profile maxIdle="0"/></email:imap-connection></email:imap-config>
   <email:imap-config name="imap-down"><email:imap-connection host="127.0.0.1" port="1" user="orders" password="secret-pw"></email:imap-connection></email:imap-config>
   <email:imap-config name="imap-wrong-login"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="wrong"></email:imap-connection></email:imap-config>

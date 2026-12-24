@@ -101,7 +101,11 @@ vars.rows]]></ee:set-variable>
 ## Connection
 
 - Connecting, reading and writing time out after 5 seconds each by default (schema: `connectionTimeout`, `readTimeout`, `writeTimeout`, `timeoutUnit`). Raise them for large attachments.
-- **A kept IMAP connection that the server has closed makes the next call fail.** Measured with a restart of the server: the next `email:list-imap` failed once with `EMAIL:ACCESSING_FOLDER`, also with `<reconnect>` inside the operation, and the call after it worked. Mail servers also close quiet connections, so a scheduler with long pauses can meet this. With `<pooling-profile maxIdle="0"/>` as a child of `email:imap-connection`, no connection was kept and the call after the restart worked. `email:send` worked after the restart without it (measured outside the probe).
+- **A kept IMAP connection that the server has closed makes the next call fail.** Measured with a restart of the server: the next `email:list-imap` failed once with `EMAIL:ACCESSING_FOLDER`, also with `<reconnect>` inside the operation, and the call after it worked. Mail servers also close quiet connections, so a scheduler with long pauses can meet this. Two ways out worked:
+  - `<until-successful maxRetries="1" millisBetweenRetries="500">` around `email:list-imap` alone, not around the loop.
+  - `<pooling-profile maxIdle="0"/>` as a child of `email:imap-connection`. No connection is kept, so each operation opens its own: a list and 10 moves took 11 connections instead of 2 (measured outside the probe). Use it for a few mails for each run only.
+
+  `email:send` worked after the restart without any of this (measured outside the probe).
 - `email:smtp-connection` and `email:imap-connection` use no TLS; `email:smtps-connection` and `email:imaps-connection` use TLS from the start. For a server that wants STARTTLS on port 587, set the connection properties `mail.smtp.starttls.enable` and `mail.smtp.starttls.required` to `true` (JavaMail documentation, not measured): without `required`, the login and the mail can go out unencrypted when the server does not offer it.
 
 ## Error types

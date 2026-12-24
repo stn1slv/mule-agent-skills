@@ -390,9 +390,9 @@
       <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('N3', 'From: a@example.com|Subject: single|MIME-Version: 1.0|Content-Type: text/csv; name=&quot;s.csv&quot;|Content-Disposition: attachment; filename=&quot;s.csv&quot;||id;n|1;2|')]"/>
       <email:list-imap config-ref="imap" mailboxFolder="N3"/>
       <foreach>
-        <set-variable variableName="a" value="#[[sizeOf(payload.attachments default {}), payload.body.^raw as String]]"/>
+        <set-variable variableName="a" value="#[[sizeOf(payload.attachments default {}), payload.body.^raw as String, payload.body, attributes.headers.'Content-Disposition' contains 's.csv', attributes.headers.'Content-Type' contains 's.csv']]"/>
       </foreach>
-      <munit-tools:assert-equals actual="#[[vars.a[0], trim(vars.a[1])]]" expected="#[[0, 'id;n\r\n1;2']]"/>
+      <munit-tools:assert-equals actual="#[[vars.a[0], trim(vars.a[1]), vars.a[2], vars.a[3], vars.a[4]]]" expected="#[[0, 'id;n\r\n1;2', [{'id;n': '1;2'}], true, true]]"/>
     </munit:execution>
   </munit:test>
   <munit:test name="email-test-suite-attachment-in-a-nested-part" timeOut="60000">
@@ -403,6 +403,21 @@
         <set-variable variableName="a" value="#[namesOf(payload.attachments default {}) map ($ as String)]"/>
       </foreach>
       <munit-tools:assert-equals actual="#[vars.a contains 'n.csv']" expected="#[false]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-no-idle-connection-reads-and-moves" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('I1done', '')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('I1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('I1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('I1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: three|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="a" value="#[[]]"/>
+      <email:list-imap config-ref="imap-no-idle" mailboxFolder="I1"/>
+      <foreach>
+        <set-variable variableName="a" value="#[vars.a ++ [payload.attachments.'c.txt' as String]]"/>
+        <email:move-to-folder config-ref="imap-no-idle" sourceFolder="I1" targetFolder="I1done" emailId="#[attributes.id]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[[vars.a, java!com::example::probe::Mail::look('I1'), java!com::example::probe::Mail::look('I1done')]]" expected="#[[['plain', 'plain', 'plain'], '[]', '[three seen, two seen, one seen]']]"/>
     </munit:execution>
   </munit:test>
 </mule>
