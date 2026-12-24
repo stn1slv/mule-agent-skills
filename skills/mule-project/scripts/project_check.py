@@ -125,6 +125,11 @@ global-property sets the environment property to it. It reports:
   configure, while it configures another one. Not reported for the default
   value, for "other", or when a configuration file is imported from outside
   the project.
+- driver-library (error): a Database connection loads a JDBC driver class that no
+  <sharedLibrary> of the mule-maven-plugin holds, nor a dependency of one. The
+  application starts, and the first database operation fails (measured on Mule
+  4.9.22). Not reported when a listed library or a parent POM is not in the
+  local Maven repository, with a domain, or with additionalPluginDependencies.
 - artifact (error or warning): mule-artifact.json that is not valid JSON, a
   "configs" list that names a missing file or leaves out a configuration file,
   a minMuleVersion higher than the runtimeVersion of the MUnit plugin in pom.xml
@@ -173,6 +178,7 @@ import re
 import secrets
 import shutil
 import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -180,7 +186,7 @@ from typing import Any
 import conventions
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
-from project_files import local_file, local_repository, pom_walk, read_property_keys
+from project_files import dependency_jars, local_file, local_repository, pom_walk, read_property_keys
 
 CHECK = "project-check"
 CORE = "{http://www.mulesoft.org/schema/mule/core}"
@@ -215,6 +221,13 @@ SECRET_SOURCES = {
     "aws-secrets-manager": ASM + "config",
 }
 POM = "{http://maven.apache.org/POM/4.0.0}"
+DB = "{http://www.mulesoft.org/schema/mule/db}"
+# The driver classes that a typed connection of the Database connector tries to load (read from connector 1.14.17).
+DRIVERS = {
+    DB + "my-sql-connection": ("com.mysql.jdbc.Driver", "com.mysql.cj.jdbc.Driver"),
+    DB + "mssql-connection": ("com.microsoft.sqlserver.jdbc.SQLServerDriver",),
+    DB + "oracle-connection": ("oracle.jdbc.driver.OracleDriver",),
+}
 # Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
 BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
 ENV_PLACEHOLDER = "${mule.env}"
@@ -1616,6 +1629,122 @@ def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]
     ]
 
 
+def _holds(jars: list[Path], entries: list[str]) -> Path | None:
+    """The first jar that holds one of the entries."""
+    for jar in jars:
+        try:
+            with zipfile.ZipFile(jar) as archive:
+                names = set(archive.namelist())
+        except (OSError, zipfile.BadZipFile):
+            continue
+        if not names.isdisjoint(entries):
+            return jar
+    return None
+
+
+def _coordinates(jar: Path) -> tuple[str, str]:
+    """groupId and artifactId of a jar in the local Maven repository."""
+    parts = jar.parent.parent.relative_to(local_repository()).parts
+    return ".".join(parts[:-1]), parts[-1]
+
+
+def _may_bring(listed: list[Path], entries: list[str]) -> bool:
+    """Whether a dependency of the listed jars may hold one of the entries. Mule loads those too (measured), in the
+    version that Maven chooses: here every local version counts, and an artifact that is not local may hold it."""
+    repository = local_repository()
+    queue = [jar.with_suffix(".pom") for jar in listed]
+    seen: set[tuple[str, str]] = set()
+    while queue:
+        chain, missing = pom_walk(queue.pop(), repository)
+        if missing or not chain:
+            return True
+        for root in chain:
+            for dependency in root.findall(f"{POM}dependencies/{POM}dependency"):
+                group, artifact, scope, optional = (
+                    (dependency.findtext(POM + name) or "").strip()
+                    for name in ("groupId", "artifactId", "scope", "optional")
+                )
+                if scope in ("test", "provided", "system") or optional == "true" or (group, artifact) in seen:
+                    continue
+                if "${" in group:  # such as ${project.groupId}
+                    return True
+                seen.add((group, artifact))
+                folder = repository.joinpath(*group.split("."), artifact)
+                jars = sorted(folder.glob(f"*/{artifact}-*.jar"))
+                if not jars or _holds(jars, entries):
+                    return True
+                queue += [pom for jar in jars if (pom := jar.with_suffix(".pom")).is_file()]
+    return False
+
+
+def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
+    """A Database connection whose JDBC driver class is in no library that the application shares with the connector."""
+    wanted: list[tuple[Path, str, tuple[str, ...]]] = []  # (file, element, driver classes)
+    for path, root in configs:
+        for element in root.iter():
+            name = str(element.tag)
+            driver = (element.get("driverClassName") or "").strip() if name == DB + "generic-connection" else ""
+            if name in DRIVERS or (driver and "${" not in driver and "#[" not in driver):
+                wanted.append((path, name.removeprefix(DB), DRIVERS.get(name) or (driver,)))
+    chain, missing = pom_walk(project / "pom.xml", local_repository())
+    if not wanted or missing or not chain:
+        return []
+    texts = [ET.tostring(root, encoding="unicode") for root in chain]
+    # A domain can hold the driver, and additionalPluginDependencies gives a library to one connector.
+    if any("mule-domain" in text or "additionalPluginDependencies" in text for text in texts):
+        return []
+    shared = {
+        tuple((library.findtext(POM + name) or "").strip() for name in ("groupId", "artifactId"))
+        for root in chain
+        for library in root.iter(POM + "sharedLibrary")
+    }
+    if any("${" in part for library in shared for part in library):
+        return []
+    jars = dependency_jars(project)
+    listed = [jar for jar in jars if _coordinates(jar) in shared]
+    if shared - {_coordinates(jar) for jar in listed}:
+        return []  # a library that is not in the local repository, or comes through another dependency
+    findings = []
+    for path, connection, classes in wanted:
+        entries = [name.replace(".", "/") + ".class" for name in classes]
+        if _holds(listed, entries) or (listed and _may_bring(listed, entries)):
+            continue
+        holder = _holds(jars, entries)
+        if holder is None:  # a library in several jars, such as the Derby client: look beside those of the project
+            beside = {jar.parent.parent.parent for jar in listed or jars if not jar.stem.endswith("-mule-plugin")}
+            holder = _holds([jar for folder in sorted(beside) for jar in sorted(folder.glob("*/*/*.jar"))], entries)
+        names = " or ".join(classes)
+        where = (
+            f"the listed libraries ({', '.join(sorted(a for _, a in shared))}) do not hold it"
+            if shared
+            else ("pom.xml lists no <sharedLibrary>")
+        )
+        if holder:
+            group, artifact = _coordinates(holder)
+            fix = (
+                f"{artifact} holds it. {'List' if holder in jars else 'Add it as a <dependency>, and list'} "
+                f"<sharedLibrary><groupId>{group}</groupId><artifactId>{artifact}</artifactId></sharedLibrary> "
+                "in the configuration of the mule-maven-plugin."
+            )
+        else:
+            fix = (
+                "Add the library that holds the class as a <dependency>, and list it as a <sharedLibrary> in the "
+                "configuration of the mule-maven-plugin."
+            )
+        findings.append(
+            Finding(
+                "error",
+                "driver-library",
+                f"db:{connection} loads the driver class {names}, but {where}. The application starts, and the first "
+                'database operation fails with DB:CONNECTIVITY ("Cannot load class"); a test that mocks the '
+                f"operation does not show it. {fix}",
+                path.relative_to(project).as_posix(),
+                _first_line(path, rf"<db:{connection}\b"),
+            )
+        )
+    return findings
+
+
 def check_artifact(project: Path) -> list[Finding]:
     path = project / "mule-artifact.json"
     if not path.is_file():
@@ -1824,7 +1953,7 @@ RULE_REFERENCES = (
     (("asm-",), "aws-secrets-manager.md"),
     (("secure-", "plain-secret"), "secure-properties.md"),
     (("env-", "yaml-"), "properties-and-environments.md"),
-    (("artifact", "deploy-"), "pom-and-artifact.md"),
+    (("artifact", "deploy-", "driver-"), "pom-and-artifact.md"),
 )
 
 
@@ -1862,6 +1991,7 @@ def check(
     findings += check_global_property_secrets(project, configs)
     findings += check_deployment_secrets(project)
     findings += check_deployment_target(project)
+    findings += check_drivers(project, configs)
     findings += check_artifact(project)
     _point_to_references(findings)
     if maven_error:

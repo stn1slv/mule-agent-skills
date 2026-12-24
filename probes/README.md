@@ -6,6 +6,7 @@ Each folder here is a small Mule 4 application whose MUnit tests measure a behav
 |---|---|---|
 | `object-store` | Object Store errors, default values, null values, `failIfPresent`, `os:clear`, a watermark kept on an empty run and on a failure | `munit_run.py` |
 | `batch` | accept policies, the default `maxFailedRecords`, aggregator sizes, variables in steps and `on-complete` | `munit_run.py` |
+| `driver-library` | a JDBC driver that is only a dependency is not found by the Database connector; one that is a dependency of a shared library is | `munit_run.py` |
 | `max-concurrency-placeholder` | mule-maven-plugin 4.3.0 stops the build on `maxConcurrency="${...}"`, and the finding names the file and line | `mule_validate.py` |
 | `missing-property` | with every flow initialised, a missing property stops the start, and the finding names the property | `munit_run.py --check-all-flows` |
 | `transform-variables` | a script of an `ee:transform` reads a variable that a sibling `ee:set-variable` sets: null or the old value, also with `default` and a conversion; a self-read, a swap and a later transform | `munit_run.py` |
