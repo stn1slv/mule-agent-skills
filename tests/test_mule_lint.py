@@ -1925,6 +1925,7 @@ def test_a_payload_that_is_only_a_json_text_is_a_warning(project):
     [
         "#[%dw 2.0\n---\nwrite({id: vars.id, name: 'a)'}, \"application/json\", {indent: false})]",
         "#[ write(vars.order, 'application/json') ]",
+        "#[write(read(vars.s, 'application/csv'), 'application/json')]",
     ],
 )
 def test_a_json_text_with_a_header_or_options_is_reported(project, expression):
@@ -1942,6 +1943,9 @@ def test_a_json_text_with_a_header_or_options_is_reported(project, expression):
         "#[write(payload, 'application/json') ++ write(vars.a, 'application/json')]",
         "#[{text: write(payload, 'application/json')}]",
         "#[write(payload, 'application/csv')]",
+        "#[write(read(vars.s, 'application/json'), 'application/xml')]",
+        "#[write(['x', 'application/json'], 'text/csv')]",
+        "#[write(payload)]",
         "#[payload]",
         "write(payload, 'application/json')",
     ],
