@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared" / "scripts"))
-import mule_lint
 import mule_schema
 import mule_validate
+import project_files
 
 NS = "http://www.mulesoft.org/schema/mule/"
 HEAD = (
@@ -72,7 +72,7 @@ needs_java = pytest.mark.skipif(shutil.which("javac") is None, reason="needs a J
 def project(tmp_path, monkeypatch):
     """An application with one connector, whose schemas are already there."""
     repository = tmp_path / "repository"
-    monkeypatch.setattr(mule_lint, "_local_repository", lambda: repository)
+    monkeypatch.setattr(project_files, "local_repository", lambda: repository)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     app = tmp_path / "app"
     (app / "src/main/mule").mkdir(parents=True)

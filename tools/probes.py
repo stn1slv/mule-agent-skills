@@ -85,6 +85,9 @@ def compare(spec: dict[str, Any], result: dict[str, Any]) -> list[str]:
     if result.get("status") != spec["status"]:
         problems.append(f"status {result.get('status')}, expected {spec['status']}")
     findings = result.get("findings") or []
+    if problems:  # a failure that comes only sometimes cannot be explained later without its message
+        errors = [finding for finding in findings if finding.get("severity") != "warning"]
+        problems += [" ".join(str(finding.get("message", "")).split())[:500] for finding in errors[:3]]
     texts = [f"{finding.get('message', '')} {finding.get('file') or ''}" for finding in findings]
     problems += [
         f"no finding names {text!r}" for text in spec.get("findings") or [] if not any(text in t for t in texts)

@@ -48,8 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import mule_lint
 import mule_validate
+import project_files
 
 CHECK = "mule-schema"
 HERE = Path(__file__).resolve().parent
@@ -87,9 +87,9 @@ def _version(text: str) -> tuple[int, ...]:
 
 def plugins(project: Path) -> list[Coordinates]:
     """The Mule plugins (connectors, modules, MUnit) of pom.xml that the local repository holds in one version."""
-    repository = mule_lint._local_repository()
+    repository = project_files.local_repository()
     found: dict[tuple[str, str], set[str]] = {}
-    for jar in mule_lint.dependency_jars(project):
+    for jar in project_files.dependency_jars(project):
         if jar.name.endswith("-mule-plugin.jar"):
             *group, artifact, version, _ = jar.relative_to(repository).parts
             found.setdefault((".".join(group), artifact), set()).add(version)
@@ -307,7 +307,7 @@ def _generate(
     needed: list[Coordinates], options: list[str], framework: _Framework, unpacked: tuple[Path, Path], out: Path
 ) -> dict[str, str]:
     """Write the schemas of the plugins into the folder; return the plugins that failed, with the reason."""
-    repository, tools = mule_lint._local_repository(), _tools()
+    repository, tools = project_files.local_repository(), _tools()
     arguments = tools / f"arguments-{os.getpid()}"
     with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
         words = [*options, str(HERE / "MuleSchemas.java"), part, *map(str, unpacked)]
@@ -345,7 +345,7 @@ def prepare(project: Path) -> None:
             return
         if not needed:
             raise SchemaError("pom.xml names no Mule plugin that is in the local Maven repository")
-        repository, tools = mule_lint._local_repository(), _tools()
+        repository, tools = project_files.local_repository(), _tools()
         framework = _framework(repository)
         with _lock(tools):  # sessions of other projects use the same folder
             jars = _class_path(tools, framework.plugin, repository)
@@ -879,7 +879,7 @@ def main(argv: list[str] | None = None) -> int:
         return _describe(project, args.names)
     files = [Path(name).resolve() for name in args.names] or configuration_files(project)
     found = check(project, files)
-    findings = [{"file": mule_lint._relative(project, f), "line": line, "message": text} for f, line, text in found]
+    findings = [{"file": f.relative_to(project).as_posix(), "line": line, "message": text} for f, line, text in found]
     result = {"check": CHECK, "status": "errors" if findings else "clean", "findings": findings}
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 1 if findings else 0
