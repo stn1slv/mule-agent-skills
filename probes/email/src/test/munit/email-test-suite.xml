@@ -16,30 +16,31 @@
       <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
       <email:list-imap config-ref="imap" mailboxFolder="A1"/>
       <foreach>
-        <set-variable variableName="a" value="#[[attributes.subject, attributes.fromAddresses, attributes.headers.'Message-ID', attributes.headers.'message-id', typeOf(attributes.id) as String, typeOf(attributes.receivedDate) as String, typeOf(attributes.sentDate) as String, payload.body]]"/>
+        <set-variable variableName="a" value="#[[attributes.subject, attributes.fromAddresses, attributes.headers.'Message-ID', attributes.headers.'message-id', typeOf(attributes.id) as String, typeOf(attributes.receivedDate) as String, typeOf(attributes.sentDate) as String, payload.body, payload.attributes]]"/>
       </foreach>
-      <munit-tools:assert-equals actual="#[vars.a]" expected="#[['one', ['&quot;Lab, A&quot; &lt;Lab@example.com&gt;'], '&lt;m1@example.com&gt;', null, 'String', 'LocalDateTime', 'LocalDateTime', 'hello']]"/>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#[['one', ['&quot;Lab, A&quot; &lt;Lab@example.com&gt;'], '&lt;m1@example.com&gt;', null, 'String', 'LocalDateTime', 'LocalDateTime', 'hello', null]]"/>
     </munit:execution>
   </munit:test>
   <munit:test name="email-test-suite-received-date-has-the-zone-of-the-jvm" timeOut="60000">
     <munit:execution>
-      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Date: Thu, 24 Dec 2026 08:00:00 +0100|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
       <email:list-imap config-ref="imap" mailboxFolder="A2"/>
       <foreach>
-        <set-variable variableName="a" value="#[{wrong: attributes.receivedDate as DateTime, right: attributes.receivedDate ++ (java!java::lang::String::valueOf(java!java::time::ZoneId::systemDefault()) as TimeZone)}]"/>
+        <set-variable variableName="a" value="#[{sent: attributes.sentDate as String, wrong: attributes.receivedDate as DateTime, right: attributes.receivedDate ++ (java!java::lang::String::valueOf(java!java::time::ZoneId::systemDefault()) as TimeZone)}]"/>
       </foreach>
       <munit-tools:assert-equals actual="#[round(((vars.a.wrong - now()) as Number {unit: &quot;seconds&quot;}) / 3600)]" expected="#[9]"/>
       <munit-tools:assert-equals actual="#[abs((vars.a.right - now()) as Number {unit: &quot;seconds&quot;}) &lt; 60]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[vars.a.sent]" expected="#['2026-12-24T16:00:00']"/>
     </munit:execution>
   </munit:test>
   <munit:test name="email-test-suite-attachment-types" timeOut="60000">
     <munit:execution>
-      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B|Content-Type: application/json|Content-Disposition: attachment; filename=&quot;b.json&quot;||{&quot;id&quot;: 7}|--B|Content-Type: application/vnd.ms-excel|Content-Disposition: attachment; filename=&quot;d.csv&quot;||id;n|1;2|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B|Content-Type: application/json|Content-Disposition: attachment; filename=&quot;b.json&quot;||{&quot;id&quot;: 7}|--B|Content-Type: application/xml|Content-Disposition: attachment; filename=&quot;e.xml&quot;||&lt;r&gt;&lt;i&gt;1&lt;/i&gt;&lt;/r&gt;|--B|Content-Type: application/vnd.ms-excel|Content-Disposition: attachment; filename=&quot;d.csv&quot;||id;n|1;2|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
       <email:list-imap config-ref="imap" mailboxFolder="A3"/>
       <foreach>
-        <set-variable variableName="a" value="#[[payload.attachments.'a.csv', payload.attachments.'b.json'.id, typeOf(payload.attachments.'d.csv') as String, payload.attachments.'d.csv' as String, payload.attachments.'c.txt', payload.attachments.'a.csv'.^raw as String, read(payload.attachments.'a.csv'.^raw, 'application/csv', {separator: ';'})]]"/>
+        <set-variable variableName="a" value="#[[payload.attachments.'e.xml'.r.i, payload.attachments.'a.csv', payload.attachments.'b.json'.id, typeOf(payload.attachments.'d.csv') as String, payload.attachments.'d.csv' as String, payload.attachments.'c.txt', payload.attachments.'a.csv'.^raw as String, read(payload.attachments.'a.csv'.^raw, 'application/csv', {separator: ';'})]]"/>
       </foreach>
-      <munit-tools:assert-equals actual="#[vars.a]" expected="#[[[{'id;n': '1;2'}], 7, 'Binary', 'id;n\r\n1;2', 'plain', 'id;n\r\n1;2', [{id: '1', n: '2'}]]]"/>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#[['1', [{'id;n': '1;2'}], 7, 'Binary', 'id;n\r\n1;2', 'plain', 'id;n\r\n1;2', [{id: '1', n: '2'}]]]"/>
     </munit:execution>
   </munit:test>
   <munit:test name="email-test-suite-csv-attachment-is-not-text" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
@@ -372,6 +373,16 @@
       <flow-ref name="read-mailbox"/>
       <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('R1 id;n\r\n1;2 true')]" expected="#[2]"/>
       <munit-tools:assert-equals actual="#[[java!com::example::probe::Mail::look('R1'), java!com::example::probe::Mail::look('R1done')]]" expected="#[['[bad seen]', '[two seen, one seen]']]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-example-send" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="to" value="orders@example.com,b@example.com"/>
+      <set-variable variableName="rows" value="#[[{id: 1, name: 'x'}]]"/>
+      <flow-ref name="send-report"/>
+      <set-variable variableName="got" value="#[java!com::example::probe::Mail::got('Daily report')]"/>
+      <munit-tools:assert-equals actual="#[['To: orders@example.com, b@example.com', 'From: shop@example.com', 'Auto-Submitted: auto-generated', 'Content-Type: text/plain; charset=UTF-8', 'Content-Type: text/csv; charset=UTF-8', 'filename=report.csv', 'aWQ7bmFtZQoxO3gK'] map (vars.got contains $)]" expected="#[[true, true, true, true, true, true, true]]"/>
+      <munit-tools:assert-equals actual="#[vars.got contains 'Cc:']" expected="#[false]"/>
     </munit:execution>
   </munit:test>
 </mule>

@@ -8,17 +8,17 @@ Measured with Email connector 1.8.0 on Mule 4.9.22 and 4.9.24 against a local Gr
 <email:list-imap config-ref="imap" mailboxFolder="INBOX"/>
 <foreach>
   <try>
+    <set-variable variableName="mailId" value="#[attributes.id]"/>
     <set-variable variableName="mail" value="#[output application/java --- {
-        id: attributes.id,
         subject: attributes.subject,
         receivedAt: attributes.receivedDate ++ (java!java::lang::String::valueOf(java!java::time::ZoneId::systemDefault()) as TimeZone),
         files: (payload.attachments default {}) pluck {name: $$ as String, content: $.^raw as Binary}
       }]"/>
     <flow-ref name="handle-mail"/>
-    <email:move-to-folder config-ref="imap" sourceFolder="INBOX" targetFolder="Done" emailId="#[vars.mail.id]"/>
+    <email:move-to-folder config-ref="imap" sourceFolder="INBOX" targetFolder="Done" emailId="#[vars.mailId]"/>
     <error-handler>
       <on-error-continue>
-        <logger level="ERROR" message="#['Mail ' ++ (vars.mail.id default '?') ++ ' stays in the inbox: ' ++ (error.description default '')]"/>
+        <logger level="ERROR" message="#['Mail ' ++ vars.mailId ++ ' stays in the inbox: ' ++ (error.description default '')]"/>
       </on-error-continue>
     </error-handler>
   </try>
@@ -42,7 +42,7 @@ Measured with Email connector 1.8.0 on Mule 4.9.22 and 4.9.24 against a local Gr
 - `attributes.fromAddresses` is a list and holds the display name: `"Lab, A" <Lab@example.com>`. Take the address out of the angle brackets and compare it in lower case.
 - Names in `attributes.headers` are case-sensitive: `'Message-ID'` was found, `'message-id'` gave null. When several senders write to the mailbox, compare the names in lower case.
 - `attributes.subject` is null for a mail without a subject. A mail with a text and an HTML version has both in `payload.body`, one after the other. Two attachments of the same name get different names (`c.txt`, `c_1.txt`). A name in the encoded form `=?UTF-8?B?...?=` stays encoded.
-- The newest mail comes first. An empty folder gives an empty list.
+- The newest mail comes first, so `limit="2"` gives the two newest. An empty folder gives an empty list.
 - Reading marks the mails as read. With the connection property `mail.imap.peek` = `true` they stayed unread. `<email:imap-matcher seen="EXCLUDE"/>` takes only unread mails; without it, `email:list-imap` returns all.
 - `email:move-to-folder` needs an existing folder (`EMAIL:ACCESSING_FOLDER`), or `createTargetFolder="true"`. `email:delete` removed the mail at once.
 - `port` of `email:imap-connection` is 993 by default (schema), the port of IMAP over TLS, although this connection uses no TLS. Set the port, and use `email:imaps-connection` for TLS.
@@ -57,14 +57,33 @@ A mock of `email:list-imap` that returns plain objects hides the first point: th
 | with `<email:imap-matcher/>` | read and unread mails, each once |
 | with `<email:imap-matcher/>` and `watermarkEnabled="false"` | every mail again on each poll, until the flow moves or deletes it |
 
-- **Connectors 1.7.5 and 1.7.7 behave differently:** without `email:imap-matcher`, read mails started the flow too. So an update to 1.8.0 changes which mails arrive. Write `<email:imap-matcher seen="INCLUDE"/>` or `seen="EXCLUDE"` to make the choice visible. The other statements of this page also held with 1.7.5.
-- **A failing flow does not get the mail again.** Measured over 4 seconds with a poll every 0.3 seconds: the flow ran once, and the mail stayed in the folder, marked as read. So store or forward what failed in the error handler, or use a scheduler with `email:list-imap`, where a mail that was not moved comes again.
+- **Connectors 1.7.5 and 1.7.7 behave differently:** without `email:imap-matcher` they behaved as with `<email:imap-matcher/>`, so read mails started the flow too. An update to 1.8.0 changes which mails arrive. Write `<email:imap-matcher seen="INCLUDE"/>` or `seen="EXCLUDE"` to make the choice visible. The other statements of this page also held with 1.7.5.
+- **A failing flow does not get the mail again**, unless `watermarkEnabled="false"` stands together with a matcher. Measured over 4 seconds with a poll every 0.3 seconds: the flow ran once, and the mail stayed in the folder, marked as read. So store or forward what failed in the error handler, or use a scheduler with `email:list-imap`, where a mail that was not moved comes again.
 - **`deleteAfterRetrieve="true"` deleted the mail also when the flow failed**, so the mail is lost.
 - `attributes.id` is there for `email:move-to-folder`, although `describe` does not list it for the listener.
 
 ## Send
 
+```xml
+<ee:transform>
+  <ee:variables>
+    <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output text/csv separator=";"
+---
+vars.rows]]></ee:set-variable>
+  </ee:variables>
+</ee:transform>
+<email:send config-ref="smtp" subject="Daily report" toAddresses="#[vars.to splitBy ',']" ccAddresses="#[vars.cc default []]">
+  <email:headers>#[{"Auto-Submitted": "auto-generated"}]</email:headers>
+  <email:body contentType="text/plain">
+    <email:content>#["The report is attached."]</email:content>
+  </email:body>
+  <email:attachments>#[{"report.csv": vars.report}]</email:attachments>
+</email:send>
+```
+
 - **Recipients are a list:** `toAddresses="#[['a@example.com', 'b@example.com']]"`. A text with commas fails with `MULE:EXPRESSION`: use `#[p('mail.to') splitBy ',']`. An address without `#[...]` fails with `MULE:UNKNOWN` ("is not defined in the Mule Registry").
+- An empty list is allowed for `ccAddresses`.
 - Without `email:body`, the payload is the body. The payload stays the same after the call.
 - Set `from` in `email:smtp-config` or `fromAddress`. Without both, the sender was the system user at the IP address of the machine (measured outside the probe).
 - Subject and body went out in UTF-8 without any setting.
@@ -78,12 +97,17 @@ A mock of `email:list-imap` that returns plain objects hides the first point: th
 | an object, `{"r.json": {a: 1}}` | `application/java` with a serialized Java object, which no receiver can read. Write it with `write` first |
 | `payload.attachments` of a mail that was read | the content type of the original |
 
+## Connection
+
+- Connecting, reading and writing time out after 5 seconds each by default (schema: `connectionTimeout`, `readTimeout`, `writeTimeout`, `timeoutUnit`). Raise them for large attachments.
+- `email:smtp-connection` and `email:imap-connection` use no TLS; `email:smtps-connection` and `email:imaps-connection` use TLS from the start. For a server that wants STARTTLS on port 587, set the connection properties `mail.smtp.starttls.enable` and `mail.smtp.starttls.required` to `true` (JavaMail documentation, not measured): without `required`, the login and the mail can go out unencrypted when the server does not offer it.
+
 ## Error types
 
 | What happened | Error type |
 |---|---|
 | wrong login, IMAP | `EMAIL:INVALID_CREDENTIALS` |
-| no server at the address, IMAP | `EMAIL:UNKNOWN_HOST` |
+| no server at the address, IMAP (measured: the host exists, the port is closed) | `EMAIL:UNKNOWN_HOST` |
 | wrong login or no server, SMTP | `EMAIL:CONNECTIVITY` |
 | no such folder | `EMAIL:ACCESSING_FOLDER` |
 | `emailId` not in the folder | `EMAIL:EMAIL_NOT_FOUND` |
