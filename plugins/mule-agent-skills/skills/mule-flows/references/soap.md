@@ -9,6 +9,22 @@ Check the binding style before you choose:
 - `style="document"`: use the Web Service Consumer.
 - `style="rpc"` on `soap:binding`, or on the `soap:operation` you call (it overrides the binding, WSDL 1.1): send the envelope with the HTTP connector and build it in DataWeave, as below.
 
+## Faults and errors of the Web Service Consumer
+
+Which error a failure gives depends on the transport of the `wsc:connection`. Measured on Mule 4.9.22 and 4.9.24 with connector 2.2.6, SOAP 1.1 and a document-style WSDL, against a real listener:
+
+| What the service does | No `wsc:custom-transport-configuration`, or `wsc:default-http-transport-configuration` | `wsc:http-transport-configuration` with your own `http:request-config` |
+|---|---|---|
+| a SOAP fault with HTTP 500 | `WSC:SOAP_FAULT`; `error.errorMessage.payload` has `reason` and `detail` (a text with XML) | `WSC:CANNOT_DISPATCH`, "internal server error (500)"; the fault is not in `error.errorMessage` |
+| an HTML page with HTTP 200 | `WSC:SOAP_FAULT` with an empty `reason` | the same |
+| an HTML page or an empty body with HTTP 503 | `WSC:SOAP_FAULT`; the `reason` is empty, or a parser error | `WSC:CANNOT_DISPATCH`, "service unavailable (503)" |
+| the connection is refused | `WSC:CANNOT_DISPATCH` | `WSC:CANNOT_DISPATCH` |
+| no answer in time | `WSC:TIMEOUT` (measured with `timeout="1000"` on `wsc:default-http-transport-configuration`) | `WSC:TIMEOUT` |
+
+- When the flow must read faults, do not use your own `http:request-config`, or call the service with the HTTP connector, as below.
+- `WSC:SOAP_FAULT` does not prove that the service answered with a fault. Check `reason` and `detail` before you treat it as a business error; an empty `reason` came from a page that is not SOAP.
+- Write the scheme of `address` in small letters. With `HTTP://` every `wsc:consume` failed with `MULE:UNKNOWN` ("Unexpected error while consuming web service"), with all three transports, and a mocked test does not show it. It happens when one property serves `protocol` of an HTTP connection, which needs `HTTP`, and the address. `mule_lint.py` reports it (`wsc-address`).
+
 ## The envelope over HTTP
 
 For RPC/literal, the operation element is in the namespace that the `namespace` attribute of `soap:body` in the WSDL binding names (WSDL 1.1), which can differ from `targetNamespace`. Its parts are not qualified. Build the envelope inside the request's body, so a password in the WS-Security header never becomes the payload (see [flows-and-properties.md](flows-and-properties.md)). SOAP 1.1 needs `Content-Type: text/xml` and a `SOAPAction` header with the value of `soap:operation soapAction` in the WSDL; an empty value is sent as `""`.

@@ -311,6 +311,11 @@ cheap to find before Maven runs:
   else than ``HTTP`` or ``HTTPS``, such as ``http``. Error: the application
   does not start (measured on Mule 4.9.22). The schema refuses a fixed value.
 
+- ``wsc-address``: the ``address`` of a ``wsc:connection`` starts with
+  ``HTTP://`` or another scheme that is not in small letters, also from a
+  property file. Error: every call fails with ``MULE:UNKNOWN`` (measured on
+  Mule 4.9.22 with connector 2.2.6).
+
 - ``json-text``: an ``http:body``, ``kafka:message``, ``file:content``,
   ``vm:content`` or ``set-payload`` that is only ``write(...,
   "application/json")`` without an ``output`` directive. Error, and a warning
@@ -387,6 +392,7 @@ HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 FILE = "http://www.mulesoft.org/schema/mule/file"
 VM = "http://www.mulesoft.org/schema/mule/vm"
+WSC = "http://www.mulesoft.org/schema/mule/wsc"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
 OAUTH = "http://www.mulesoft.org/schema/mule/oauth"
@@ -665,6 +671,7 @@ class ConfigFile:
     # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
     http_protocols: list[tuple[str, str, int]] = field(default_factory=list)  # (element, protocol property, line)
+    soap_addresses: list[tuple[str, int]] = field(default_factory=list)  # (address of a wsc:connection, line)
     # Per value that is only a write() to JSON without an output directive: (element, line)
     json_texts: list[tuple[str, int]] = field(default_factory=list)
     # Per kafka:additional-property that names a class of the Kafka client: (key, class, line)
@@ -992,6 +999,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         depth += 1
         schema.start(uri, local, attributes, line)
         kafka.start(uri, local, attributes, line)
+        if (uri, local) == (WSC, "connection") and "address" in attributes:
+            config.soap_addresses.append((attributes["address"].strip(), line))
         if uri == HTTP and local in ("request-connection", "listener-connection"):
             protocol = PLACEHOLDER.fullmatch(attributes.get("protocol", "").strip())
             if protocol:
@@ -2408,6 +2417,29 @@ def check_http_protocols(configs: list[ConfigFile], values: dict[str, set[str]])
     return findings
 
 
+def check_soap_addresses(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
+    """An address of the Web Service Consumer whose scheme is not in small letters."""
+    findings = []
+    for config in configs:
+        for address, line in config.soap_addresses:
+            first = PLACEHOLDER.match(address)
+            starts = sorted(values.get(first.group(1), set())) if first else [""]
+            rest = address[first.end() :] if first else address
+            schemes = {m.group(1) for start in starts if (m := re.match(r"(https?)://", start + rest, re.IGNORECASE))}
+            for scheme in sorted(s for s in schemes if s != s.lower()):
+                source = f" (from ${{{first.group(1)}}})" if first else ""
+                message = (
+                    f"The address of this wsc:connection starts with {scheme}://{source}. With capital letters in the "
+                    "scheme every wsc:consume fails with MULE:UNKNOWN, and nothing is sent (measured on Mule 4.9.22 "
+                    f"with connector 2.2.6). A mocked test does not show it. Write {scheme.lower()}://; protocol of an "
+                    "HTTP connection needs capital letters, so do not use one property for both."
+                )
+                findings.append(
+                    Finding(CHECK, "error", message, config.path, line, rule="wsc-address", subject=address)
+                )
+    return findings
+
+
 def team_error_namespaces(project: Path) -> set[str] | None:
     """errors.custom-namespace in upper case, only when the team's conventions file sets it."""
     try:
@@ -3359,6 +3391,7 @@ RULE_REFERENCES = {
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "http-timeout": ("mule-flows", "http-and-apikit.md"),
     "http-protocol": ("mule-flows", "http-and-apikit.md"),
+    "wsc-address": ("mule-flows", "soap.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "json-text": ("mule-flows", "flows-and-properties.md"),
     "error-mapping-lost": ("mule-flows", "error-handling.md"),
@@ -3463,6 +3496,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
     findings += check_redirects(configs, values)
     findings += check_cron_zones(configs, values)
     findings += check_http_protocols(configs, values)
+    findings += check_soap_addresses(configs, values)
     findings += check_schema_files(configs, project, values)
     findings += check_loggers(configs)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="soap-suite"/>
+  <munit:test name="t-none-ok">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-ok"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['OK OPEN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-none-fault">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-fault"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-fault"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT|No such order|detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-none-html200">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-html200"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-html200"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT||no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-none-html503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-html503"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-html503"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT||no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-none-empty503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-empty503"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-empty503"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT|Error reading XMLStreamReader|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-none-refused">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-refused"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:CANNOT_DISPATCH|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-none-capital">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="none-capital"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-ok">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-ok"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['OK OPEN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-fault">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-fault"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-fault"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT|No such order|detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-html200">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-html200"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-html200"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT||no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-html503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-html503"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-html503"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT||no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-empty503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-empty503"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-empty503"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT|Error reading XMLStreamReader|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-slow">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-slow"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-slow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:TIMEOUT|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-refused">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-refused"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:CANNOT_DISPATCH|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-capital">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-capital"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-ok">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-ok"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['OK OPEN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-fault">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-fault"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-fault"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:CANNOT_DISPATCH|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-html200">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-html200"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-html200"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:SOAP_FAULT||no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-html503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-html503"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-html503"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:CANNOT_DISPATCH|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-empty503">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-empty503"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-empty503"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:CANNOT_DISPATCH|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-slow">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-slow"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-slow"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:TIMEOUT|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-refused">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-refused"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['WSC:CANNOT_DISPATCH|null|no detail']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-own-capital">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server-ok"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="own-capital"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:UNKNOWN|null|no detail']"/></munit:validation>
+  </munit:test>
+</mule>

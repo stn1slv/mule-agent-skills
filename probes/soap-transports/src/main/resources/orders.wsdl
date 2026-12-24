@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:t="http://example.com/orders" xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://example.com/orders">
+  <types><xs:schema targetNamespace="http://example.com/orders" elementFormDefault="qualified">
+    <xs:element name="Find"><xs:complexType><xs:sequence><xs:element name="id" type="xs:string"/></xs:sequence></xs:complexType></xs:element>
+    <xs:element name="FindResponse"><xs:complexType><xs:sequence><xs:element name="status" type="xs:string"/></xs:sequence></xs:complexType></xs:element>
+  </xs:schema></types>
+  <message name="FindIn"><part name="body" element="t:Find"/></message>
+  <message name="FindOut"><part name="body" element="t:FindResponse"/></message>
+  <portType name="Orders"><operation name="Find"><input message="t:FindIn"/><output message="t:FindOut"/></operation></portType>
+  <binding name="OrdersBinding" type="t:Orders"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="Find"><soap:operation soapAction="find"/><input><soap:body use="literal"/></input><output><soap:body use="literal"/></output></operation>
+  </binding>
+  <service name="OrdersService"><port name="OrdersPort" binding="t:OrdersBinding"><soap:address location="http://localhost/orders"/></port></service>
+</definitions>

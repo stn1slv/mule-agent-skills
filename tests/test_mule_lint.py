@@ -1976,6 +1976,35 @@ def test_a_protocol_property_that_the_http_connector_refuses_is_an_error(project
         assert fix in found[0]["message"]
 
 
+@pytest.mark.parametrize(
+    ("address", "reported"),
+    [
+        ("HTTP://erp.example.com/orders", "HTTP"),
+        ("${erp.protocol}://${erp.host}/orders", "HTTPS"),
+        ("${erp.url}", "Http"),
+        ("http://erp.example.com/HTTP://", None),
+        ("${erp.scheme}://${erp.host}", None),
+        ("${erp.unknown}://h", None),
+    ],
+)
+def test_a_soap_address_with_a_scheme_in_capital_letters_is_an_error(project, address, reported):
+    values = (
+        'erp:\n  protocol: "HTTPS"\n  scheme: "https"\n  url: "Http://erp.example.com"\n  host: "erp.example.com"\n'
+    )
+    write(project, "src/main/resources/config.yaml", values)
+    config(
+        project,
+        '<configuration-properties file="config.yaml"/>\n'
+        '<wsc:config name="erp" xmlns:wsc="http://www.mulesoft.org/schema/mule/wsc">\n'
+        f'<wsc:connection wsdlLocation="erp.wsdl" service="S" port="P" address="{address}"/>\n</wsc:config>',
+    )
+    found = findings(project, "wsc-address")
+    assert [(f["severity"], f["line"]) for f in found] == ([("error", 4)] if reported else [])
+    if reported:
+        assert f"starts with {reported}://" in found[0]["message"]
+        assert f"Write {reported.lower()}://" in found[0]["message"]
+
+
 def test_the_first_finding_of_a_rule_names_its_reference(project):
     body = (
         '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'

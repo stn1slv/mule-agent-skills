@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:wsc="http://www.mulesoft.org/schema/mule/wsc"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/wsc http://www.mulesoft.org/schema/mule/wsc/current/mule-wsc.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${p}"/></http:listener-config>
+  <http:request-config name="requests" responseTimeout="1000"><http:request-connection/></http:request-config>
+  <flow name="server-ok">
+    <http:listener config-ref="listener" path="/ok"><http:response statusCode="200"/></http:listener>
+    <set-payload mimeType="text/xml" value="#[%dw 2.0 import wait from dw::Runtime output text/plain --- '&lt;s:Envelope xmlns:s=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;>&lt;s:Body>&lt;FindResponse xmlns=&quot;http://example.com/orders&quot;>&lt;status>OPEN&lt;/status>&lt;/FindResponse>&lt;/s:Body>&lt;/s:Envelope>']"/>
+  </flow>
+  <flow name="server-fault">
+    <http:listener config-ref="listener" path="/fault"><http:response statusCode="500"/></http:listener>
+    <set-payload mimeType="text/xml" value="#[%dw 2.0 import wait from dw::Runtime output text/plain --- '&lt;s:Envelope xmlns:s=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;>&lt;s:Body>&lt;s:Fault>&lt;faultcode>s:Client&lt;/faultcode>&lt;faultstring>No such order&lt;/faultstring>&lt;detail>&lt;code xmlns=&quot;http://example.com/orders&quot;>E-7&lt;/code>&lt;/detail>&lt;/s:Fault>&lt;/s:Body>&lt;/s:Envelope>']"/>
+  </flow>
+  <flow name="server-html200">
+    <http:listener config-ref="listener" path="/html200"><http:response statusCode="200"/></http:listener>
+    <set-payload mimeType="text/html" value="#[%dw 2.0 import wait from dw::Runtime output text/plain --- '&lt;html>&lt;body>Sign in&lt;/body>&lt;/html>']"/>
+  </flow>
+  <flow name="server-html503">
+    <http:listener config-ref="listener" path="/html503"><http:response statusCode="503"/></http:listener>
+    <set-payload mimeType="text/html" value="#[%dw 2.0 import wait from dw::Runtime output text/plain --- '&lt;html>&lt;body>Down&lt;/body>&lt;/html>']"/>
+  </flow>
+  <flow name="server-empty503">
+    <http:listener config-ref="listener" path="/empty503"><http:response statusCode="503"/></http:listener>
+    <set-payload mimeType="text/plain" value="#[%dw 2.0 import wait from dw::Runtime output text/plain --- '']"/>
+  </flow>
+  <flow name="server-slow">
+    <http:listener config-ref="listener" path="/slow"><http:response statusCode="200"/></http:listener>
+    <set-payload mimeType="text/xml" value="#[%dw 2.0 import wait from dw::Runtime output text/plain --- 'x' wait 3000]"/>
+  </flow>
+  <wsc:config name="c-none-ok"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/ok"></wsc:connection></wsc:config>
+  <flow name="none-ok">
+    <try>
+      <wsc:consume config-ref="c-none-ok" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-none-fault"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/fault"></wsc:connection></wsc:config>
+  <flow name="none-fault">
+    <try>
+      <wsc:consume config-ref="c-none-fault" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-none-html200"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/html200"></wsc:connection></wsc:config>
+  <flow name="none-html200">
+    <try>
+      <wsc:consume config-ref="c-none-html200" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-none-html503"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/html503"></wsc:connection></wsc:config>
+  <flow name="none-html503">
+    <try>
+      <wsc:consume config-ref="c-none-html503" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-none-empty503"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/empty503"></wsc:connection></wsc:config>
+  <flow name="none-empty503">
+    <try>
+      <wsc:consume config-ref="c-none-empty503" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-none-refused"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:1/x"></wsc:connection></wsc:config>
+  <flow name="none-refused">
+    <try>
+      <wsc:consume config-ref="c-none-refused" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-none-capital"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="HTTP://localhost:${p}/ok"></wsc:connection></wsc:config>
+  <flow name="none-capital">
+    <try>
+      <wsc:consume config-ref="c-none-capital" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-ok"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/ok"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-ok">
+    <try>
+      <wsc:consume config-ref="c-default-ok" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-fault"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/fault"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-fault">
+    <try>
+      <wsc:consume config-ref="c-default-fault" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-html200"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/html200"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-html200">
+    <try>
+      <wsc:consume config-ref="c-default-html200" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-html503"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/html503"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-html503">
+    <try>
+      <wsc:consume config-ref="c-default-html503" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-empty503"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/empty503"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-empty503">
+    <try>
+      <wsc:consume config-ref="c-default-empty503" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-slow"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/slow"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-slow">
+    <try>
+      <wsc:consume config-ref="c-default-slow" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-refused"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:1/x"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-refused">
+    <try>
+      <wsc:consume config-ref="c-default-refused" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-default-capital"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="HTTP://localhost:${p}/ok"><wsc:custom-transport-configuration><wsc:default-http-transport-configuration timeout="1000"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="default-capital">
+    <try>
+      <wsc:consume config-ref="c-default-capital" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-ok"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/ok"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-ok">
+    <try>
+      <wsc:consume config-ref="c-own-ok" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-fault"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/fault"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-fault">
+    <try>
+      <wsc:consume config-ref="c-own-fault" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-html200"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/html200"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-html200">
+    <try>
+      <wsc:consume config-ref="c-own-html200" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-html503"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/html503"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-html503">
+    <try>
+      <wsc:consume config-ref="c-own-html503" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-empty503"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/empty503"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-empty503">
+    <try>
+      <wsc:consume config-ref="c-own-empty503" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-slow"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:${p}/slow"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-slow">
+    <try>
+      <wsc:consume config-ref="c-own-slow" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-refused"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:1/x"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-refused">
+    <try>
+      <wsc:consume config-ref="c-own-refused" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <wsc:config name="c-own-capital"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="HTTP://localhost:${p}/ok"><wsc:custom-transport-configuration><wsc:http-transport-configuration requesterConfig="requests"/></wsc:custom-transport-configuration></wsc:connection></wsc:config>
+  <flow name="own-capital">
+    <try>
+      <wsc:consume config-ref="c-own-capital" operation="Find"><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume>
+      <set-payload value="#[output application/java ns t http://example.com/orders --- 'OK ' ++ (payload.body.t#FindResponse.t#status default 'nothing')]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[import try from dw::Runtime var p = error.errorMessage.payload fun field(f) = try(() -&gt; p[f] as String).result default 'null' output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier ++ '|' ++ (field('reason') splitBy ':')[0] ++ '|' ++ (if (field('detail') contains 'E-7') 'detail' else 'no detail')]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+</mule>
