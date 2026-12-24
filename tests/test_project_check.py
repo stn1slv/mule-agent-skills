@@ -1628,3 +1628,23 @@ def test_the_driver_of_a_typed_connection_is_checked_and_an_unknown_one_is_not(
 ):
     found = driver_findings(tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=connection)
     assert [f["message"].split(" loads")[0] for f in found] == (["db:my-sql-connection"] if reported else [])
+
+
+@pytest.mark.parametrize("shared", [["db-tools"], ["db-all"]])
+def test_the_poms_of_a_driver_can_have_no_namespace(tmp_path, monkeypatch, shared):
+    original = Path.write_text
+
+    def without_namespace(path: Path, text: str, encoding: str) -> int:
+        return original(path, text.replace(' xmlns="http://maven.apache.org/POM/4.0.0"', ""), encoding=encoding)
+
+    monkeypatch.setattr(Path, "write_text", without_namespace)
+    assert not driver_findings(tmp_path, monkeypatch, needs=shared, shared=shared)
+    assert "xmlns" not in (tmp_path / "app" / "pom.xml").read_text(encoding="utf-8")
+
+
+def test_a_driver_is_reported_with_another_prefix_and_an_artifact_named_like_a_domain(tmp_path, monkeypatch):
+    connection = f'<x:generic-connection xmlns:x="http://www.mulesoft.org/schema/mule/db" driverClassName="{DRIVER}"/>'
+    [finding] = driver_findings(
+        tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=connection, more="<name>mule-domain-app</name>"
+    )
+    assert finding["line"] == 3

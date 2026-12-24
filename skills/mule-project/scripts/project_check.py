@@ -1648,6 +1648,11 @@ def _coordinates(jar: Path) -> tuple[str, str]:
     return ".".join(parts[:-1]), parts[-1]
 
 
+def _namespace(root: ET.Element) -> str:
+    """The namespace of a POM as ElementTree writes it: Maven also reads a POM without one."""
+    return root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+
+
 def _may_bring(listed: list[Path], entries: list[str]) -> bool:
     """Whether a dependency of the listed jars may hold one of the entries. Mule loads those too (measured), in the
     version that Maven chooses: here every local version counts, and an artifact that is not local may hold it."""
@@ -1659,9 +1664,10 @@ def _may_bring(listed: list[Path], entries: list[str]) -> bool:
         if missing or not chain:
             return True
         for root in chain:
-            for dependency in root.findall(f"{POM}dependencies/{POM}dependency"):
+            ns = _namespace(root)
+            for dependency in root.findall(f"{ns}dependencies/{ns}dependency"):
                 group, artifact, scope, optional = (
-                    (dependency.findtext(POM + name) or "").strip()
+                    (dependency.findtext(ns + name) or "").strip()
                     for name in ("groupId", "artifactId", "scope", "optional")
                 )
                 if scope in ("test", "provided", "system") or optional == "true" or (group, artifact) in seen:
@@ -1689,15 +1695,16 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
     chain, missing = pom_walk(project / "pom.xml", local_repository())
     if not wanted or missing or not chain:
         return []
-    texts = [ET.tostring(root, encoding="unicode") for root in chain]
-    # A domain can hold the driver, and additionalPluginDependencies gives a library to one connector.
-    if any("mule-domain" in text or "additionalPluginDependencies" in text for text in texts):
-        return []
-    shared = {
-        tuple((library.findtext(POM + name) or "").strip() for name in ("groupId", "artifactId"))
-        for root in chain
-        for library in root.iter(POM + "sharedLibrary")
-    }
+    shared = set()
+    for root in chain:
+        ns = _namespace(root)
+        # A domain can hold the driver, and additionalPluginDependencies gives a library to one connector.
+        if next(root.iter(ns + "additionalPluginDependencies"), None) is not None:
+            return []
+        if any((classifier.text or "").strip() == "mule-domain" for classifier in root.iter(ns + "classifier")):
+            return []
+        for library in root.iter(ns + "sharedLibrary"):
+            shared.add(tuple((library.findtext(ns + name) or "").strip() for name in ("groupId", "artifactId")))
     if any("${" in part for library in shared for part in library):
         return []
     jars = dependency_jars(project)
@@ -1739,7 +1746,7 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 'database operation fails with DB:CONNECTIVITY ("Cannot load class"); a test that mocks the '
                 f"operation does not show it. {fix}",
                 path.relative_to(project).as_posix(),
-                _first_line(path, rf"<db:{connection}\b"),
+                _first_line(path, rf"<[\w.-]+:{connection}\b"),
             )
         )
     return findings
