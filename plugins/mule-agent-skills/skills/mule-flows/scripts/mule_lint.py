@@ -413,7 +413,7 @@ SENT_CONTENT = {
     (VM, "content"): "vm:content",
 }
 OUTPUT_DIRECTIVE = re.compile(r"\boutput\s+[\w*]+/")
-WRITTEN_JSON = re.compile(r"\s*write\s*\(.*,\s*([\"'])application/json\1.*\)\s*", re.DOTALL)
+WRITE_CALL = re.compile(r"\s*write\s*\(")
 # The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
 # the field of the map that holds it.
 BINARY_FORMAT = re.compile(r"\bas\s+Binary\s*\{[^{}]*\}")
@@ -765,13 +765,19 @@ def _json_text_only(expression: str) -> bool:
     script = script[2:-1]
     masked = _mask(script)
     header, separator, body = masked.rpartition("---")
-    if OUTPUT_DIRECTIVE.search(header) or not WRITTEN_JSON.fullmatch(script[len(header) + len(separator) :]):
+    call = WRITE_CALL.match(body)
+    if OUTPUT_DIRECTIVE.search(header) or not call:
         return False
-    depth = 0
-    for index, character in enumerate(body.rstrip()):
-        depth += {"(": 1, ")": -1}.get(character, 0)
-        if character == ")" and depth == 0:
-            return index == len(body.rstrip()) - 1  # the call ends where the script ends
+    first = len(header) + len(separator)
+    depth, start, arguments = 1, call.end(), []
+    for index in range(call.end(), len(body)):
+        character = body[index]
+        depth += (character in "([{") - (character in ")]}")
+        if (character == "," and depth == 1) or depth == 0:
+            arguments.append(script[first + start : first + index].strip())
+            start = index + 1
+        if depth == 0:  # the call must end where the script ends
+            return not body[start:].strip() and arguments[1:2] in (["'application/json'"], ['"application/json"'])
     return False
 
 
