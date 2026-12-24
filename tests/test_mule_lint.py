@@ -1725,11 +1725,43 @@ def test_kafka_attribute_with_an_expression_is_an_error_too(project):
     assert "#[...]" in finding["message"]
 
 
+@pytest.mark.parametrize("last", ['sourceType="ANY" ', 'sourceType="any" ', ""])
+def test_a_last_mapping_for_every_error_of_a_request_is_an_error(project, last):
+    config(
+        project,
+        '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'
+        '<error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/>\n'
+        '<error-mapping sourceType="HTTP:TIMEOUT" targetType="APP:TWO"/>\n'
+        f'<error-mapping {last}targetType="APP:OTHER"/>\n</http:request>\n</flow>',
+    )
+    [finding] = findings(project, "error-mapping-lost")
+    assert (finding["severity"], finding["line"]) == ("error", 6)
+    assert "also HTTP:NOT_FOUND and HTTP:TIMEOUT: they arrive as APP:OTHER" in finding["message"]
+    assert not findings(project, "error-mapping-any")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<http:request path="/a"><error-mapping sourceType="ANY" targetType="APP:ALL"/></http:request>',
+        '<http:request path="/a"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/>'
+        '<error-mapping sourceType="HTTP:CONNECTIVITY" targetType="APP:TWO"/></http:request>',
+        '<os:retrieve key="k"><error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:ONE"/>'
+        '<error-mapping sourceType="ANY" targetType="APP:ALL"/></os:retrieve>',
+        '<http:request path="/a"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/></http:request>'
+        '<http:request path="/b"><error-mapping sourceType="ANY" targetType="APP:ALL"/></http:request>',
+    ],
+)
+def test_mappings_that_work_are_not_reported_as_lost(project, body):
+    config(project, f'<flow name="f">{body}</flow>')
+    assert not findings(project, "error-mapping-lost")
+
+
 def test_the_first_finding_of_a_rule_names_its_reference(project):
     body = (
         '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'
-        '<error-mapping targetType="APP:ONE"/>\n<error-mapping targetType="APP:TWO"/>\n'
-        "</http:request>\n</flow>"
+        '<error-mapping targetType="APP:ONE"/>\n</http:request>\n<http:request config-ref="c" method="GET" path="/b">\n'
+        '<error-mapping targetType="APP:TWO"/>\n</http:request>\n</flow>'
     )
     config(project, body)
     first, second = findings(project, "error-mapping-any")
