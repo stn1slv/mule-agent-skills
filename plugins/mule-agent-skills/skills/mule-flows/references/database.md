@@ -67,7 +67,7 @@ Measured with the probe `database-values` on H2 and Derby:
 - **On Derby, `CHAR(...)` of a timestamp or a number is padded too.** `CHAR(CHANGED)` gave `"2026-11-18 07:05:12.45       "`, which is then not a valid date text. `CAST(CHANGED AS VARCHAR(30))` gave no spaces.
 - **A parameter must fit the column.** `ID > :n` on an `INTEGER` column failed on every call with `DB:QUERY_EXECUTION` (SQLSTATE 22003) for `-2147483649` and for `2147483648`. For a start value below every ID, use the smallest value of the type, `-2147483648`, or a query without the condition.
 
-A test that mocks the `db:` operation never runs the SQL, so it shows none of this. When the task gives the table definition and a driver for a database in memory is in the local Maven repository, run each new statement once against it.
+A test that mocks the `db:` operation never runs the SQL, so it shows none of this.
 
 ## Writing rows
 
