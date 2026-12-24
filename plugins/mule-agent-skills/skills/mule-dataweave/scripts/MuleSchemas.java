@@ -21,9 +21,11 @@ import org.mule.runtime.api.meta.model.util.IdempotentExtensionWalker;
 /**
  * Writes the schemas of the Mule runtime and of connectors, as the Mule Maven plugin generates them. mule_schema.py
  * runs it with the classes of that plugin: OUT RUNTIME FRAMEWORK VERSION REPOSITORY group:artifact:version...
- * For each connector it also writes output.tsv: what every operation and source returns as payload and attributes.
+ * For each connector it also writes returns.tsv: what every operation and source returns as payload and attributes.
  */
 class MuleSchemas {
+  private static final int MANY = 15; // fields of an object inside an object
+
   public static void main(String[] args) throws Exception {
     Path out = Path.of(args[0]);
     MavenConfiguration maven = new MavenConfiguration.MavenConfigurationBuilder()
@@ -65,8 +67,8 @@ class MuleSchemas {
         String element = model.getXmlDslModel().getPrefix() + ":" + name;
         MetadataType payload = component.getOutput().getType();
         MetadataType attributes = component.getOutputAttributes().getType();
-        if (!(payload instanceof VoidType)) lines.add(element + "\tpayload\t" + show(payload, 2));
-        if (!(attributes instanceof VoidType)) lines.add(element + "\tattributes\t" + show(attributes, 2));
+        if (!(payload instanceof VoidType)) lines.add(element + "\tpayload\t" + show(payload, 4));
+        if (!(attributes instanceof VoidType)) lines.add(element + "\tattributes\t" + show(attributes, 4));
       }
 
       @Override
@@ -79,12 +81,13 @@ class MuleSchemas {
         add(source.getName(), source);
       }
     }.walk(model);
-    Files.write(folder.resolve("output.tsv"), lines);
+    Files.write(folder.resolve("returns.tsv"), lines);
   }
 
   /**
-   * A type as text. The fields of an object inside an object are left out, except in a message, which has a payload and
-   * attributes. The levels end a type that holds itself.
+   * A type as text, with the fields of an object inside an object when they are few: a certificate of a caller would
+   * take more room than all the rest. A message, which has a payload and attributes, costs one level only. The levels
+   * end a type that holds itself.
    */
   private static String show(MetadataType type, int levels) {
     if (type instanceof ArrayType) return "list of " + show(((ArrayType) type).getType(), levels);
@@ -93,12 +96,12 @@ class MuleSchemas {
     }
     if (type instanceof ObjectType) {
       var all = ((ObjectType) type).getFields();
-      if (levels < 1 || all.isEmpty()) return "object";
+      if (levels < 1 || all.isEmpty() || levels < 3 && all.size() > MANY) return "object";
       Set<String> names = new TreeSet<>();
       all.forEach(f -> names.add(f.getKey().getName().getLocalPart()));
       boolean message = names.contains("payload") && names.contains("attributes");
       return "{" + String.join(", ", all.stream()
-          .map(f -> f.getKey().getName().getLocalPart() + ": " + show(f.getValue(), message ? levels - 1 : 0)).toList()) + "}";
+          .map(f -> f.getKey().getName().getLocalPart() + ": " + show(f.getValue(), levels - (message ? 1 : 2))).toList()) + "}";
     }
     return type.getClass().getSimpleName().replaceAll("^Default|Type$", "").toLowerCase();
   }
