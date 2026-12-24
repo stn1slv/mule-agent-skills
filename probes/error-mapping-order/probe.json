@@ -1,0 +1,6 @@
+{
+  "description": "Mule 4.9.22: which of two error-mapping elements a real error gets when the last one is for ANY or has no sourceType. On http:request (connector 1.11.1) the last one, on os:retrieve, file:read, db:select and wsc:consume the specific one; a mocked HTTP error gets the specific one.",
+  "claims": ["skills/mule-flows/references/error-handling.md", "skills/mule-munit/references/mocking.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}

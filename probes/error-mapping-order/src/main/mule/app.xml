@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:file="http://www.mulesoft.org/schema/mule/file" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:wsc="http://www.mulesoft.org/schema/mule/wsc"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/wsc http://www.mulesoft.org/schema/mule/wsc/current/mule-wsc.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${p}"/></http:listener-config>
+  <http:request-config name="self"><http:request-connection host="localhost" port="${p}"/></http:request-config>
+  <http:request-config name="nobody"><http:request-connection host="localhost" port="1"/></http:request-config>
+  <db:config name="db"><db:generic-connection url="jdbc:h2:mem:x" driverClassName="org.h2.Driver"/></db:config>
+  <flow name="server"><http:listener config-ref="listener" path="/here"/><set-payload value="here"/></flow>
+  <flow name="http-specific">
+    <try><http:request config-ref="self" method="GET" path="/missing"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-specific-then-any">
+    <try><http:request config-ref="self" method="GET" path="/missing"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-specific-then-none">
+    <try><http:request config-ref="self" method="GET" path="/missing"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/><error-mapping targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-refused-specific">
+    <try><http:request config-ref="nobody" method="GET" path="/x"><error-mapping sourceType="HTTP:CONNECTIVITY" targetType="APP:ONE"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-refused-specific-then-any">
+    <try><http:request config-ref="nobody" method="GET" path="/x"><error-mapping sourceType="HTTP:CONNECTIVITY" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-refused-specific-then-none">
+    <try><http:request config-ref="nobody" method="GET" path="/x"><error-mapping sourceType="HTTP:CONNECTIVITY" targetType="APP:ONE"/><error-mapping targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="os-specific">
+    <try><os:retrieve key="missing"><error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:ONE"/></os:retrieve><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="os-specific-then-any">
+    <try><os:retrieve key="missing"><error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/></os:retrieve><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="os-specific-then-none">
+    <try><os:retrieve key="missing"><error-mapping sourceType="OS:KEY_NOT_FOUND" targetType="APP:ONE"/><error-mapping targetType="APP:OTHER"/></os:retrieve><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="file-specific">
+    <try><file:read path="/no/such/file.txt"><error-mapping sourceType="FILE:ILLEGAL_PATH" targetType="APP:ONE"/></file:read><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="file-specific-then-any">
+    <try><file:read path="/no/such/file.txt"><error-mapping sourceType="FILE:ILLEGAL_PATH" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/></file:read><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="file-specific-then-none">
+    <try><file:read path="/no/such/file.txt"><error-mapping sourceType="FILE:ILLEGAL_PATH" targetType="APP:ONE"/><error-mapping targetType="APP:OTHER"/></file:read><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="db-specific">
+    <try><db:select config-ref="db"><error-mapping sourceType="DB:BAD_SQL_SYNTAX" targetType="APP:ONE"/><db:sql>SELECT nothing FROM nowhere</db:sql></db:select><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="db-specific-then-any">
+    <try><db:select config-ref="db"><error-mapping sourceType="DB:BAD_SQL_SYNTAX" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/><db:sql>SELECT nothing FROM nowhere</db:sql></db:select><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="db-specific-then-none">
+    <try><db:select config-ref="db"><error-mapping sourceType="DB:BAD_SQL_SYNTAX" targetType="APP:ONE"/><error-mapping targetType="APP:OTHER"/><db:sql>SELECT nothing FROM nowhere</db:sql></db:select><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-two-specific">
+    <try><http:request config-ref="self" method="GET" path="/missing"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/><error-mapping sourceType="HTTP:TIMEOUT" targetType="APP:TWO"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="db-specific-then-parent">
+    <try><db:select config-ref="db"><error-mapping sourceType="DB:BAD_SQL_SYNTAX" targetType="APP:ONE"/><error-mapping sourceType="DB:QUERY_EXECUTION" targetType="APP:OTHER"/><db:sql>SELECT nothing FROM nowhere</db:sql></db:select><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="db-parent-then-specific">
+    <try><db:select config-ref="db"><error-mapping sourceType="DB:QUERY_EXECUTION" targetType="APP:OTHER"/><error-mapping sourceType="DB:BAD_SQL_SYNTAX" targetType="APP:ONE"/><db:sql>SELECT nothing FROM nowhere</db:sql></db:select><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="http-refused-specific-then-parent">
+    <try><http:request config-ref="nobody" method="GET" path="/x"><error-mapping sourceType="HTTP:CONNECTIVITY" targetType="APP:ONE"/><error-mapping sourceType="MULE:CONNECTIVITY" targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="mocked-http-specific-then-any">
+    <try><http:request doc:name="http-specific-then-any" config-ref="self" method="GET" path="/missing"><error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/></http:request><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+  <wsc:config name="orders"><wsc:connection wsdlLocation="orders.wsdl" service="OrdersService" port="OrdersPort" address="http://localhost:1/x"/></wsc:config>
+  <flow name="wsc-specific-then-any">
+    <try><wsc:consume config-ref="orders" operation="Find"><error-mapping sourceType="WSC:CANNOT_DISPATCH" targetType="APP:ONE"/><error-mapping sourceType="ANY" targetType="APP:OTHER"/><wsc:message><wsc:body><![CDATA[#[output application/xml ns t http://example.com/orders --- t#Find: {t#id: "1"}]]]></wsc:body></wsc:message></wsc:consume><error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try>
+  </flow>
+</mule>

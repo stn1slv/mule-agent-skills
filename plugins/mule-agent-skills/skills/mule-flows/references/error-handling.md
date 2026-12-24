@@ -31,6 +31,24 @@ Use the namespace from the conventions (`APP` by default), never a connector nam
 
 Always set `sourceType`. Without it the mapping takes every error of the operation (the schema default is `ANY`). Measured on Mule 4.9.9: with `<error-mapping targetType="APP:MAPPED"/>` on an `http:request`, a mocked `HTTP:CONNECTIVITY` and a mocked `HTTP:TIMEOUT` both arrived as `APP:MAPPED`, so the handlers for those two types never ran. `mule_lint.py` warns about such a mapping (`error-mapping-any`); write `sourceType="ANY"` when you mean every error.
 
+On an `http:request`, do not end several mappings with one for `ANY`. The last mapping then takes every real error, also the types mapped before it. Measured on Mule 4.9.22 (HTTP connectors 1.11.1 and 1.12.4) and 4.9.24 (1.11.1): with `HTTP:NOT_FOUND` mapped to `APP:ONE` and then `ANY` to `APP:OTHER`, a real 404 arrived as `APP:OTHER`, and a refused connection mapped in the same way too. A mapping without `sourceType` at the end did the same. MUnit does not show it: the mocked `HTTP:NOT_FOUND` arrived as `APP:ONE`. `mule_lint.py` reports it (`error-mapping-lost`). Map each type you need and leave `ANY` out, or catch the errors in a `try`:
+
+```xml
+<try>
+  <http:request method="GET" config-ref="customers-sys-config" path="/customers"/>
+  <error-handler>
+    <on-error-propagate type="HTTP:NOT_FOUND">
+      <raise-error type="APP:CUSTOMER_NOT_FOUND" description="The customer does not exist."/>
+    </on-error-propagate>
+    <on-error-propagate type="ANY">
+      <raise-error type="APP:CUSTOMERS_FAILED" description="The customer system failed."/>
+    </on-error-propagate>
+  </error-handler>
+</try>
+```
+
+The same two mappings worked on `db:select`, `file:read`, `os:retrieve` and `wsc:consume`: the specific type arrived. Other operations were not measured.
+
 Write error types in upper case. Measured on Mule 4.9.22: Mule changes a namespace to upper case (`app:X` was raised as `APP:X`, and a handler for `app:X` took it), and the whole target of an `error-mapping` too (`app:lower` arrived as `APP:LOWER`). It does not change the identifier of a `raise-error`: `<raise-error type="APP:lower_id"/>` stopped the start with `Could not find error 'APP:lower_id'`. A handler for `APP:upper` started but never took `APP:UPPER`. `mule_lint.py` reports both (`error-type-case`).
 
 When the team's `mule-conventions.yaml` sets `errors.custom-namespace` (one namespace or a list), `mule_lint.py` warns about a `raise-error` or an `error-mapping` target in another namespace (`error-namespace`). `MULE:` types are not reported. Without the setting there is no check: applications often use several namespaces on purpose.

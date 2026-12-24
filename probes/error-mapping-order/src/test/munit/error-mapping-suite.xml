@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="error-mapping-suite"/>
+  <munit:test name="t-http-specific">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-specific-then-any">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:OTHER']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-specific-then-none">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-specific-then-none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:OTHER']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-refused-specific">
+    <munit:execution><flow-ref name="http-refused-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-refused-specific-then-any">
+    <munit:execution><flow-ref name="http-refused-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:OTHER']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-refused-specific-then-none">
+    <munit:execution><flow-ref name="http-refused-specific-then-none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:OTHER']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-os-specific">
+    <munit:execution><flow-ref name="os-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-os-specific-then-any">
+    <munit:execution><flow-ref name="os-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-os-specific-then-none">
+    <munit:execution><flow-ref name="os-specific-then-none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-file-specific">
+    <munit:execution><flow-ref name="file-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-file-specific-then-any">
+    <munit:execution><flow-ref name="file-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-file-specific-then-none">
+    <munit:execution><flow-ref name="file-specific-then-none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-db-specific">
+    <munit:execution><flow-ref name="db-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-db-specific-then-any">
+    <munit:execution><flow-ref name="db-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-db-specific-then-none">
+    <munit:execution><flow-ref name="db-specific-then-none"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-two-specific">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-two-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-db-specific-then-parent">
+    <munit:execution><flow-ref name="db-specific-then-parent"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-db-parent-then-specific">
+    <munit:execution><flow-ref name="db-parent-then-specific"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-refused-specific-then-parent">
+    <munit:execution><flow-ref name="http-refused-specific-then-parent"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mocked-http-specific-then-any">
+    <munit:behavior><munit-tools:mock-when processor="http:request"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="http-specific-then-any"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:error typeId="HTTP:NOT_FOUND"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="mocked-http-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-wsc-specific-then-any">
+    <munit:execution><flow-ref name="wsc-specific-then-any"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['APP:ONE']"/></munit:validation>
+  </munit:test>
+</mule>

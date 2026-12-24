@@ -107,6 +107,14 @@ cheap to find before Maven runs:
   intended: ``sourceType="ANY"`` says so and is not reported. A mapping on a
   ``validation:`` operation is not reported: it makes no connection.
 
+- ``error-mapping-lost``: an ``http:request`` with several ``error-mapping``
+  elements, the last one with ``sourceType="ANY"`` or without ``sourceType``.
+  Error: the last mapping then takes every real error, also those mapped
+  before it, while an error that MUnit mocks gets the specific type (measured
+  on Mule 4.9.22 with HTTP connectors 1.11.1 and 1.12.4). The same
+  mappings on a database, file, Object Store or Web Service Consumer operation
+  worked, and are not reported.
+
 - ``error-type-case``: an error identifier with lower-case letters. Mule
   keeps error types in upper case: it changes a namespace and an
   ``error-mapping`` target to upper case, but not the identifier of a
@@ -616,6 +624,8 @@ class ConfigFile:
     # Per http:request: [config-ref or None, followRedirects or None, credentials in its headers, line,
     # the variable its headers are taken from or None]
     requests: list[list[Any]] = field(default_factory=list)
+    # Number of an http:request in the file -> its error-mapping elements: (attributes, line)
+    request_mappings: dict[int, list[tuple[dict[str, str], int]]] = field(default_factory=dict)
     credential_variables: set[str] = field(default_factory=set)  # variables set to a map with a credential header
     kafka_attributes: list[tuple[str, str, int]] = field(default_factory=list)  # (element, attribute, line)
     # Per Kafka producer connection: (element, producerAck or None, line)
@@ -1063,6 +1073,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             holders = [t for t in tags[:-1] if t != CORE + SEPARATOR + "error-mappings"]
             operation = holders[-1].rpartition(SEPARATOR)[0] if holders else ""
             config.error_mappings.append((attributes.get("sourceType"), attributes.get("targetType"), line, operation))
+            if holders and holders[-1] == HTTP + SEPARATOR + "request" and config.requests:
+                config.request_mappings.setdefault(len(config.requests), []).append((attributes, line))
         if uri == HTTP and local == "request-config":
             request_config.append(attributes.get("name", ""))
             config.request_configs[request_config[-1]] = (False, attributes.get("followRedirects"), line)
@@ -2264,11 +2276,29 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
 
 
 def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
-    """An error-mapping without sourceType, which maps every error of the operation."""
+    """An error-mapping without sourceType, which maps every error of the operation, and one of an http:request that
+    a last mapping for every error replaces."""
     findings = []
     for config in configs:
+        replaced = {}  # line of the last mapping -> the mappings before it
+        for mappings in config.request_mappings.values():
+            last, line = mappings[-1]
+            if len(mappings) > 1 and last.get("sourceType", "").strip().upper() in ("", "ANY", "MULE:ANY"):
+                replaced[line] = mappings[:-1]
+                sources = " and ".join(
+                    attributes.get("sourceType", "").strip() or "ANY" for attributes, _ in mappings[:-1]
+                )
+                every = last.get("targetType") or "its target type"
+                message = (
+                    f"On an http:request, this last error-mapping takes every real error, also {sources}: they arrive "
+                    f"as {every}, not as the type mapped before (measured on Mule 4.9.22 with HTTP connectors 1.11.1 "
+                    "and 1.12.4). An error that MUnit mocks gets the specific type, so the tests pass. Remove this "
+                    "mapping and map each type you need, such as HTTP:CONNECTIVITY and HTTP:TIMEOUT, or put the "
+                    "request in a try whose on-error-propagate handlers, the specific type first, raise your errors."
+                )
+                findings.append(Finding(CHECK, "error", message, config.path, line, rule="error-mapping-lost"))
         for source, target, line, operation in config.error_mappings:
-            if source is not None and source.strip():
+            if (source is not None and source.strip()) or line in replaced:
                 continue
             if operation == VALIDATION:
                 continue  # a validation operation makes no connection, so no connectivity or timeout error
@@ -3234,6 +3264,7 @@ RULE_REFERENCES = {
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "http-timeout": ("mule-flows", "http-and-apikit.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
+    "error-mapping-lost": ("mule-flows", "error-handling.md"),
     "error-type-case": ("mule-flows", "error-handling.md"),
     "error-namespace": ("mule-flows", "error-handling.md"),
     "variable-name-space": ("mule-flows", "flows-and-properties.md"),
