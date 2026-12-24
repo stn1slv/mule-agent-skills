@@ -31,6 +31,9 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-direct-out', 1000000)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('json-text', 1000000)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('retry', 200)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-retry-out', 200)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-retry', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('forward-retry', 'v')]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('retry-complete', 200)]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('key-bytes', 'v')]"/>
     <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('key-text', 'v')]"/>
@@ -130,5 +133,10 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:enable-flow-sources><munit:enable-flow-source value="forward-direct-listener"/></munit:enable-flow-sources>
     <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-direct-out', 2)]"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-forward-retry">
+    <munit:enable-flow-sources><munit:enable-flow-source value="forward-retry-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-retry-out', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['/long/A']"/></munit:validation>
   </munit:test>
 </mule>
