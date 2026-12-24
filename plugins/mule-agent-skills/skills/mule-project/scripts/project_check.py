@@ -1733,6 +1733,13 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 f"<sharedLibrary><groupId>{group}</groupId><artifactId>{artifact}</artifactId></sharedLibrary> "
                 "in the configuration of the mule-maven-plugin."
             )
+            own = {_coordinates(jar) for jar in jars if not jar.stem.endswith("-mule-plugin")}
+            others = sorted(a for g, a in own if g == group and a != artifact and (g, a) not in shared)
+            if others:
+                fix += (
+                    f" List {' and '.join(others)} too: a driver in several jars needs each of them (measured with the "
+                    'Derby client, which otherwise fails with "No suitable driver found").'
+                )
         else:
             fix = (
                 "Add the library that holds the class as a <dependency>, and list it as a <sharedLibrary> in the "

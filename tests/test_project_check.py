@@ -1590,6 +1590,7 @@ def driver_findings(
         (["db-client"], ["db-client"], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
         (["db-client"], [], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
         (["db-client", "db-tools"], ["db-client"], "db-tools holds it. List <sharedLibrary><groupId>org.example.db"),
+        (["db-client", "db-tools"], [], "List db-client too: a driver in several jars needs each of them"),
     ],
 )
 def test_a_driver_class_in_no_shared_library_is_an_error(tmp_path, monkeypatch, needs, shared, expected):
@@ -1628,6 +1629,11 @@ def test_the_driver_of_a_typed_connection_is_checked_and_an_unknown_one_is_not(
 ):
     found = driver_findings(tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=connection)
     assert [f["message"].split(" loads")[0] for f in found] == (["db:my-sql-connection"] if reported else [])
+
+
+def test_a_listed_jar_of_the_same_driver_is_not_named_again(tmp_path, monkeypatch):
+    [finding] = driver_findings(tmp_path, monkeypatch, needs=["db-client", "db-tools"], shared=["db-client"])
+    assert "too: a driver in several jars" not in finding["message"]
 
 
 @pytest.mark.parametrize("shared", [["db-tools"], ["db-all"]])
