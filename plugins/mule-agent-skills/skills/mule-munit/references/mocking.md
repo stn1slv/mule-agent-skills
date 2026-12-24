@@ -200,7 +200,7 @@ Put a spy where the checked property could still break. A check that the payload
 ```
 
 - `times="0"` checks that a call did not happen, for example that a cancelled order sends no notification.
-- `atLeast` and `atMost` give a range.
+- `atLeast` and `atMost` give a range (measured with MUnit 3.4.0 and 3.7.5, although the documentation calls them mutually exclusive).
 - A wrong count fails the test: `On http:request. Expected 2 but got 1 calls`.
 - Every attribute of the matcher must equal the processor's attribute exactly. Measured with MUnit 3.7.5: a prefix, a suffix or a regular expression of `doc:name` matched nothing, and the right `doc:id` together with a wrong `doc:name` matched nothing. A `doc:id` that two processors share counted both (`Expected 1 but got 2 calls`).
 - MUnit compares a parameter with `whereValue` by `equals` (its code). Measured on Mule 4.9.22 with MUnit 3.7.5: `topic`, `path`, `method`, an object for `queryParams` and the `key` of `os:store` matched. The key and the message of `kafka:publish` and the value of `os:store` never matched, and a matcher such as `notNullValue()` matched nothing, also for `queryParams`. The `emailId` of `email:mark-as-read` matched only as a Long, `#[7 as Number {class: 'java.lang.Long'}]`, not as `#[7]` or `7` (Email connector 1.8.0). To check a published record, use a spy on the event before the call ([existing-behaviour.md](existing-behaviour.md)).

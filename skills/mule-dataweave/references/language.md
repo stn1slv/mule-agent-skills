@@ -112,7 +112,7 @@ Output: `{"name": "Ada Lovelace", "code": "007", "bigLines": 1}`.
 
 ## Modules of the project
 
-A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type` and `import` declarations: no `output` directive and no body. Use only letters, digits and underscores in the folder and file names of a module: a hyphen breaks the import (measured on Mule 4.9.9: `import * from dw::my-helpers` fails with `Invalid input "-h"`, and a folder `my-dw` the same way). A hyphen is fine in a script that is only loaded with `resource=`.
+A `.dwl` file under `src/main/resources` can be imported as a module: `src/main/resources/dw/Formats.dwl` is imported as `dw::Formats`. A module holds only `var`, `fun`, `type`, `ns` and `import` declarations: no `output` directive and no body. Use only letters, digits and underscores in the folder and file names of a module: a hyphen breaks the import (measured on Mule 4.9.9: `import * from dw::my-helpers` fails with `Invalid input "-h"`, and a folder `my-dw` the same way). A hyphen is fine in a script that is only loaded with `resource=`.
 
 ```dataweave
 %dw 2.0
