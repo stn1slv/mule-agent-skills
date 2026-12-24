@@ -36,7 +36,7 @@ One configuration in the global configuration file, without access keys:
 - `role-connection` (`roleARN`, `externalId`, `stsEndpoint`) assumes a role in another account (documentation, not measured). Write it next to `basic-connection`, not instead of it: the region and the base credentials still come from `basic-connection` (the provider's code). The external ID is not a secret.
 - `endpoint` (1.2.0 and later) replaces the regional endpoint, for an AWS VPC endpoint or a local emulator. Measured: a value without `http://` or `https://` stops the start even when no secret is read ("Invalid endpoint ... scheme must be http or https").
 
-Measured: a provider setting can be a literal, a system property or a `global-property`, but not a key from a `configuration-properties` file (`endpoint="${aws.endpoint}"` with the key only in `dev.yaml`: "Couldn't find configuration property value for key ${aws.endpoint}"). `project_check.py` warns (`asm-attribute-property`). A setting that reads `${aws-secrets::...}` itself is reported too (`asm-self-read`).
+Measured: a provider setting can be a literal, a system property or a `global-property`, but not a key from a `configuration-properties` file (`endpoint="${aws.endpoint}"` with the key only in `dev.yaml`: "Couldn't find configuration property value for key ${aws.endpoint}"). `project_check.py` warns (`asm-attribute-property`), and also when the project reads secrets but holds no provider configuration (`asm-config-missing`). A setting that reads `${aws-secrets::...}` itself is reported too (`asm-self-read`).
 
 In your answer, list what the deployment must supply: the region, the credentials or role, and the secret names that the environment files read.
 

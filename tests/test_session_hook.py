@@ -42,6 +42,20 @@ def test_parent_folder_with_a_mule_project_gets_the_note(tmp_path):
     assert run_hook(session(tmp_path))
 
 
+@pytest.mark.parametrize("inside", ["src", "src/main/mule", "src/test/munit"])
+def test_a_folder_inside_an_application_gets_the_note(tmp_path, inside):
+    (tmp_path / "app" / "src" / "main" / "mule").mkdir(parents=True)
+    folder = tmp_path / "app" / inside
+    folder.mkdir(parents=True, exist_ok=True)
+    assert run_hook(session(folder))
+
+
+def test_a_packaging_in_a_comment_is_no_mule_project(tmp_path):
+    pom = "<project><!-- <packaging>mule-application</packaging> --></project>"
+    (tmp_path / "pom.xml").write_text(pom, encoding="utf-8")
+    assert not run_hook(session(tmp_path))
+
+
 def test_other_folders_get_nothing(tmp_path):
     (tmp_path / "main.py").write_text("print('hi')\n", encoding="utf-8")
     (tmp_path / "target" / "src" / "main" / "mule").mkdir(parents=True)  # build output is skipped

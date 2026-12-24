@@ -62,7 +62,7 @@ The flows read the application's own key, `${orders.api.password}` or `p('orders
 | `...::certificate::name` | do not use it: the start accepts it, but 2.2.4 gives an empty text and does not call the vault (measured on Mule 4.9.22 with a vault name that does not exist: `p(...)` and `${...}` gave an empty text without an error). `project_check.py` reports it (`akv-certificate`). |
 | `p('azure-key-vault-properties-provider::secret::name')` in DataWeave | measured: the provider is called when the expression runs, not at start, so a missing secret or an unreachable vault shows up only in that flow. Prefer the YAML form above. |
 
-A configuration named `secret` or with `::` in its name stops the start (measured); the provider's code rejects `certificate` in the same way. `project_check.py` reports it (`akv-config-name`).
+A configuration named `secret` or with `::` in its name stops the start (measured); the provider's code rejects `certificate` in the same way. `project_check.py` reports it (`akv-config-name`). It also warns when the project reads from the vault but holds no provider configuration (`akv-config-missing`).
 
 ## When the vault cannot be reached
 
