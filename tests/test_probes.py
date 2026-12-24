@@ -31,6 +31,20 @@ def test_compare_checks_status_and_findings():
     ]
 
 
+def test_a_mismatch_shows_the_errors_of_the_script():
+    failed = {
+        "status": "failed",
+        "findings": [
+            {"severity": "warning", "message": "an insecure connection"},
+            {"severity": "error", "message": "Test 't-ack' failed:\n  expected 1"},
+        ],
+    }
+    assert probes.compare({"check": "munit", "status": "passed"}, failed) == [
+        "status failed, expected passed",
+        "Test 't-ack' failed: expected 1",
+    ]
+
+
 def test_a_bad_spec_is_refused(tmp_path):
     (tmp_path / "p").mkdir()
     (tmp_path / "p" / "probe.json").write_text(json.dumps({"check": "other", "status": "passed"}), encoding="utf-8")
