@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:jms="http://www.mulesoft.org/schema/mule/jms" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd">
+  <!-- A local ActiveMQ 5.15.4 broker that the suite starts. The short delays only make the probe faster. -->
+  <jms:config name="jms">
+    <jms:active-mq-connection><jms:factory-configuration brokerUrl="tcp://127.0.0.1:${jms.port}" initialRedeliveryDelay="100" redeliveryDelay="100"/></jms:active-mq-connection>
+  </jms:config>
+  <jms:config name="jms-factory-2">
+    <jms:active-mq-connection><jms:factory-configuration brokerUrl="tcp://127.0.0.1:${jms.port}" initialRedeliveryDelay="100" redeliveryDelay="100" maxRedelivery="2"/></jms:active-mq-connection>
+  </jms:config>
+  <jms:config name="jms-consumer-2">
+    <jms:active-mq-connection><jms:factory-configuration brokerUrl="tcp://127.0.0.1:${jms.port}" initialRedeliveryDelay="100" redeliveryDelay="100"/></jms:active-mq-connection>
+    <jms:consumer-config maxRedelivery="2"/>
+  </jms:config>
+  <jms:config name="jms-persistent">
+    <jms:active-mq-connection><jms:factory-configuration brokerUrl="tcp://127.0.0.1:${jms.port}" initialRedeliveryDelay="100" redeliveryDelay="100"/></jms:active-mq-connection>
+    <jms:producer-config persistentDelivery="true"/>
+  </jms:config>
+  <jms:config name="jms-down">
+    <jms:active-mq-connection><jms:factory-configuration brokerUrl="tcp://127.0.0.1:1"/></jms:active-mq-connection>
+  </jms:config>
+
+  <!-- Every flow below counts its attempts; its name is also the name of its queue. -->
+  <flow name="fail-default">
+    <jms:listener config-ref="jms" destination="fail-default" numberOfConsumers="1"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-default')]"/>
+    <raise-error type="APP:TEST"/>
+  </flow>
+  <flow name="fail-factory-2">
+    <jms:listener config-ref="jms-factory-2" destination="fail-factory-2" numberOfConsumers="1"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-factory-2')]"/>
+    <raise-error type="APP:TEST"/>
+  </flow>
+  <flow name="fail-consumer-2">
+    <jms:listener config-ref="jms-consumer-2" destination="fail-consumer-2" numberOfConsumers="1"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-consumer-2')]"/>
+    <raise-error type="APP:TEST"/>
+  </flow>
+  <flow name="fail-transaction">
+    <jms:listener config-ref="jms-factory-2" destination="fail-transaction" numberOfConsumers="1" transactionalAction="ALWAYS_BEGIN"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-transaction')]"/>
+    <raise-error type="APP:TEST"/>
+  </flow>
+  <flow name="fail-immediate">
+    <jms:listener config-ref="jms-factory-2" destination="fail-immediate" numberOfConsumers="1" ackMode="IMMEDIATE"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-immediate')]"/>
+    <raise-error type="APP:TEST"/>
+  </flow>
+  <flow name="fail-handled">
+    <jms:listener config-ref="jms-factory-2" destination="fail-handled" numberOfConsumers="1"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-handled')]"/>
+    <raise-error type="APP:TEST"/>
+    <error-handler><on-error-continue type="ANY"><logger message="handled"/></on-error-continue></error-handler>
+  </flow>
+  <flow name="fail-policy">
+    <jms:listener config-ref="jms-factory-2" destination="fail-policy" numberOfConsumers="1"><redelivery-policy maxRedeliveryCount="1" idExpression="#[attributes.headers.messageId]"/></jms:listener>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-policy')]"/>
+    <raise-error type="APP:TEST"/>
+    <error-handler><on-error-continue type="REDELIVERY_EXHAUSTED"><set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('exhausted')]"/></on-error-continue></error-handler>
+  </flow>
+  <flow name="fail-manual">
+    <jms:listener config-ref="jms-factory-2" destination="fail-manual" numberOfConsumers="1" ackMode="MANUAL"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('fail-manual')]"/>
+    <raise-error type="APP:TEST"/>
+  </flow>
+  <flow name="manual">
+    <jms:listener config-ref="jms-factory-2" destination="manual" numberOfConsumers="1" ackMode="MANUAL"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('manual')]"/>
+    <jms:ack ackId="#[attributes.ackId]"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('acked')]"/>
+  </flow>
+  <flow name="typed">
+    <jms:listener config-ref="jms" destination="typed" numberOfConsumers="1" inboundContentType="application/json"/>
+    <set-variable variableName="seen" value="#[java!com::example::probe::Broker::saw('typed-$(payload.id)')]"/>
+  </flow>
+  <flow name="reply">
+    <jms:listener config-ref="jms" destination="reply" numberOfConsumers="1" inboundContentType="application/json">
+      <jms:response><jms:body>#[output application/json --- {got: payload.id}]</jms:body></jms:response>
+    </jms:listener>
+    <choice><when expression="#[payload.id == 0]"><raise-error type="APP:TEST"/></when></choice>
+  </flow>
+</mule>

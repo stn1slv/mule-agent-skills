@@ -86,7 +86,7 @@ Measured with two records per topic, for each mode, a flow that ends normally, o
   - **The handler must exist.** Without one, the record was tried 3 times, was never committed, and the next record did not come.
   - **With `MANUAL`, that handler must run `kafka:commit`.** Without it, the handler ran 43,821 times for one record before `maximumPollingInterval` (5 seconds) ended, so a dead-letter topic would get that many copies.
   - **Use `AUTO` or `MANUAL`.** With `IMMEDIATE` the failing record was committed after 1 attempt, and the handler never ran; `DUPS_OK` commits before the flow in the same way.
-  - **After the last attempt the counter stays.** When `kafka:seek` moved the listener back to the record a few seconds later, the flow did not run for it again: the record went straight to the `REDELIVERY_EXHAUSTED` handler. The counter is in memory by default (see [transactions-and-restarts.md](transactions-and-restarts.md)), so after a restart, or on another replica, the attempts start again (concluded, not measured).
+  - **After the last attempt the counter stays.** When `kafka:seek` moved the listener back to the record a few seconds later, the flow did not run for it again: the record went straight to the `REDELIVERY_EXHAUSTED` handler. The counter is in memory by default (see [transactions-and-restarts.md](transactions-and-restarts.md)), so after a restart the attempts start again: an application with `maxRedeliveryCount="3"` that was killed after 2 attempts made 4 more after the restart (measured). The same must hold on another replica (concluded).
 
   The attempts follow each other within about a second, so the policy gets past a bad record, not past a called system that is down.
 - In `MANUAL` mode, every path of the flow must run `kafka:commit` with `commitKey="#[attributes.consumerCommitKey]"`, the error handlers included. A path without it does not wait: it repeats the record at full speed until `maximumPollingInterval` runs out, and then stops delivering the buffered records, still uncommitted. **Those records can then be lost without an error.** Measured on Mule 4.9.22: after the record `a0` stopped without a commit, a new record `a1` arrived and was committed; that moved the offset past `a0`, and `a0` did not come again. A commit in an error handler gives the record up, so store it or publish it to a dead-letter topic first.
@@ -153,17 +153,26 @@ Read each record through its `payload` and `attributes`, not through `serByteArr
 - **`ackMode="MANUAL"`: at most one `kafka:consume` per flow run.** Here a `foreach` or a called flow does not help, and a retry by `until-successful` waits in the same way. The second `kafka:consume` did not return, in one run not within 14 minutes, also after `kafka:commit` of the first record and with `operationTimeout="3"`, and no error came. The stop of the application then waited for the same consumer (thread dump). With `consumerAmount="2"` and one partition, the second call got `KAFKA:NOT_FOUND` instead. To read several records in one run, use `AUTO` in a `foreach`, or a listener.
 - A poll that finds no record raises `KAFKA:NOT_FOUND` ("No message was found when executing the poll on KafkaConsumer") after `pollTimeout`: 3.0 seconds with `pollTimeout="3" pollTimeoutTimeUnit="SECONDS"`. So `KAFKA:NOT_FOUND` means that nothing arrived within `pollTimeout`, not that the topic is empty: a short timeout can end a reading loop early. The first poll must also join the group, which took 3.0 to 3.3 seconds on this broker (Mule 4.9.22): with `pollTimeout="1"` the first three calls raised `KAFKA:NOT_FOUND` although the topic held records, and with `pollTimeout="5"` the first call returned a record. The join time depends on the broker (its setting `group.initial.rebalance.delay.ms` is 3 seconds by default, Kafka documentation), so set `pollTimeout` above the join time of your cluster.
 
+## Two replicas
+
+Measured on Mule 4.9.22 with two processes in one group, a topic with two partitions and `AUTO`: each replica got one partition. One replica was killed while it handled a record (one run each):
+
+- The other replica was idle: 12 seconds later it had the partition and handled that record again from the start.
+- The other replica was busy with records of 20 seconds each: after 100 seconds it had not taken that record yet, and it handled one of its own records twice.
+
+So a record can be handled twice, also without an error in the flow: make the work safe to repeat (see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md)).
+
 ## `kafka:seek`
 
 `kafka:seek` moves the consumer of its own `config-ref`, for example to process records again. Measured on Mule 4.9.22 with one consumer:
 
 - With a running listener (`AUTO`) on the same configuration, the listener continued from the new offset: a seek back repeated the records from there, and a seek forward skipped records.
-- The seek itself does not change the committed offset. The offset changed when the next record was committed, also backwards. If the application stops before that, the seek is lost (concluded, not measured).
+- The seek itself does not change the committed offset. The offset changed when the next record was committed, also backwards. If the application stops before that, the seek is lost: killed while it handled the first record after a seek back, it went on from the old committed offset after the restart, and the records were not repeated (measured).
 - An offset beyond the end of the partition raised no error: `autoOffsetReset` decided where the listener went on. With `EARLIEST` it processed the whole topic again, and with `LATEST` it waited for new records. So check an offset that comes from a caller before the seek.
 - The seek waits for the listener. With `operationTimeout="1"` it raised `KAFKA:TIMEOUT` while a record was in work. Without it, the seek returned after that record when the topic held no other. With more records waiting, the listener also processed the next one before the seek took effect (3 of 3 runs), so a seek forward does not reliably skip the record after the one in work.
 - It raised `KAFKA:NOT_FOUND` ("There is no consumer for the topic") when nothing had read through that configuration yet, when it used another configuration with the same `groupId`, and for a partition that does not exist. After a `kafka:consume` (`IMMEDIATE`) on the configuration it worked without a listener, and the next `kafka:consume` read from the new offset. A negative offset raised `KAFKA:INVALID_OFFSET`.
 
-Use the listener's own configuration in `config-ref`. In an application with several replicas, each replica holds only some partitions, so the request can reach a replica that does not hold the partition and get `KAFKA:NOT_FOUND` (concluded, not measured).
+Use the listener's own configuration in `config-ref`. In an application with several replicas, each replica holds only some partitions, so the request can reach a replica that does not hold the partition and get `KAFKA:NOT_FOUND`. Measured with two replicas and two partitions: each replica could move only its own partition.
 
 ## Measured without a broker (Mule 4.9.9)
 
@@ -175,9 +184,8 @@ Use the listener's own configuration in `config-ref`. In an application with sev
 
 Not measured:
 
-- several replicas of the application in one group: rebalancing, and `kafka:seek` for a partition that another replica holds;
+- more than two replicas of the application in one group, and a rebalance while both replicas are at work;
 - `kafka:seek` with `consumerAmount` above 1, with `kafka:consume` in `AUTO` mode, or while a failing record comes again;
-- a restart of the application between a `kafka:seek` and the next commit;
 - when `DUPS_OK` delivers a record twice, under load.
 
 ## MUnit

@@ -74,7 +74,7 @@ So:
 
 So a catch-all `on-error-continue` in a transactional listener flow commits on every error and drops the failed message. Let the errors that should be retried propagate, and handle `REDELIVERY_EXHAUSTED` to end the loop, sending the message somewhere it can be seen (a dead-letter queue or a log), or it is lost.
 
-A rollback puts the message back on the queue, and it comes again. Measured on the VM queue: without a redelivery policy, a message that always failed came again and again (the probe stopped it after 20 attempts); a `<redelivery-policy/>` without `maxRedeliveryCount` allowed 6 attempts (the default of 5 redeliveries), then `REDELIVERY_EXHAUSTED`. Per the documentation, the policy's counter store is not persistent by default (`entryTtl` 300 seconds). The JMS connector with ActiveMQ uses a maximum redelivery of 0 by default, so a rolled-back message is not redelivered there.
+A rollback puts the message back on the queue, and it comes again. Measured on the VM queue: without a redelivery policy, a message that always failed came again and again (the probe stopped it after 20 attempts); a `<redelivery-policy/>` without `maxRedeliveryCount` allowed 6 attempts (the default of 5 redeliveries), then `REDELIVERY_EXHAUSTED`. Per the documentation, the policy's counter store is not persistent by default (`entryTtl` 300 seconds). The JMS connector with ActiveMQ uses a maximum redelivery of 0 by default, so a rolled-back message is not redelivered there: it goes to the broker's dead-letter queue ([jms.md](jms.md) shows how to change that).
 
 ## XA (per the documentation, not measured)
 

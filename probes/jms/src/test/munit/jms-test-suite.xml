@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:jms="http://www.mulesoft.org/schema/mule/jms" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="jms-test-suite.xml"/>
+  <munit:before-suite name="start-broker"><set-variable variableName="x" value="#[java!com::example::probe::Broker::start(p('jms.port'))]"/></munit:before-suite>
+  <munit:test name="jms-test-suite-empty-queue" timeOut="60000" expectedErrorType="JMS:TIMEOUT">
+    <munit:execution>
+      <jms:consume config-ref="jms" destination="nothing" maximumWait="500"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="jms-test-suite-no-server" timeOut="60000" expectedErrorType="JMS:CONNECTIVITY">
+    <munit:execution>
+      <jms:publish config-ref="jms-down" destination="q"><jms:message><jms:body>#["x"]</jms:body></jms:message></jms:publish>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="jms-test-suite-no-reply-from-a-failing-flow" timeOut="60000" expectedErrorType="JMS:TIMEOUT">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
+    <munit:execution>
+      <jms:publish-consume config-ref="jms" destination="reply"><jms:message><jms:body>#[output application/json --- {id: 0}]</jms:body></jms:message><jms:consume-configuration maximumWait="1500"/></jms:publish-consume>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="jms-test-suite-reply" timeOut="60000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
+    <munit:execution>
+      <jms:publish-consume config-ref="jms" destination="reply"><jms:message><jms:body>#[output application/json --- {id: 7}]</jms:body></jms:message><jms:consume-configuration maximumWait="3000"/></jms:publish-consume>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.got]" expected="#[7]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="jms-test-suite-foreign-text-without-a-type" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('foreign', '{&quot;id&quot;: 7}', false)]"/>
+      <jms:consume config-ref="jms" destination="foreign" maximumWait="3000"/>
+      <munit-tools:assert-equals actual="#[typeOf(payload) as String]" expected="String"/>
+      <set-payload value="#[payload.id]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="jms-test-suite-foreign-messages-with-content-type" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('foreign-2', '{&quot;id&quot;: 7}', false)]"/>
+      <jms:consume config-ref="jms" destination="foreign-2" maximumWait="3000" contentType="application/json"/>
+      <set-variable variableName="text" value="#[payload.id]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('foreign-2', '{&quot;id&quot;: 7}', true)]"/>
+      <jms:consume config-ref="jms" destination="foreign-2" maximumWait="3000" contentType="application/json"/>
+      <set-variable variableName="bytes" value="#[payload.id]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.text]" expected="#[7]"/>
+      <munit-tools:assert-equals actual="#[vars.bytes]" expected="#[7]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="jms-test-suite-foreign-messages-to-a-listener" timeOut="60000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('typed', '{&quot;id&quot;: 1}', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('typed', '{&quot;id&quot;: 2}', true)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::sleep(1500)]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('typed-1')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('typed-2')]" expected="#[1]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="jms-test-suite-attributes" timeOut="60000">
+    <munit:execution>
+      <jms:publish config-ref="jms" destination="names"><jms:message correlationId="c-1"><jms:body>#[output application/json --- {id: 7}]</jms:body><jms:properties>#[{"x-shop": "1", shop: "2"}]</jms:properties></jms:message></jms:publish>
+      <jms:consume config-ref="jms" destination="names" maximumWait="3000"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload.id]" expected="#[7]"/>
+      <munit-tools:assert-equals actual="#[attributes.headers.correlationId]" expected="#['c-1']"/>
+      <munit-tools:assert-equals actual="#[attributes.correlationId]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[attributes.properties.userProperties.shop]" expected="#['2']"/>
+      <munit-tools:assert-equals actual="#[attributes.properties.shop]" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[attributes.properties.userProperties.x_shop]" expected="#['1']"/>
+      <munit-tools:assert-equals actual="#[attributes.properties.userProperties.'x-shop']" expected="#[null]"/>
+      <munit-tools:assert-equals actual="#[attributes.headers.redelivered]" expected="#[false]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="jms-test-suite-what-another-system-receives" timeOut="60000">
+    <munit:execution>
+      <jms:publish config-ref="jms" destination="out"><jms:message><jms:body>#[output application/json indent=false --- {id: 7}]</jms:body></jms:message></jms:publish>
+      <set-variable variableName="other" value="#[java!com::example::probe::Broker::take('out', 3000)]"/>
+      <jms:publish config-ref="jms-persistent" destination="out-2"><jms:message><jms:body>#["x"]</jms:body></jms:message></jms:publish>
+      <set-variable variableName="first" value="#[vars.other]"/>
+      <set-variable variableName="other" value="#[java!com::example::probe::Broker::take('out-2', 3000)]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.first]" expected="#['text {&quot;id&quot;: 7} mode=1 corr=true props=[MM_MESSAGE_CONTENT_TYPE, MM_MESSAGE_ENCODING]']"/>
+      <munit-tools:assert-equals actual="#[vars.other]" expected="#['text x mode=2 corr=true props=[MM_MESSAGE_CONTENT_TYPE, MM_MESSAGE_ENCODING]']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="jms-test-suite-attempts" timeOut="60000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-default"/><munit:enable-flow-source value="fail-factory-2"/><munit:enable-flow-source value="fail-consumer-2"/><munit:enable-flow-source value="fail-transaction"/><munit:enable-flow-source value="fail-immediate"/><munit:enable-flow-source value="fail-handled"/><munit:enable-flow-source value="fail-policy"/><munit:enable-flow-source value="fail-manual"/><munit:enable-flow-source value="manual"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="typed"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-default', 'fail-default', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-factory-2', 'fail-factory-2', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-consumer-2', 'fail-consumer-2', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-transaction', 'fail-transaction', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-immediate', 'fail-immediate', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-handled', 'fail-handled', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-policy', 'fail-policy', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('fail-manual', 'fail-manual', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::send('manual', 'manual', false)]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Broker::sleep(5000)]"/>
+      <set-variable variableName="dead" value="#[output application/java --- (1 to 6) map (java!com::example::probe::Broker::take('ActiveMQ.DLQ', 300) splitBy ' mode')[0]]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-default')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-factory-2')]" expected="#[3]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-consumer-2')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-transaction')]" expected="#[3]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-immediate')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-handled')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-policy')]" expected="#[2]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('exhausted')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('fail-manual')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('manual')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Broker::count('acked')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[vars.dead orderBy $]" expected="#[['none', 'none', 'text fail-consumer-2', 'text fail-default', 'text fail-factory-2', 'text fail-transaction']]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
