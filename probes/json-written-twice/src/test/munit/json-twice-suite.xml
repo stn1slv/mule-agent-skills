@@ -28,6 +28,11 @@
     <munit:execution><flow-ref name="http-xml"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:EXPRESSION']"/></munit:validation>
   </munit:test>
+  <munit:test name="t-http-java-input">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-java-input"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
   <munit:test name="t-file-json-of-json">
     <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="file-json-of-json"/></munit:execution>
