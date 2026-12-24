@@ -11,6 +11,7 @@ import org.mule.metadata.api.model.MetadataType;
 import org.mule.metadata.api.model.ObjectType;
 import org.mule.metadata.api.model.UnionType;
 import org.mule.metadata.api.model.VoidType;
+import org.mule.metadata.message.api.MessageMetadataType;
 import org.mule.runtime.api.meta.MuleVersion;
 import org.mule.runtime.api.meta.model.ExtensionModel;
 import org.mule.runtime.api.meta.model.HasOutputModel;
@@ -90,7 +91,10 @@ class MuleSchemas {
    * end a type that holds itself.
    */
   private static String show(MetadataType type, int levels) {
-    if (type instanceof ArrayType) return "list of " + show(((ArrayType) type).getType(), levels);
+    if (type instanceof ArrayType) {
+      MetadataType item = ((ArrayType) type).getType();
+      return (item instanceof MessageMetadataType ? "list of messages " : "list of ") + show(item, levels);
+    }
     if (type instanceof UnionType) {
       return String.join(" or ", ((UnionType) type).getTypes().stream().map(t -> show(t, levels)).toList());
     }

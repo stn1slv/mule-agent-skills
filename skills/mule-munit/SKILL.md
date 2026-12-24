@@ -56,7 +56,7 @@ Load only the reference you need. When the read is refused or the file is not th
 | You are working on | Read |
 |---|---|
 | Suite file, test structure, global names in suites, parameterized suites, a property with another value, small inputs for the conditions of a mapping, `set-event`, test data files, HTTP entry tests (JSON body, correlation ID), a flow that starts a batch job | [suites-and-events.md](references/suites-and-events.md) |
-| `mock-when`, `then-return`, `then-call` for a different answer on each call, mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
+| `mock-when`, `then-return`, `then-call` for a different answer on each call, a mocked list of messages (`sftp:list`, `email:list-imap`), mocked errors and their limits, what not to mock (`apikit:router`), `spy`, `verify-call`, a test that sends the real request to a stub | [mocking.md](references/mocking.md) |
 | `assert-that`, `assert`, expected errors, error responses | [assertions-and-errors.md](references/assertions-and-errors.md) |
 | Coverage results, limits, uncovered lines, flows of a library that the project imports | [coverage.md](references/coverage.md) |
 | Tests that record what a flow does today, before it changes: read this page before the first test, because its rules for mocks and cases differ from Step 3 | [existing-behaviour.md](references/existing-behaviour.md) |

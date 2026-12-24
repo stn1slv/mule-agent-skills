@@ -50,6 +50,18 @@ When the input may be missing, a single object or an array, turn it into an arra
 
 For XML, do not use this expression. `payload.root.item` is always one element, the first, also when the element repeats: measured with two `<item>` elements, it was the first one, and the expression returned only that one. Use `payload.root.*item default []`: `.*item` gave an array of one for one element, of two for two, and `null` for none, which `foreach` refuses.
 
+### A list of messages
+
+Some operations return a list of messages, not of values: `email:list-imap`, `email:list-pop3`, `sftp:list`, `file:list` and `parallel-foreach`. `mule_schema.py describe` prints `list of messages` for a connector's operation. Where the fields of an item stand depends on the place that reads them. Measured with `file:list` on Mule 4.9.22:
+
+| Where | Content | Attributes |
+|---|---|---|
+| inside `foreach` or `parallel-foreach`, also with a `filter` in `collection` | `payload` | `attributes.fileName`; `payload.attributes` does not exist |
+| in DataWeave over the list | `item.payload` | `item.attributes.fileName` |
+| inside `foreach` over `payload map {payload: $.payload, attributes: $.attributes}` | `payload.payload` | `payload.attributes.fileName`; `attributes.fileName` is null, because the items are plain objects now |
+
+A mock that returns plain objects behaves like the last row, so a test with it passes while the flow fails on the real list. The mocking reference of the `mule-munit` skill shows a mock that returns messages.
+
 ## `parallel-foreach`
 
 `parallel-foreach` runs the items at the same time and returns an array of messages, not of payloads. Measured over `[1, 2, 3]` with `set-payload` to `payload * 10`: `payload` was an array of 3 messages (keys `payload`, `attributes` and `exceptionPayload`); `payload map ((m) -> m.payload)` gave `[10, 20, 30]`.

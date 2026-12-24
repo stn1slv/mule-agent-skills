@@ -1,0 +1,9 @@
+{
+  "description": "An operation that returns a list of messages (file:list of the File connector 1.5.7) on Mule 4.9.22: inside foreach and parallel-foreach, attributes holds the attributes of the item and payload.attributes does not exist, also after a filter; a map to objects with payload and attributes turns this round, and so does a mock that returns such objects; a mock with then-call and a flow that builds the list with parallel-foreach returns real messages.",
+  "claims": [
+    "skills/mule-flows/references/loops-parallel-and-duplicates.md",
+    "skills/mule-munit/references/mocking.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}
