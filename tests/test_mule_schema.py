@@ -366,6 +366,16 @@ def test_describe_shows_what_an_operation_returns(project):
     assert mule_schema._plain("mail:sendAll") == mule_schema._plain("mail:send-all")
 
 
+def test_describe_says_how_a_loop_reads_a_list_of_messages(project):
+    """foreach makes the item the message of the event, so payload.attributes is null there."""
+    folder = project / "target/mule-agent-skills/schemas/mail-connector-1.0.0"
+    text = "mail:send\tpayload\tlist of messages {payload: string, attributes: {id: string}}\n"
+    (folder / mule_schema.OUTPUT).write_text(text, encoding="utf-8")
+    assert f"    {mule_schema.MESSAGES}" in described(project, "mail:send").splitlines()
+    (folder / mule_schema.OUTPUT).write_text(text.replace("messages ", ""), encoding="utf-8")
+    assert mule_schema.MESSAGES not in described(project, "mail:send")
+
+
 def test_schemas_of_an_earlier_version_get_the_output_too(fake_framework, monkeypatch):
     """A folder without the output file is made again; its schema stays."""
     folder = fake_framework / "target/mule-agent-skills/schemas/mail-connector-1.0.0"

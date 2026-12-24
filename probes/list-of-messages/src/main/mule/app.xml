@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:file="http://www.mulesoft.org/schema/mule/file" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd">
+  <!-- What an item of a list of messages looks like inside a loop. "name" is read from attributes, "wrong" from payload.attributes. -->
+  <file:config name="files"><file:connection workingDir="${in.dir}"/></file:config>
+  <sub-flow name="look">
+    <set-variable variableName="seen" value="#[output application/java --- vars.seen ++ [{name: attributes.fileName, wrong: if (payload is Object) payload.attributes.fileName else null}]]"/>
+  </sub-flow>
+  <flow name="loop">
+    <set-variable variableName="seen" value="#[[]]"/>
+    <file:list config-ref="files" directoryPath="${in.dir}"/>
+    <foreach><flow-ref name="look"/></foreach>
+  </flow>
+  <flow name="loop-filtered">
+    <set-variable variableName="seen" value="#[[]]"/>
+    <file:list config-ref="files" directoryPath="${in.dir}"/>
+    <foreach collection="#[payload filter ($.attributes.fileName == 'b.txt')]"><flow-ref name="look"/></foreach>
+  </flow>
+  <flow name="loop-objects">
+    <set-variable variableName="seen" value="#[[]]"/>
+    <file:list config-ref="files" directoryPath="${in.dir}"/>
+    <foreach collection="#[output application/java --- payload map {payload: $.payload, attributes: $.attributes}]"><flow-ref name="look"/></foreach>
+  </flow>
+  <flow name="loop-parallel">
+    <set-variable variableName="seen" value="#[[]]"/>
+    <file:list config-ref="files" directoryPath="${in.dir}"/>
+    <parallel-foreach><set-payload value="#[output application/java --- {name: attributes.fileName, wrong: if (payload is Object) payload.attributes.fileName else null}]"/></parallel-foreach>
+    <set-variable variableName="seen" value="#[output application/java --- payload map $.payload]"/>
+  </flow>
+</mule>

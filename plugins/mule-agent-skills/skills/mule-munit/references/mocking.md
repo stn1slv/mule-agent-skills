@@ -112,6 +112,34 @@ An answer flow cannot end a sequence with a typed error. Measured on Mule 4.9.9 
 
 So test each answer in its own test: one test where the mock returns a record, and one where `then-return` gives the error (see "Errors" below). Do not change the application, for example with an `error-mapping`, only to make a sequence test possible.
 
+### A list of messages
+
+`email:list-imap`, `email:list-pop3`, `sftp:list` and `file:list` return a list of messages (`mule_schema.py describe` says so). Inside `foreach`, the fields of a message stand in `attributes`. A mock that returns `[{payload: ..., attributes: ...}]` gives plain objects: there the fields stand in `payload.attributes`, so the test passes with a flow that gets null from the real operation. Let `then-call` run a flow that builds messages. Measured on Mule 4.9.22 with MUnit 3.7.5: the loops then gave the same result as with the real `file:list`.
+
+```xml
+<munit-tools:mock-when processor="file:list">
+  <munit-tools:then-call flow="files-as-messages"/>
+</munit-tools:mock-when>
+
+<flow name="files-as-messages">
+  <set-payload value="#[output application/java --- [{payload: 'aaa', attributes: {fileName: 'a.txt'}}]]"/>
+  <parallel-foreach>
+    <ee:transform>
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload.payload]]></ee:set-payload>
+        <ee:set-attributes><![CDATA[%dw 2.0
+output application/java
+---
+payload.attributes]]></ee:set-attributes>
+      </ee:message>
+    </ee:transform>
+  </parallel-foreach>
+</flow>
+```
+
 ### Errors
 
 ```xml
