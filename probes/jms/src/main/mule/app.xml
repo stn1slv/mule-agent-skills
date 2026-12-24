@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:jms="http://www.mulesoft.org/schema/mule/jms" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/jms http://www.mulesoft.org/schema/mule/jms/current/mule-jms.xsd">
-  <!-- A local ActiveMQ 5.15.4 broker that the suite starts. The short delays only make the probe faster. -->
+  <!-- A local ActiveMQ 5.19.8 broker that the suite starts. The short delays only make the probe faster. -->
   <jms:config name="jms">
     <jms:active-mq-connection><jms:factory-configuration brokerUrl="tcp://127.0.0.1:${jms.port}" initialRedeliveryDelay="100" redeliveryDelay="100"/></jms:active-mq-connection>
   </jms:config>
