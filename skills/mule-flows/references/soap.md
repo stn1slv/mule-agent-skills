@@ -21,7 +21,7 @@ Which error a failure gives depends on the transport of the `wsc:connection`. Me
 | the connection is refused | `WSC:CANNOT_DISPATCH` | `WSC:CANNOT_DISPATCH` |
 | no answer in time | `WSC:TIMEOUT` (measured with `timeout="1000"` on `wsc:default-http-transport-configuration`) | `WSC:TIMEOUT` |
 
-- When the flow must read faults, do not use your own `http:request-config`, or call the service with the HTTP connector, as below.
+- When the flow must read faults, use the default transport, not your own `http:request-config`, or call the service with the HTTP connector, as below.
 - `WSC:SOAP_FAULT` does not prove that the service answered with a fault. Check `reason` and `detail` before you treat it as a business error; an empty `reason` came from a page that is not SOAP.
 - Write the scheme of `address` in small letters. With `HTTP://` every `wsc:consume` failed with `MULE:UNKNOWN` ("Unexpected error while consuming web service"), with all three transports, and a mocked test does not show it. It happens when one property serves `protocol` of an HTTP connection, which needs `HTTP`, and the address. `mule_lint.py` reports it (`wsc-address`).
 

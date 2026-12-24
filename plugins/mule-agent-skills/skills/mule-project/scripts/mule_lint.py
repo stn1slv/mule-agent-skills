@@ -430,7 +430,7 @@ SENT_CONTENT = {
     (VM, "content"): "vm:content",
 }
 OUTPUT_DIRECTIVE = re.compile(r"\boutput\s+[\w*]+/")
-WRITTEN_JSON = re.compile(r"\s*write\s*\(.*,\s*([\"'])application/json\1.*\)\s*", re.DOTALL)
+WRITE_CALL = re.compile(r"\s*write\s*\(")
 # The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
 # the field of the map that holds it.
 NULL_DEFAULT = re.compile(r"\s*#\[\s*(?:output\s+application/java\s*---\s*)?null\s*\]\s*")
@@ -786,13 +786,19 @@ def _json_text_only(expression: str) -> bool:
     script = script[2:-1]
     masked = _mask(script)
     header, separator, body = masked.rpartition("---")
-    if OUTPUT_DIRECTIVE.search(header) or not WRITTEN_JSON.fullmatch(script[len(header) + len(separator) :]):
+    call = WRITE_CALL.match(body)
+    if OUTPUT_DIRECTIVE.search(header) or not call:
         return False
-    depth = 0
-    for index, character in enumerate(body.rstrip()):
-        depth += {"(": 1, ")": -1}.get(character, 0)
-        if character == ")" and depth == 0:
-            return index == len(body.rstrip()) - 1  # the call ends where the script ends
+    first = len(header) + len(separator)
+    depth, start, arguments = 1, call.end(), []
+    for index in range(call.end(), len(body)):
+        character = body[index]
+        depth += (character in "([{") - (character in ")]}")
+        if (character == "," and depth == 1) or depth == 0:
+            arguments.append(script[first + start : first + index].strip())
+            start = index + 1
+        if depth == 0:  # the call must end where the script ends
+            return not body[start:].strip() and arguments[1:2] in (["'application/json'"], ['"application/json"'])
     return False
 
 
@@ -2193,10 +2199,32 @@ def _infix_logical(text: str) -> list[_Call]:
 _LEFT_STOPS = re.compile(
     r"(?:,|;|->|---|(?<![=!<>~])=(?!=)|(?<!:):(?!:)|(?<![\w.$@#])(?:if|else|var|fun|do|case|match|unless|otherwise|default))$"
 )
+_CONDITION = re.compile(r"(?<![\w.$@#])(?:if|unless)\s*$")
 _LEFT_LOGICAL = re.compile(r"(?<![\w.$@#])(?:and|or|not)$")
 _MOD = re.compile(r"(?<![\w.$@#:])mod\b(?!\s*[(:.])")
-_BEFORE_MOD = re.compile(r"(?:(?<=[\w)\]\s])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
-_AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|\+(?!\+)|\*|/|-(?![->])")
+_BEFORE_MOD = re.compile(r"(?:(?<![+-])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
+_AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|(?<!\+)\+(?!\+)|(?<!\.)\*|/|-(?![->])")
+
+
+def _is_binary(before: str, after: str) -> bool:
+    """Whether a + or - after this text calculates with two operands: it is no sign, no part of ++, -- or 1e-5."""
+    operand = before.rstrip()
+    word = re.search(r"([\w.]+)$", operand)
+    if not operand or not _OPERAND_END.match(operand[-1]) or after in ("+", "-"):
+        return False
+    if word and (word.group(1) in _NOT_OPERANDS or (operand == before and re.fullmatch(r"[\d.]+[eE]", word.group(1)))):
+        return False
+    return not (operand[-1] == ")" and _CONDITION.search(_without_last_group(operand)))
+
+
+def _without_last_group(text: str) -> str:
+    """The text before the parenthesis that its last character closes."""
+    depth = 0
+    for index in range(len(text) - 1, -1, -1):
+        depth += (text[index] in ")]}") - (text[index] in "([{")
+        if depth == 0:
+            return text[:index]
+    return ""
 
 
 def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, int] | None:
@@ -2218,7 +2246,8 @@ def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, 
                 continue  # inside a longer name, or a key
             if logical := _LEFT_LOGICAL.search(before):
                 return logical.group(0), logical.start() + max(0, index - 12)
-            if calculation and (operator := _BEFORE_MOD.search(before)) and after != ">":
+            sign = char in "+-" and not _is_binary(masked[:index], after)
+            if calculation and not sign and (operator := _BEFORE_MOD.search(before)) and after != ">":
                 return operator.group(0), operator.start() + max(0, index - 12)
             if _LEFT_STOPS.search(before) and not (char in "=:" and after == char):
                 return None
@@ -2235,6 +2264,8 @@ def _mod_right(text: str) -> list[_Call]:
         previous = re.search(r"(\w+)$", before)
         if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
             continue
+        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+            continue
         depth, index = 0, match.end()
         while index < len(masked):
             char = masked[index]
@@ -2247,7 +2278,8 @@ def _mod_right(text: str) -> list[_Call]:
             elif depth == 0:
                 if _ENDS.match(masked, index):
                     break
-                operator = _AFTER_MOD.match(masked, index) or _LOGICAL.match(masked, index)
+                named = masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&"
+                operator = _AFTER_MOD.match(masked, index) or (None if named else _LOGICAL.match(masked, index))
                 if operator and masked[match.end() : index].strip():
                     found.append((match.start(), "mod", operator.group(0), index))
                     break
