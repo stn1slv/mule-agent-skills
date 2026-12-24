@@ -500,7 +500,7 @@ def summarize(events: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 # The plugin's check scripts as a command names them; eval_audit counts the same calls as checks.
-CHECK_SCRIPTS = re.compile(r"(mule_lint|mule_validate|munit_run|dw_run|project_check|conventions)\.py")
+CHECK_SCRIPTS = re.compile(r"(mule_lint|mule_validate|mule_schema|munit_run|dw_run|project_check|conventions)\.py")
 PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
 ESCAPED_SPACE = "\x00"  # stands for "\\ " while shlex splits the line
 SHELL_OPERATORS = ";&|()<>\n"

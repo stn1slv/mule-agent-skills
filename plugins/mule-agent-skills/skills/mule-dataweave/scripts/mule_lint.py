@@ -432,6 +432,7 @@ HEADER_VARIABLE = re.compile(r"\s*(?:#\[)?\s*vars\.([A-Za-z_]\w*)\s*\]?\s*$")
 CREDENTIAL_HEADER = re.compile(
     r"authorization|api[-_]?key|subscription-key|client[-_]secret|x-auth-token|x-access-token|\bbearer\b", re.IGNORECASE
 )
+UNBOUND_PREFIX = xml.parsers.expat.errors.codes[xml.parsers.expat.errors.XML_ERROR_UNBOUND_PREFIX]
 SEPARATOR = " "  # expat joins the namespace URI and the local name with it
 # Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
 BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
@@ -1131,14 +1132,39 @@ def _parse_or_finding(path: Path, project: Path) -> ConfigFile | Finding:
     try:
         return parse_config(path, project)
     except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
-        return _not_read(err, _relative(project, path))
+        return _not_read(err, path, _relative(project, path))
 
 
-def _not_read(err: Exception, file: str) -> Finding:
+def _not_read(err: Exception, path: Path, file: str) -> Finding:
     if isinstance(err, xml.parsers.expat.ExpatError):
         message = f"Not well-formed XML: {xml.parsers.expat.ErrorString(err.code)}"
+        prefix = _undeclared_prefix(path, (err.lineno, err.offset)) if err.code == UNBOUND_PREFIX else None
+        if prefix:
+            uri = {"doc": DOC, "xsi": "http://www.w3.org/2001/XMLSchema-instance"}.get(prefix)
+            what = f'xmlns:{prefix}="{uri}"' if uri else f"xmlns:{prefix} and its schema location"
+            message += f" '{prefix}'. Declare {what} on the root element"
         return Finding(CHECK, "error", message, file, err.lineno, err.offset + 1, "xml", unreadable=file)
     return Finding(CHECK, "warning", f"File not analysed: {err}", file, rule="xml", unreadable=file)
+
+
+def _undeclared_prefix(path: Path, place: tuple[int, int]) -> str | None:
+    """The first prefix without an xmlns declaration in the element at this line and column, where the parser stopped
+    with "unbound prefix": its message does not name the prefix."""
+    parser = xml.parsers.expat.ParserCreate()  # without namespaces it reads past an undeclared prefix
+    scopes = [{"xml", "xmlns"}]
+    found: list[str] = []
+
+    def start(tag: str, attributes: dict[str, str]) -> None:
+        scopes.append(scopes[-1] | {name[6:] for name in attributes if name.startswith("xmlns:")})
+        if (parser.CurrentLineNumber, parser.CurrentColumnNumber) == place:
+            prefixes = (name.partition(":")[0] for name in (tag, *attributes) if ":" in name)
+            found.extend(prefix for prefix in prefixes if prefix not in scopes[-1])
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = lambda _: scopes.pop()
+    with contextlib.suppress(xml.parsers.expat.ExpatError, OSError):  # a later mistake: what came before still counts
+        parser.Parse(path.read_bytes(), True)
+    return found[0] if found else None
 
 
 def _read_suites(project: Path) -> tuple[list[Suite], list[Finding]]:
@@ -1151,7 +1177,7 @@ def _read_suites(project: Path) -> tuple[list[Suite], list[Finding]]:
         try:
             suites.append(_read_suite(path, file))
         except (xml.parsers.expat.ExpatError, _UnsupportedError, OSError) as err:
-            findings.append(_not_read(err, file))
+            findings.append(_not_read(err, path, file))
     return suites, findings
 
 

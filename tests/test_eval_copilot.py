@@ -229,6 +229,7 @@ def test_other_python_lists_python_that_is_not_a_check():
             "c1", "bash", {"command": "python3 -c 'import urllib.request'"}, "<shellId: 1 completed with exit code 0>"
         ),
         *_call("c2", "bash", {"command": "python3 /p/skills/mule-flows/scripts/mule_lint.py ."}, "ok"),
+        *_call("c13", "bash", {"command": "python3 /p/scripts/mule_schema.py describe http:request"}, "ok"),
         *_call("c3", "bash", {"command": "python3 /p/scripts/dw_run.py --name a\\ b"}, "ok"),
         *_call("c4", "bash", {"command": "python3 /p/scripts/dw_run.py a\\; python3 -c 1"}, "ok"),
         *_call("c5", "bash", {"command": "python3 /p/scripts/dw_run.py a\\ b && python3 -c 1"}, "ok"),

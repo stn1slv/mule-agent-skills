@@ -34,7 +34,7 @@ copilot plugin marketplace add stn1slv/mule-agent-skills
 copilot plugin install mule-agent-skills@mule-agent-skills
 ```
 
-The skills were tested mainly with Claude Code. In Copilot CLI the check scripts run from the plugin folder outside the project, so Copilot asks for access the first time. Add `--add-dir ~/.copilot/installed-plugins/mule-agent-skills/mule-agent-skills` to skip the question. With `copilot -p` nobody can answer it, so the scripts are refused without this option.
+The skills were tested mainly with Claude Code. In Copilot CLI the check scripts run from the plugin folder outside the project, so Copilot asks for access the first time. Add `--add-dir ~/.copilot/installed-plugins/mule-agent-skills/mule-agent-skills` to skip the question. With `copilot -p` nobody can answer questions. The scripts then also need `--allow-tool='shell(python3:*)'`, or Copilot refuses to run them.
 
 The plugin includes a session-start hook. When the folder holds a Mule 4 project, or one in a direct subfolder, it tells the agent to load the matching skill; in other folders it does nothing. We added it because Haiku in Copilot CLI often did not load the skills on its own. The hook needs [Python](#installing-python).
 
