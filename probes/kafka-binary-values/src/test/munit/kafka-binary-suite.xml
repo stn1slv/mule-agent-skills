@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="kafka-binary-suite"/>
+  <munit:before-suite name="topics">
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::start()]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('consume-key-bytes', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('key-bytes', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('key-text', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('value-bytes', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('ser-key', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('ser-value', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('header-binary', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('header-text', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('header-made-here', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('header-java-output', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('header-nested', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('key-binary', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-vars', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-as-binary', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-merged-before', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-merged-here', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-direct', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-vars-out', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-as-binary-out', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-merged-before-out', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-merged-here-out', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('forward-direct-out', 1000000)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('retry', 200)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('retry-complete', 200)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('key-bytes', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('key-text', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('value-bytes', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('forward-vars', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('forward-as-binary', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('forward-merged-before', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('forward-merged-here', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('forward-direct', 'v')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('consume-key-bytes', 'v')]"/>
+  </munit:before-suite>
+  <munit:after-suite name="cleanup"><set-payload value="#[output application/java --- java!com::example::probe::Broker::stop()]"/></munit:after-suite>
+  <munit:test name="t-key-bytes">
+    <munit:enable-flow-sources><munit:enable-flow-source value="key-bytes-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('key-bytes', 12000)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-key-text">
+    <munit:enable-flow-sources><munit:enable-flow-source value="key-text-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('key-text', 12000)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-value-bytes">
+    <munit:enable-flow-sources><munit:enable-flow-source value="value-bytes-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::waitSeen('value-bytes', 12000)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['v']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-header-binary">
+    <munit:execution><flow-ref name="publish-header-binary"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('header-binary', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-header-text">
+    <munit:execution><flow-ref name="publish-header-text"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('header-text', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-header-made-here">
+    <munit:execution><flow-ref name="publish-header-made-here"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('header-made-here', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-header-java-output">
+    <munit:execution><flow-ref name="publish-header-java-output"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('header-java-output', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-header-nested">
+    <munit:execution><flow-ref name="publish-header-nested"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('header-nested', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-key-binary">
+    <munit:execution><flow-ref name="publish-key-binary"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('key-binary', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-ser-key">
+    <munit:execution><try><flow-ref name="publish-ser-key"/><error-handler><on-error-continue><set-variable variableName="e" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('ser-key', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v ++ '|' ++ (vars.e default 'no error')]" expected="#['|MULE:UNKNOWN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-ser-value">
+    <munit:execution><try><flow-ref name="publish-ser-value"/><error-handler><on-error-continue><set-variable variableName="e" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('ser-value', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v ++ '|' ++ (vars.e default 'no error')]" expected="#['|MULE:UNKNOWN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-consume-key-bytes">
+    <munit:execution><try><flow-ref name="run-consume-key-bytes"/><set-variable variableName="v" value="#[payload as String]"/><error-handler><on-error-continue><set-variable variableName="v" value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['MULE:UNKNOWN']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-retry">
+    <munit:execution><flow-ref name="publish-retry"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('retry', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.n as String ++ '|' ++ vars.v]" expected="#['2|k/long/']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-retry-complete">
+    <munit:execution><flow-ref name="publish-retry-complete"/><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('retry-complete', 1)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.n as String ++ '|' ++ vars.v]" expected="#['2|k/long/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-forward-vars">
+    <munit:enable-flow-sources><munit:enable-flow-source value="forward-vars-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-vars-out', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A /v/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-forward-as-binary">
+    <munit:enable-flow-sources><munit:enable-flow-source value="forward-as-binary-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-as-binary-out', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/A']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-forward-merged-before">
+    <munit:enable-flow-sources><munit:enable-flow-source value="forward-merged-before-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-merged-before-out', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A/é k/v/A/é']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-forward-merged-here">
+    <munit:enable-flow-sources><munit:enable-flow-source value="forward-merged-here-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-merged-here-out', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A/é k/v/A/é']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-forward-direct">
+    <munit:enable-flow-sources><munit:enable-flow-source value="forward-direct-listener"/></munit:enable-flow-sources>
+    <munit:execution><set-variable variableName="v" value="#[output application/java --- java!com::example::probe::Broker::read('forward-direct-out', 2)]"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.v]" expected="#['k/v/A k/v/A']"/></munit:validation>
+  </munit:test>
+</mule>

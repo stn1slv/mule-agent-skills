@@ -1725,6 +1725,151 @@ def test_kafka_attribute_with_an_expression_is_an_error_too(project):
     assert "#[...]" in finding["message"]
 
 
+def test_a_serializer_of_the_kafka_client_is_an_error(project):
+    client = "org.apache.kafka.common.serialization."
+    properties = {
+        "key.deserializer": client + "ByteArrayDeserializer",
+        "value.deserializer": client + "ByteArrayDeserializer",  # no harm (measured)
+        "key.serializer": client + "StringSerializer",
+        "value.serializer": "com.example.OwnSerializer",  # not known
+        "allow.auto.create.topics": "false",
+    }
+    lines = "".join(f'<kafka:additional-property key="{key}" value="{value}"/>\n' for key, value in properties.items())
+    config(
+        project,
+        f'<kafka:consumer-config name="in" {KAFKA_NAMESPACE}>\n<kafka:consumer-plaintext-connection groupId="g">\n'
+        f"<kafka:additional-properties>\n{lines}</kafka:additional-properties>\n"
+        "</kafka:consumer-plaintext-connection>\n</kafka:consumer-config>",
+    )
+    first, second = findings(project, "kafka-serializer")
+    assert (first["severity"], first["line"], second["line"]) == ("error", 5, 7)
+    assert "key.deserializer is set to ByteArrayDeserializer" in first["message"]
+    assert "a listener receives no record" in first["message"]
+    assert "Can't convert" in second["message"]
+
+
+TEXT_HEADERS = "#[{'x-error': vars.code as String}]"
+BINARY_HEADERS = "#[vars.h ++ {'x-error': vars.code as Binary {encoding: 'UTF-8'}}]"
+
+
+def retried_publish(setter: str, *, key: str = "k", headers: str = "#[vars.h]", inside: str = "") -> str:
+    return (
+        f'<flow name="f" {KAFKA_NAMESPACE} xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core">\n{setter}\n'
+        f'<until-successful maxRetries="3">\n{inside}'
+        f'<kafka:publish config-ref="out" topic="t" key="{key}">\n<kafka:message>#[payload]</kafka:message>\n'
+        f"<kafka:headers><![CDATA[{headers}]]></kafka:headers>\n</kafka:publish>\n</until-successful>\n</flow>"
+    )
+
+
+def variable(value: str, name: str = "h") -> str:
+    return f'<set-variable variableName="{name}" value="{value}"/>'
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(retried_publish(variable(BINARY_HEADERS)), id="set-variable"),
+        pytest.param(
+            retried_publish(variable(BINARY_HEADERS), headers="#[output application/java --- vars.h]"), id="with output"
+        ),
+        pytest.param(
+            retried_publish(variable(BINARY_HEADERS), headers="#[if (vars.h != null) vars.h else {}]"), id="read twice"
+        ),
+        pytest.param(
+            retried_publish(variable("#[var code = vars.code as Binary\n---\n{'x-error': code}]")), id="by a variable"
+        ),
+        pytest.param(
+            retried_publish(variable(BINARY_HEADERS, "e") + variable("#[vars.source ++ vars.e]")), id="merged later"
+        ),
+        pytest.param(
+            retried_publish(
+                "<ee:transform><ee:variables><ee:set-variable variableName='h'><![CDATA[%dw 2.0\n"
+                "output application/java\nfun header(v) = v as Binary\n---\n{'x-error': header(vars.code)}]]>"
+                "</ee:set-variable></ee:variables></ee:transform>"
+            ),
+            id="transform with a function",
+        ),
+    ],
+)
+def test_binary_headers_that_a_retry_sends_empty_are_a_warning(project, body):
+    config(project, body)
+    [finding] = findings(project, "kafka-value-once")
+    assert finding["severity"] == "warning"
+    assert 'header values made with "as Binary"' in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("setter", "key"),
+    [
+        (variable("#[attributes.key]", "k"), "#[vars.k]"),
+        (variable("#[{key: attributes.key, topic: attributes.topic}]", "source"), "#[vars.source.key]"),
+    ],
+)
+def test_a_listener_key_that_a_retry_sends_empty_is_a_warning(project, setter, key):
+    config(project, retried_publish(setter, key=key, headers="#[{}]"))
+    [finding] = findings(project, "kafka-value-once")
+    assert "attributes.key as Binary" in finding["message"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(retried_publish(variable(TEXT_HEADERS)), id="text values"),
+        pytest.param(retried_publish(variable("#[attributes.headers]")), id="headers of the listener"),
+        pytest.param(
+            retried_publish(variable("#[attributes.headers]"), headers=BINARY_HEADERS), id="map built in the publish"
+        ),
+        pytest.param(retried_publish("", inside=variable(BINARY_HEADERS) + "\n"), id="set again by each attempt"),
+        pytest.param(retried_publish(variable(BINARY_HEADERS) + variable(TEXT_HEADERS)), id="replaced"),
+        pytest.param(
+            retried_publish(
+                variable("#[{value: payload as Binary, headers: attributes.headers}]"), headers="#[vars.h.x]"
+            ),
+            id="another field",
+        ),
+        pytest.param(
+            retried_publish(
+                variable("#[if (attributes.key == null) null else attributes.key as Binary]", "k"),
+                key="#[vars.k]",
+                headers="#[{}]",
+            ),
+            id="key as Binary",
+        ),
+        pytest.param(
+            retried_publish(variable("#[{'x-sig': toBase64(vars.sig as Binary)}]")), id="text made of a binary operand"
+        ),
+        pytest.param(
+            retried_publish(variable("#[var raw = payload as Binary\n---\n{'x-size': sizeOf(raw) as String}]")),
+            id="binary variable that no value uses",
+        ),
+        pytest.param(
+            retried_publish(variable("#[/* not vars.x as Binary */ {'x-note': 'sent as Binary'}]")),
+            id="comment and text",
+        ),
+        *[
+            pytest.param(
+                retried_publish(variable(f"#[if ({guard}) null else attributes.key as Binary]", "k"), key="#[vars.k]"),
+                id=guard,
+            )
+            for guard in ("isEmpty(attributes.key)", "attributes.key is Null")
+        ],
+        pytest.param(
+            retried_publish(variable("#[{topic: attributes.topic, key: attributes.key}]", "s"), key="#[vars.s.topic]"),
+            id="another field than the key",
+        ),
+        pytest.param(
+            retried_publish(variable(BINARY_HEADERS))
+            .replace('<until-successful maxRetries="3">', "<try>")
+            .replace("</until-successful>", "</try>"),
+            id="no retry",
+        ),
+    ],
+)
+def test_values_that_a_retry_can_send_again_are_not_reported(project, body):
+    config(project, body)
+    assert not findings(project, "kafka-value-once")
+
+
 @pytest.mark.parametrize("last", ['sourceType="ANY" ', 'sourceType="any" ', ""])
 def test_a_last_mapping_for_every_error_of_a_request_is_an_error(project, last):
     config(

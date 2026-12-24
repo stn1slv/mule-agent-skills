@@ -1,0 +1,265 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd">
+  <kafka:consumer-config name="key-bytes">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.key-bytes" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:additional-properties><kafka:additional-property key="key.deserializer" value="org.apache.kafka.common.serialization.ByteArrayDeserializer"/></kafka:additional-properties>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.key-bytes"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="key-bytes-listener">
+    <kafka:message-listener config-ref="key-bytes"/>
+    <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::see('key-bytes', payload as String)]"/>
+  </flow>
+  <kafka:consumer-config name="key-text">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.key-text" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:additional-properties><kafka:additional-property key="key.deserializer" value="org.apache.kafka.common.serialization.StringDeserializer"/></kafka:additional-properties>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.key-text"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="key-text-listener">
+    <kafka:message-listener config-ref="key-text"/>
+    <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::see('key-text', payload as String)]"/>
+  </flow>
+  <kafka:consumer-config name="value-bytes">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.value-bytes" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:additional-properties><kafka:additional-property key="value.deserializer" value="org.apache.kafka.common.serialization.ByteArrayDeserializer"/></kafka:additional-properties>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.value-bytes"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="value-bytes-listener">
+    <kafka:message-listener config-ref="value-bytes"/>
+    <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::see('value-bytes', payload as String)]"/>
+  </flow>
+  <kafka:producer-config name="producer">
+    <kafka:producer-plaintext-connection producerAck="ALL">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+    </kafka:producer-plaintext-connection>
+  </kafka:producer-config>
+  <kafka:producer-config name="ser-key">
+    <kafka:producer-plaintext-connection producerAck="ALL">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers><kafka:additional-properties><kafka:additional-property key="key.serializer" value="org.apache.kafka.common.serialization.ByteArraySerializer"/></kafka:additional-properties>
+    </kafka:producer-plaintext-connection>
+  </kafka:producer-config>
+  <kafka:producer-config name="ser-value">
+    <kafka:producer-plaintext-connection producerAck="ALL">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers><kafka:additional-properties><kafka:additional-property key="value.serializer" value="org.apache.kafka.common.serialization.ByteArraySerializer"/></kafka:additional-properties>
+    </kafka:producer-plaintext-connection>
+  </kafka:producer-config>
+  <flow name="publish-header-binary">
+    <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A' as Binary}]"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-binary" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-binary" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-header-text">
+    <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A'}]"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-text" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-text" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-header-made-here">
+    <set-variable variableName="h" value="A"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-made-here" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- {'x-a': vars.h as Binary}]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-made-here" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- {'x-a': vars.h as Binary}]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-header-java-output">
+    <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A' as Binary}]"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-java-output" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- vars.h]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-java-output" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- vars.h]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-header-nested">
+    <set-variable variableName="o" value="#[output application/java --- {h: {'x-a': 'A' as Binary}}]"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-nested" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[vars.o.h]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.header-nested" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[vars.o.h]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-key-binary">
+    <set-variable variableName="k" value="#[output application/java --- 'k' as Binary]"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.key-binary" key="#[vars.k]">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- {'x-a': 'A'}]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.key-binary" key="#[vars.k]">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- {'x-a': 'A'}]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <kafka:consumer-config name="consume-key-bytes">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.consume-key-bytes" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:additional-properties><kafka:additional-property key="key.deserializer" value="org.apache.kafka.common.serialization.ByteArrayDeserializer"/></kafka:additional-properties>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.consume-key-bytes"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="run-consume-key-bytes">
+    <kafka:consume config-ref="consume-key-bytes" pollTimeout="8" pollTimeoutTimeUnit="SECONDS"/>
+  </flow>
+  <flow name="publish-ser-key">
+    <kafka:publish config-ref="ser-key" topic="${kafka.prefix}.ser-key" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- {'x-a': 'A'}]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-ser-value">
+    <kafka:publish config-ref="ser-value" topic="${kafka.prefix}.ser-value" key="k">
+      <kafka:message>#['v']</kafka:message>
+      <kafka:headers>#[output application/java --- {'x-a': 'A'}]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <flow name="publish-retry">
+    <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A' as Binary}]"/>
+    <set-variable variableName="m" value="#[%dw 2.0 import repeat from dw::core::Strings output application/java --- repeat('x', 600)]"/>
+    <until-successful maxRetries="3" millisBetweenRetries="100">
+      <set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::attempt('retry')]"/>
+      <kafka:publish config-ref="producer" topic="${kafka.prefix}.retry" key="k">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    </until-successful>
+  </flow>
+  <flow name="publish-retry-complete">
+    <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A'}]"/>
+    <set-variable variableName="m" value="#[%dw 2.0 import repeat from dw::core::Strings output application/java --- repeat('x', 600) as Binary]"/>
+    <set-variable variableName="k" value="#[output application/java --- 'k' as Binary]"/>
+    <until-successful maxRetries="3" millisBetweenRetries="100">
+      <set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::attempt('retry-complete')]"/>
+      <kafka:publish config-ref="producer" topic="${kafka.prefix}.retry-complete" key="#[vars.k]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    </until-successful>
+  </flow>
+  <kafka:consumer-config name="forward-vars">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-vars" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.forward-vars"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="forward-vars-listener">
+    <kafka:message-listener config-ref="forward-vars"/>
+    <set-variable variableName="k" value="#[attributes.key]"/>
+    <set-variable variableName="h" value="#[attributes.headers]"/>
+    <set-variable variableName="m" value="#[payload]"/>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-vars-out" key="#[vars.k]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-vars-out" key="#[vars.k]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <kafka:consumer-config name="forward-as-binary">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-as-binary" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.forward-as-binary"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="forward-as-binary-listener">
+    <kafka:message-listener config-ref="forward-as-binary"/>
+    <set-variable variableName="k" value="#[attributes.key as Binary]"/>
+    <set-variable variableName="h" value="#[attributes.headers]"/>
+    <set-variable variableName="m" value="#[payload]"/>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-as-binary-out" key="#[vars.k]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-as-binary-out" key="#[vars.k]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <kafka:consumer-config name="forward-merged-before">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-merged-before" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.forward-merged-before"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="forward-merged-before-listener">
+    <kafka:message-listener config-ref="forward-merged-before"/>
+    <set-variable variableName="g" value="#[output application/java --- attributes.headers ++ {&quot;x-b&quot;: &quot;é&quot;}]"/>
+    <set-variable variableName="h" value="#[attributes.headers]"/>
+    <set-variable variableName="m" value="#[payload]"/>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-merged-before-out" key="#[attributes.key]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.g]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-merged-before-out" key="#[attributes.key]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.g]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <kafka:consumer-config name="forward-merged-here">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-merged-here" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.forward-merged-here"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="forward-merged-here-listener">
+    <kafka:message-listener config-ref="forward-merged-here"/>
+    <set-variable variableName="k" value="#[attributes.key]"/>
+    <set-variable variableName="h" value="#[attributes.headers]"/>
+    <set-variable variableName="m" value="#[payload]"/>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-merged-here-out" key="#[attributes.key]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[output application/java --- vars.h ++ {'x-b': 'é'}]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-merged-here-out" key="#[attributes.key]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[output application/java --- vars.h ++ {'x-b': 'é'}]</kafka:headers>
+    </kafka:publish>
+  </flow>
+  <kafka:consumer-config name="forward-direct">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-direct" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.forward-direct"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="forward-direct-listener">
+    <kafka:message-listener config-ref="forward-direct"/>
+    <set-variable variableName="k" value="#[attributes.key]"/>
+    <set-variable variableName="h" value="#[attributes.headers]"/>
+    <set-variable variableName="m" value="#[payload]"/>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-direct-out" key="#[attributes.key]">
+      <kafka:message>#[payload]</kafka:message>
+      <kafka:headers>#[attributes.headers]</kafka:headers>
+    </kafka:publish>
+    <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-direct-out" key="#[attributes.key]">
+      <kafka:message>#[payload]</kafka:message>
+      <kafka:headers>#[attributes.headers]</kafka:headers>
+    </kafka:publish>
+  </flow>
+</mule>

@@ -1,0 +1,7 @@
+{
+  "description": "Kafka connector 4.12.2 on Mule 4.9.22: key.deserializer, key.serializer and value.serializer of the Kafka client stop a listener, kafka:consume and kafka:publish, value.deserializer does not; a map of headers made with as Binary, and attributes.key of a listener, are empty when a variable gives them to a second kafka:publish or to the next attempt of an until-successful; text headers, listener headers and attributes.key as Binary are not.",
+  "claims": ["skills/mule-flows/references/kafka.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed",
+  "needs": "localhost:9092"
+}

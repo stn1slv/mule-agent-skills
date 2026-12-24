@@ -293,6 +293,19 @@ cheap to find before Maven runs:
   schema accepts both. The child elements
   ``kafka:bootstrap-servers`` and ``kafka:topic-patterns`` work.
 
+- ``kafka-serializer``: a ``kafka:additional-property`` sets ``key.deserializer``,
+  ``key.serializer`` or ``value.serializer`` to a class of the Kafka client.
+  Error: the connector passes streams, which these classes do not take. A
+  listener then receives no record, ``kafka:consume`` and ``kafka:publish``
+  fail, and a mocked test does not show it (measured on Mule 4.9.22 with
+  connector 4.12.2). ``value.deserializer`` did no harm there.
+
+- ``kafka-value-once``: a ``kafka:publish`` inside an ``until-successful`` reads
+  its headers from a variable set before the scope to a map with ``as Binary``
+  values, or its key from a variable that holds ``attributes.key`` as it came.
+  Warning: the first attempt reads the value, and the next one sends it empty,
+  without an error (measured as above).
+
 - ``event-before-spy``: a ``munit:set-event`` with a payload or attributes
   stands before a ``munit-tools:spy`` of the same test, with no step that uses
   the event in between. Warning: the spy sets the payload and the attributes to
@@ -381,6 +394,19 @@ KAFKA_REFERENCE_ATTRIBUTES = {
     "bootstrapServers": '<kafka:bootstrap-servers><kafka:bootstrap-server value="..."/></kafka:bootstrap-servers>',
     "topicPatterns": '<kafka:topic-patterns><kafka:topic-pattern value="..."/></kafka:topic-patterns>',
 }
+# Properties of the Kafka client for which the connector needs its own classes, and those of the client itself.
+KAFKA_SERIALIZERS = {"key.deserializer", "key.serializer", "value.serializer"}
+KAFKA_CLIENT_CLASSES = "org.apache.kafka.common.serialization."
+# The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
+# the field of the map that holds it.
+BINARY_FORMAT = re.compile(r"\bas\s+Binary\s*\{[^{}]*\}")
+AS_BINARY = re.compile(r"\bas\s+Binary\b")
+# A call around "as Binary", such as toBase64(vars.x as Binary): its result is judged by the call, not by the operand.
+BINARY_OPERAND = re.compile(r"\b(?!if\(|unless\()\w+\([^()]*\bas\s+Binary\b[^()]*\)")
+DEFINITION = re.compile(r"\b(?:fun|var)\s+(\w+)([^\n]*)")
+MAP = re.compile(r"\{[^{}]*:")
+RAW_KEY = re.compile(r"(?:(\w+)[\"']?\s*:\s*)?(?<![\w.])attributes\.key\b(?!\s*(?:is\b|[=!]=))")
+KEY_CONVERTED = re.compile(r"\battributes\.key\s+as\b|\b\w+\(\s*attributes\.key\b")
 # Common mistakes that the schemas refuse, for the rule schema. How messages write a namespace:
 SCHEMA_PREFIXES = {
     CORE: "",
@@ -616,6 +642,10 @@ class ConfigFile:
     kafka_consumers: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
     # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
+    # Per kafka:additional-property that names a class of the Kafka client: (key, class, line)
+    kafka_serializers: list[tuple[str, str, int]] = field(default_factory=list)
+    # Per value that a retried kafka:publish sends only once: (headers or key, variable, line)
+    kafka_values_once: list[tuple[str, str, int]] = field(default_factory=list)
     request_timeouts: dict[str, str] = field(default_factory=dict)  # http:request-config name -> responseTimeout
     default_response_timeout: str | None = None  # defaultResponseTimeout of the global <configuration>
     # Per flow, sub-flow or top-level error-handler: its http:request calls as (config-ref, responseTimeout, line,
@@ -705,6 +735,89 @@ class _SchemaReader:
 
     def _add(self, subject: str, problem: str, fix: str, line: int) -> None:
         self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
+
+
+class _KafkaReader:
+    """Collect the values that a retried kafka:publish can send only once, element by element."""
+
+    def __init__(self, found: list[tuple[str, str, int]]) -> None:
+        self.found = found
+        self.depth = 0
+        self.scopes: list[int] = []  # the open until-successful scopes, by line
+        # Per variable of the open flow that holds such a value: what holds it ("headers" for a header map, "" for the
+        # key itself, or the field with the key) and the scopes it was set in
+        self.variables: dict[str, tuple[str, list[int]]] = {}
+        self.names: list[str] = []  # the open ee:set-variable elements, by variable name
+        self.lines: list[int] = []  # the open kafka:publish elements
+
+    def start(self, uri: str, local: str, attributes: dict[str, str], line: int) -> None:
+        self.depth += 1
+        if self.depth == 2:
+            self.variables.clear()
+        if (uri, local) == (CORE, "until-successful"):
+            self.scopes.append(line)
+        elif (uri, local) == (CORE, "set-variable"):
+            self._set(attributes.get("variableName", ""), attributes.get("value", ""))
+        elif (uri, local) == (EE, "set-variable"):
+            self.names.append(attributes.get("variableName", ""))
+        elif (uri, local) == (KAFKA, "publish"):
+            self.lines.append(line)
+            self._use("key", attributes.get("key", ""))
+
+    def end(self, uri: str, local: str, body: str) -> None:
+        self.depth -= 1
+        if (uri, local) == (CORE, "until-successful"):
+            self.scopes.pop()
+        elif (uri, local) == (EE, "set-variable"):
+            self._set(self.names.pop(), body)
+        elif (uri, local) == (KAFKA, "headers") and self.lines:
+            self._use("headers", body)
+        elif (uri, local) == (KAFKA, "publish"):
+            self.lines.pop()
+
+    def _set(self, name: str, value: str) -> None:
+        code = _mask(value, keep_strings=True)
+        text = BINARY_FORMAT.sub("as Binary", _mask(value))
+        is_map = MAP.search(text) is not None
+        merged = [self.variables[read][1] for read, path in self._reads(code) if not path and self._holds(read)]
+        key = None if KEY_CONVERTED.search(code) else RAW_KEY.search(code)
+        self.variables.pop(name, None)
+        if is_map and self._binary_values(text):
+            self.variables[name] = ("headers", list(self.scopes))
+        elif merged:
+            self.variables[name] = ("headers", merged[0])
+        elif key and bool(key.group(1)) == is_map:
+            self.variables[name] = (key.group(1) or "", list(self.scopes))
+
+    @staticmethod
+    def _binary_values(text: str) -> bool:
+        """Whether a map in the script gets a value made with "as Binary", there or by a function or variable."""
+        text = BINARY_OPERAND.sub(" ", text)
+        header, separator, body = text.rpartition("---")
+        if AS_BINARY.search(body):
+            return True
+        names = [m.group(1) for m in DEFINITION.finditer(header) if separator and AS_BINARY.search(m.group(2))]
+        return any(re.search(rf":\s*{name}\b", body) for name in names)
+
+    def _holds(self, name: str) -> bool:
+        return self.variables.get(name, ("", []))[0] == "headers"
+
+    @staticmethod
+    def _reads(expression: str) -> list[tuple[str, str]]:
+        """The variables that the expression reads, each with the field that follows."""
+        found = []
+        for match in VARIABLE_READ.finditer(expression):
+            field_name = re.match(r"\s*(?:\.|\[)\s*[\"']?(\w+)", expression[match.end() :])
+            name = match.group("name") or match.group("quoted") or match.group("key")
+            found.append((name, field_name.group(1) if field_name else ""))
+        return found
+
+    def _use(self, use: str, expression: str) -> None:
+        for name, path in dict.fromkeys(self._reads(_mask(expression, keep_strings=True))):
+            holds, scopes = self.variables.get(name, (None, []))
+            held = holds == "headers" and not path if use == "headers" else holds == path
+            if held and set(self.scopes) - set(scopes):  # a scope repeats the publish, not the variable
+                self.found.append((use, name, self.lines[-1]))
 
 
 def _plain_attributes(uri: str, attributes: dict[str, str]) -> dict[str, str]:
@@ -821,6 +934,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     continues: list[list[Any]] = []
     in_async = 0  # how many async scopes are open
     schema = _SchemaReader(config.schema_problems)
+    kafka = _KafkaReader(config.kafka_values_once)
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -833,6 +947,11 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         tags.append(tag)
         depth += 1
         schema.start(uri, local, attributes, line)
+        kafka.start(uri, local, attributes, line)
+        if uri == KAFKA and local == "additional-property" and attributes.get("key", "").strip() in KAFKA_SERIALIZERS:
+            chosen = attributes.get("value", "").strip()
+            if chosen.startswith(KAFKA_CLIENT_CLASSES):
+                config.kafka_serializers.append((attributes["key"].strip(), chosen, line))
         if uri == KAFKA and local.endswith("-connection"):
             if local.startswith("producer-"):
                 config.producers.append((local, attributes.get("producerAck"), line))
@@ -1042,6 +1161,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             if calls and not bounded:
                 config.unbounded_parallel.append(line)
         first, body = starts.pop(), "".join(bodies.pop())
+        kafka.end(*tag.rpartition(SEPARATOR)[::2], body)
         if tag == DB + SEPARATOR + "sql" and first is not None and body.strip():
             config.sql_texts.append((body, first))
         if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
@@ -2977,8 +3097,9 @@ def required_producer_ack(project: Path) -> str:
 
 
 def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> list[Finding]:
-    """A Kafka connection attribute that Mule reads as an element name or refuses, so the start fails, and a
-    producer connection whose producerAck is weaker than the team requires."""
+    """A Kafka connection attribute that Mule reads as an element name or refuses, so the start fails; a class of the
+    Kafka client that the connector cannot use; a value that only the first attempt of a publish sends; and a producer
+    connection whose producerAck is weaker than the team requires."""
     findings = []
     for config in configs:
         for element, attribute, line in config.kafka_attributes:
@@ -2990,6 +3111,40 @@ def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> 
                 f"the first case. Use the child element: {KAFKA_REFERENCE_ATTRIBUTES[attribute]}."
             )
             findings.append(Finding(CHECK, "error", message, config.path, line, rule="kafka-attribute"))
+        for key, value, line in config.kafka_serializers:
+            effect = (
+                "a listener receives no record, and kafka:consume fails"
+                if key == "key.deserializer"
+                else 'kafka:publish fails with MULE:UNKNOWN ("Can\'t convert")'
+            )
+            message = (
+                f"{key} is set to {value.rpartition('.')[2]} of the Kafka client. The connector passes streams, which "
+                f"this class does not take, so {effect} (measured on Mule 4.9.22 with Kafka connector 4.12.2). A test "
+                "with mocks does not show it. Remove the property: the connector sets its own class, and the payload "
+                "and the key are binary."
+            )
+            findings.append(Finding(CHECK, "error", message, config.path, line, rule="kafka-serializer", subject=key))
+        for use, name, line in config.kafka_values_once:
+            cause, fix = (
+                (
+                    f'vars.{name} holds header values made with "as Binary"',
+                    "Give the values as text, such as {'x-error': vars.code as String}: kafka:publish writes UTF-8 "
+                    "bytes, and the binary headers of a listener can stay in the map",
+                )
+                if use == "headers"
+                else (
+                    f"vars.{name} holds attributes.key as the listener gave it, a stream",
+                    f'Set {name} with "attributes.key as Binary" (null when the record has no key)',
+                )
+            )
+            message = (
+                f"This kafka:publish is repeated by an until-successful, and {cause}, set before the scope. The first "
+                f"attempt reads the {use}, and the next attempt sends {'them' if use == 'headers' else 'it'} empty, "
+                f"without an error (measured on Mule 4.9.22 with Kafka connector 4.12.2). {fix}."
+            )
+            findings.append(
+                Finding(CHECK, "warning", message, config.path, line, rule="kafka-value-once", subject=f"{use} {name}")
+            )
         for element, ack, line in config.producers:
             value = (ack or "NONE").strip().upper()
             if value not in PRODUCER_ACKS or PRODUCER_ACKS.index(value) >= PRODUCER_ACKS.index(required):
@@ -3103,6 +3258,8 @@ RULE_REFERENCES = {
     "retry-unfiltered": ("mule-flows", "error-handling.md"),
     "retry-catch-all": ("mule-flows", "error-handling.md"),
     "kafka-attribute": ("mule-flows", "kafka.md"),
+    "kafka-serializer": ("mule-flows", "kafka.md"),
+    "kafka-value-once": ("mule-flows", "kafka.md"),
     "kafka-producer-ack": ("mule-flows", "kafka.md"),
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "http-timeout": ("mule-flows", "http-and-apikit.md"),
