@@ -34,9 +34,19 @@ def _is_app(folder: Path) -> bool:
     return "<packaging>mule-application</packaging>" in "".join(pom.split())
 
 
+def _in_app(folder: Path) -> bool:
+    """The folder or a parent is a Mule application; build output, another project or a repository ends the search."""
+    for place in (folder, *folder.parents):
+        if _is_app(place):
+            return True
+        if place.name in SKIPPED or any(os.path.exists(place / name) for name in ("pom.xml", ".git")):
+            return False
+    return False
+
+
 def is_mule_project(folder: Path) -> bool:
     """The folder is in a Mule application, or holds one in a direct subfolder when it has a few of them."""
-    if any(_is_app(place) for place in (folder, *folder.parents)):
+    if _in_app(folder):
         return True
     try:
         subfolders = [

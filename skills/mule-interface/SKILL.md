@@ -63,7 +63,7 @@ Stop and wait for answers only when the request asks for a plan first, or when a
 
 ## Step 3: Build
 
-Work one application at a time, callee before caller. When the application exists and has MUnit tests, run them with the MUnit check of `mule-flows` before you change any file, after your first change to an existing flow, and after each change to a sub-flow that more than one flow calls. A test that passed before your change and fails after it shows a break that you caused: fix it before you go on. Report a test that failed already before your change; fix it only when the task asks for it. In each application:
+Work one application at a time, callee before caller. When the application exists, run the lint of `mule-flows` before you change any file, and note its errors. When it has MUnit tests, run them with the MUnit check of `mule-flows` before you change any file, after your first change to an existing flow, and after each change to a sub-flow that more than one flow calls. A test that passed before your change and fails after it shows a break that you caused: fix it before you go on. Report a test that failed already before your change; fix it only when the task asks for it. In each application:
 
 1. `pom.xml`, `mule-artifact.json` and the property files: load `mule-project` first.
 2. A new or revised contract, when the plan has one: write it before the flows that implement it.
@@ -72,7 +72,7 @@ Work one application at a time, callee before caller. When the application exist
 
 ## Step 4: Check every application
 
-Run the checks of each skill you used, as that skill describes them, with `--project` set to the application: the lint and the validation of `mule-flows`, the MUnit run and the coverage check of `mule-munit`, `dw_run.py` of `mule-dataweave` for the scripts you wrote, and `project_check.py` of `mule-project` for every environment. Fix what they report and run them again until they pass. Do not finish with a failing check; a lint error that was there before your change, in code that the interface does not touch, is the one exception: report it. When a check cannot run, say which one and why. A check cannot run only when its own call, in the exact form of Step 0, was refused or failed: quote that call. A refused `ls`, `cd`, `find`, loop or file search is not such a reason. Before you write that no checks ran, call the lint of `mule-flows` on each application now, in that form.
+Run the checks of each skill you used, as that skill describes them, with `--project` set to the application: the lint and the validation of `mule-flows`, the MUnit run and the coverage check of `mule-munit`, `dw_run.py` of `mule-dataweave` for the scripts you wrote, and `project_check.py` of `mule-project` for every environment. Fix what they report and run them again until they pass. Do not finish with a failing check; a finding that was already a lint error in your run before the first change, in code that the interface does not touch, is the one exception: report it. When a check cannot run, say which one and why. A check cannot run only when its own call, in the exact form of Step 0, was refused or failed: quote that call. A refused `ls`, `cd`, `find`, loop or file search is not such a reason. Before you write that no checks ran, call the lint of `mule-flows` on each application now, in that form.
 
 ## Step 5: Report
 
