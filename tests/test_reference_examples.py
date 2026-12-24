@@ -10,7 +10,7 @@ import pytest
 
 CORE = "http://www.mulesoft.org/schema/mule/core"
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
-BLOCK = re.compile(r"^```xml\n(.*?)^```", re.DOTALL | re.MULTILINE)
+BLOCK = re.compile(r"^ *```xml\n(.*?)^ *```", re.DOTALL | re.MULTILINE)  # also inside a list
 # A whole file: its first element, after an XML declaration and comments, is an unprefixed mule or project.
 DOCUMENT = re.compile(r"\s*(?:<\?xml.*?\?>\s*)?(?:<!--.*?-->\s*)*<(?:mule|project)[\s/>]", re.DOTALL)
 PREFIX = re.compile(r"</?([A-Za-z][\w-]*):|\s([A-Za-z][\w-]*):[\w.-]+\s*=")

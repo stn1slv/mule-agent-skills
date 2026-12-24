@@ -42,6 +42,38 @@ def test_parent_folder_with_a_mule_project_gets_the_note(tmp_path):
     assert run_hook(session(tmp_path))
 
 
+@pytest.mark.parametrize("inside", ["src", "src/main/mule", "src/test/munit"])
+def test_a_folder_inside_an_application_gets_the_note(tmp_path, inside):
+    (tmp_path / "app" / "src" / "main" / "mule").mkdir(parents=True)
+    folder = tmp_path / "app" / inside
+    folder.mkdir(parents=True, exist_ok=True)
+    assert run_hook(session(folder))
+
+
+@pytest.mark.parametrize("inside", ["target/classes", "node_modules/lib", "tool/src", "other/docs"])
+def test_build_output_and_other_projects_in_an_application_get_nothing(tmp_path, inside):
+    (tmp_path / "src" / "main" / "mule").mkdir(parents=True)
+    folder = tmp_path / inside
+    folder.mkdir(parents=True)
+    (tmp_path / "tool").mkdir(exist_ok=True)
+    (tmp_path / "tool" / "pom.xml").write_text("<project><packaging>jar</packaging></project>", encoding="utf-8")
+    (tmp_path / "other" / ".git").mkdir(parents=True)
+    assert run_hook(session(folder)) == ""
+
+
+@pytest.mark.parametrize("name", ["build", "dist"])
+def test_an_application_below_a_folder_named_like_build_output_gets_the_note(tmp_path, name):
+    (tmp_path / name / "app" / "src" / "main" / "mule").mkdir(parents=True)
+    assert run_hook(session(tmp_path / name))
+    assert run_hook(session(tmp_path / name / "app" / "src"))
+
+
+def test_a_packaging_in_a_comment_is_no_mule_project(tmp_path):
+    pom = "<project><!-- <packaging>mule-application</packaging> --></project>"
+    (tmp_path / "pom.xml").write_text(pom, encoding="utf-8")
+    assert not run_hook(session(tmp_path))
+
+
 def test_other_folders_get_nothing(tmp_path):
     (tmp_path / "main.py").write_text("print('hi')\n", encoding="utf-8")
     (tmp_path / "target" / "src" / "main" / "mule").mkdir(parents=True)  # build output is skipped

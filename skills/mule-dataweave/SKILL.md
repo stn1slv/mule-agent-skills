@@ -24,7 +24,7 @@ When the task also reaches flows and global elements (`mule-flows`), MUnit tests
 When you change a script in an existing project that has test suites in `src/test/munit`, your first command, before any edit, is this one, exactly as shown. This holds for a small mapping change too:
 
 ```
-python3 <skill-dir>/scripts/munit_run.py --project .
+python3 <skill-dir>/scripts/munit_run.py --project . --check-all-flows
 ```
 
 Note which tests pass and which fail already, and run them again after the change. `dw_run.py` runs a script alone, so it does not show what the change breaks in the flows around it.
@@ -97,7 +97,7 @@ python3 <skill-dir>/scripts/mule_validate.py --project .
 python3 <skill-dir>/scripts/munit_run.py --project . --check-all-flows
 ```
 
-The lint warns about a DataWeave module that does not exist (`dw-module`) and about a script that reads a variable set in the same `ee:transform` (`transform-variable`: it gets the value from before the transform), and about a date format whose letters mislead, such as `YYYY` or an unquoted `T` (`date-pattern`), and about `a ++ b default c` without parentheses, where `default` takes the whole concatenation (`concat-default`), and reports `contains`, `startsWith`, `endsWith` or `matches` that runs into an `and` or `or` without parentheses (`infix-precedence`, an error), and `error.muleMessage` or `error.errors`, which are null on Java 17 (`error-field`, an error when the application runs only on Java 17 or later). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
+The lint warns about a DataWeave module that does not exist (`dw-module`; a hyphen in the name of a module is an error) and about a script that reads a variable set in the same `ee:transform` (`transform-variable`: it gets the value from before the transform), and about a date format whose letters mislead, such as `YYYY` or an unquoted `T` (`date-pattern`), and about `a ++ b default c` without parentheses, where `default` takes the whole concatenation (`concat-default`), and reports `contains`, `startsWith`, `endsWith` or `matches` that runs into an `and` or `or` without parentheses (`infix-precedence`, an error), and `error.muleMessage` or `error.errors`, which are null on Java 17 (`error-field`, an error when the application runs only on Java 17 or later). The validation finds XML and schema errors around the script. The MUnit run proves that the application starts and that its tests still pass; only a test that runs a script proves that the script works inside the flow.
 
 A refused script, pipe or combined command does not mean that these commands are refused: run each one anyway, as a single call in the form shown. Do not finish without the results of `dw_run.py` and the checks, unless a command itself was refused, and then say which one.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -29,12 +30,23 @@ def _is_app(folder: Path) -> bool:
         pom = (folder / "pom.xml").read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return False
+    pom = re.sub(r"<!--.*?-->", "", pom, flags=re.DOTALL)
     return "<packaging>mule-application</packaging>" in "".join(pom.split())
 
 
+def _in_app(folder: Path) -> bool:
+    """The folder or a parent is a Mule application; build output, another project or a repository ends the search."""
+    for place in (folder, *folder.parents):
+        if _is_app(place):
+            return True
+        if place.name in SKIPPED or any(os.path.exists(place / name) for name in ("pom.xml", ".git")):
+            return False
+    return False
+
+
 def is_mule_project(folder: Path) -> bool:
-    """A Mule application in the folder, or in a direct subfolder when the folder has a few of them."""
-    if _is_app(folder):
+    """The folder is in a Mule application, or holds one in a direct subfolder when it has a few of them."""
+    if _in_app(folder):
         return True
     try:
         subfolders = [

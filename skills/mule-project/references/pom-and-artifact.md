@@ -1,21 +1,21 @@
 # pom.xml and mule-artifact.json
 
-Measured on Mule 4.9.9 with MUnit 3.4.0, Mule Maven plugin 4.3.0 and Maven 3.9.16.
+The pom below was measured on Mule 4.9.22 with MUnit 3.7.5, Mule Maven plugin 4.10.3 and Maven 3.9.16; the rest of this page on Mule 4.9.9 with MUnit 3.4.0 and plugin 4.3.0, unless a line says otherwise.
 
 ## A working pom.xml
 
 ```xml
 <packaging>mule-application</packaging>
 <properties>
-  <app.runtime>4.9.9</app.runtime>
-  <munit.version>3.4.0</munit.version>
+  <app.runtime>4.9.22</app.runtime>
+  <munit.version>3.7.5</munit.version>
 </properties>
 <build>
   <plugins>
     <plugin>
       <groupId>org.mule.tools.maven</groupId>
       <artifactId>mule-maven-plugin</artifactId>
-      <version>4.3.0</version>
+      <version>4.10.3</version>
       <extensions>true</extensions>
     </plugin>
     <plugin>
@@ -63,16 +63,16 @@ The runtime, MUnit and the Mule Maven plugin must fit each other. These sets bui
 
 | Mule runtime (`app.runtime`) | MUnit (`munit.version`) | Mule Maven plugin |
 |---|---|---|
-| 4.9.9, 4.9.10 or 4.9.11 | 3.4.0 | 4.3.0 (the pom above); on 4.9.9 also 4.10.3 |
+| 4.9.9, 4.9.10 or 4.9.11 | 3.4.0 | 4.3.0; on 4.9.9 also 4.10.3 |
 | 4.9.9 | 3.7.5 | 4.10.3 |
-| 4.9.22 | 3.7.5 | 4.10.3 (also 4.5.3 or 4.6.1) |
+| 4.9.22 | 3.7.5 | 4.10.3 (the pom above; also 4.5.3 or 4.6.1) |
 | 4.9.22 | 3.7.0 | 4.5.3; one test failed with an assertion where the other sets ended with an error, so prefer 3.7.5 |
 
-These failed (see the table below): MUnit 3.4.0 on Mule 4.9.12 to 4.9.24, MUnit 3.5.0 and 3.6.2 on 4.9.22, and MUnit 3.7.5 with plugin 4.3.0. On 4.9.22 with MUnit 3.7.5 and plugin 4.10.3, `munit_run.py` gave the same test results as with 4.9.10, MUnit 3.4.0 and plugin 4.3.0, and its coverage and `--check-all-flows`, `dw_run.py` and `project_check.py --start` worked. The other references were measured with 4.9.9, MUnit 3.4.0 and plugin 4.3.0.
+These failed (see the table below): MUnit 3.4.0 on Mule 4.9.12 to 4.9.24, MUnit 3.5.0 and 3.6.2 on 4.9.22, and MUnit 3.7.5 with plugin 4.3.0. On 4.9.22 with MUnit 3.7.5 and plugin 4.10.3, `munit_run.py` gave the same test results as with 4.9.10, MUnit 3.4.0 and plugin 4.3.0, and its coverage and `--check-all-flows`, `dw_run.py` and `project_check.py --start` worked.
 
 Choose the versions in this order:
 
-- The runtime is the one in the project's `pom.xml`, or the one that the task, the team file or the sibling applications name. The team file's `runtime.mule` (default `4.9`) may name only a minor version: then take the patch version from the sibling applications. When it names `4.9` and no sibling gives the patch version, use 4.9.9 and the pom above; for another minor version, ask the user for the patch version and treat the runtime as not listed. Never change the runtime to make MUnit or the plugin fit.
+- The runtime is the one in the project's `pom.xml`, or the one that the task, the team file or the sibling applications name. The team file's `runtime.mule` (default `4.9`) may name only a minor version: then take the patch version from the sibling applications. When it names `4.9` and no sibling gives the patch version, use the pom above: on 4.9.9 to 4.9.11 a `foreach` can hang on the second item that fails (`loops-parallel-and-duplicates.md` of `mule-flows`). When Maven works offline and the local repository does not have this set, take a set of the table that it has, and say so in your answer; for another minor version, ask the user for the patch version and treat the runtime as not listed. Never change the runtime to make MUnit or the plugin fit.
 - Keep the project's MUnit and plugin versions while they work. When the task changes the runtime, or the project's versions fail as in the table below, take a set for that runtime from this table.
 - For a runtime that this table does not list, take MUnit 3.7.5 and plugin 4.10.3, run the tests, and report the versions as not measured here.
 - In a new project, use the set. In an existing project, propose the change to the user first.

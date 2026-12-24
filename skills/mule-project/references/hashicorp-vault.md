@@ -41,7 +41,7 @@ One configuration in the global configuration file, with the address and the cre
 Every attribute of the configuration and of its authentication is resolved at start, also when no secret is read. Measured:
 
 - A placeholder that nothing defines stops the start: "Couldn't find configuration property value for key ${vault.token}". An empty value in the MUnit plugin's `systemPropertyVariables` counts as not defined.
-- A key from a `configuration-properties` file cannot be used: `token="${vault.token}"` with `vault.token` only in `dev.yaml` stops the start with the same message. A system property or a `global-property` works. `project_check.py` warns (`hcv-attribute-property`).
+- A key from a `configuration-properties` file cannot be used: `token="${vault.token}"` with `vault.token` only in `dev.yaml` stops the start with the same message. A system property or a `global-property` works. `project_check.py` warns (`hcv-attribute-property`). It also warns when the project reads from Vault but holds no provider configuration (`hcv-config-missing`).
 - Never put the token, the AppRole `secretId` or the LDAP password in the project, also not in a `global-property`. `project_check.py` reports them (`hcv-credentials`). The documentation also forbids reading these settings from Vault itself (`hcv-self-read`).
 
 In your answer, list what the deployment must supply: the Vault address, the credentials and the secret paths that the environment files read.

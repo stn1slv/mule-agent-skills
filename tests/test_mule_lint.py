@@ -2523,3 +2523,25 @@ def test_a_mock_for_two_targets_names_both(project):
 )
 def test_a_repository_path_in_maven_opts_on_windows(options, path):
     assert f"-Dmaven.repo.local={path}" in mule_lint._split_options(options, windows=True)
+
+
+def test_errors_come_before_warnings(project):
+    config(
+        project,
+        "<flow name='a'><http:request config-ref='none' path='/x'/>"
+        "<choice><when expression=\"#[attributes.statusCode == '401']\"><logger/></when></choice></flow>",
+    )
+    severities = [finding["severity"] for finding in mule_lint.lint(project)["findings"]]
+    assert severities[0] == "error"
+    assert severities == sorted(severities)
+    assert "warning" in severities
+
+
+def test_a_finding_names_the_path_of_a_reference_that_is_installed(project, tmp_path, monkeypatch):
+    page = tmp_path / "skills" / "mule-flows" / "references" / "error-handling.md"
+    page.parent.mkdir(parents=True)
+    page.write_text("x", encoding="utf-8")
+    finding = mule_lint.Finding("c", "warning", "Text.", rule="retry-unfiltered")
+    monkeypatch.setattr(mule_lint, "SKILLS", tmp_path / "skills")
+    mule_lint.point_to_references([finding])
+    assert finding.message == f"Text. See {page}."

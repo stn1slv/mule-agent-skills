@@ -3304,6 +3304,7 @@ def check_transform_variables(configs: list[ConfigFile], project: Path) -> list[
     return findings
 
 
+SKILLS = Path(__file__).resolve().parent.parent.parent  # the folder of the skills, when they are installed together
 # The reference that explains a rule, named once per rule: (skill, file in its references folder).
 RULE_REFERENCES = {
     "credentials-redirect": ("mule-flows", "http-and-apikit.md"),
@@ -3363,7 +3364,9 @@ def point_to_references(findings: list[Finding]) -> None:
         reference = RULE_REFERENCES.get(finding.rule or "")
         if reference and finding.rule not in named:
             named.add(finding.rule or "")
-            finding.message += f" See references/{reference[1]} of the {reference[0]} skill."
+            path = SKILLS / reference[0] / "references" / reference[1]
+            where = str(path) if path.is_file() else f"references/{reference[1]} of the {reference[0]} skill"
+            finding.message += f" See {where}."
 
 
 def find_problems(project: Path) -> tuple[list[Finding], bool]:
@@ -3437,6 +3440,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
 def lint(project: Path) -> dict[str, Any]:
     """Run every check on the project and return the result as a JSON-ready dictionary."""
     findings, complete = find_problems(project)
+    findings.sort(key=lambda finding: finding.severity != "error")  # an agent may see only the start of a long output
     point_to_references(findings)
     status = "errors" if any(finding.severity == "error" for finding in findings) else "clean"
     return {"check": CHECK, "status": status, "complete": complete, "findings": [f.output() for f in findings]}

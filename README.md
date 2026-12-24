@@ -42,7 +42,7 @@ The plugin includes a session-start hook. When the folder holds a Mule 4 project
 
 A second hook checks each edit. After the agent changes a file of a Mule 4 application, the hook runs `mule_lint.py` and shows the agent the findings that were not there before, also in files the agent did not touch. Renaming a configuration in one file, for example, can break references in another.
 
-The hook stays silent when an edit adds no finding. It never blocks an edit and never changes a file. It sees edits made with the agent's edit tools, not those made by a shell command. A silent hook does not mean the code is right, so the agent still runs the full checks. The hook keeps a small state file per session, without any text of your application, and deletes it after 7 days.
+The hook stays silent when an edit adds no finding. It never blocks an edit and never changes a file. It sees edits made with the agent's edit tools, not those made by a shell command. A silent hook does not mean the code is right, so the agent still runs the full checks. The hook keeps a small state file per session and deletes it after 7 days. The file holds names of your configuration files, but no content.
 
 To switch this hook off, set the environment variable `MULE_AGENT_SKILLS_EDIT_CHECK=off` before you start the agent.
 
