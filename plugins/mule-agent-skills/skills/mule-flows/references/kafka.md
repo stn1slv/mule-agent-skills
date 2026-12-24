@@ -1,6 +1,6 @@
 # Kafka
 
-This page lists what was read from the Kafka connector 4.12.2 (its schema, which gives the defaults below, and its classes) and what was measured. "Measured" means Mule 4.9.9 with connector 4.12.2 against a single Kafka 4.1.1 broker, one partition per topic, unless it says "without a broker". The parts marked "Mule 4.9.22" were measured on that version with the same connector and broker, and the probes `kafka-seek-consume` and `kafka-listener-modes` repeat many of them.
+This page lists what was read from the Kafka connector 4.12.2 (its schema, which gives the defaults below, and its classes) and what was measured. "Measured" means Mule 4.9.9 with connector 4.12.2 against a single Kafka 4.1.1 broker, one partition per topic, unless it says "without a broker". The parts marked "Mule 4.9.22" were measured on that version with the same connector and broker, and the probes `kafka-seek-consume`, `kafka-listener-modes` and `kafka-binary-values` repeat many of them.
 
 ## Publish
 
@@ -12,6 +12,20 @@ This page lists what was read from the Kafka connector 4.12.2 (its schema, which
   <kafka:headers><![CDATA[#[output application/java --- {"x-correlation-id": correlationId}]]]></kafka:headers>
 </kafka:publish>
 ```
+
+### When a publish is repeated
+
+A retry in `until-successful`, or a second `kafka:publish`, sends the same variables again. Some values can be read only once: the second record is written with an empty value, and no error comes. Measured on Mule 4.9.22 with two publishes in a row, and for the header map also with an `until-successful` whose first attempt failed:
+
+| Value in the variable | Second record |
+|---|---|
+| a header map with values made with `as Binary`, such as `{"x-error": vars.code as Binary}` | the header is there, but empty |
+| a header map with text values, such as `{"x-error": vars.code as String}` | complete, in UTF-8 |
+| `attributes.headers` of a listener, also with text values added by `++` | complete |
+| `attributes.key` of a listener | the key is empty |
+| `attributes.key as Binary` | complete |
+
+So write header values as text, and keep the key with `value="#[if (attributes.key == null) null else attributes.key as Binary]"`. Or build the map and read the key in the `kafka:publish` itself: `{"x-error": vars.code as Binary}` in `kafka:headers` and `key="#[attributes.key]"` were complete twice. `mule_lint.py` reports the two cases inside an `until-successful` (`kafka-value-once`).
 
 ## Connection configuration
 
@@ -46,6 +60,7 @@ Give the bootstrap servers and the topics of a consumer as child elements. Measu
 
 - For a broker without authentication, use `kafka:consumer-plaintext-connection` and `kafka:producer-plaintext-connection` with the same child elements. There is no `kafka:consumer-connection`, `kafka:consumer-plain-connection` or `kafka:producer-plain-connection` (measured on Mule 4.9.22: `cvc-complex-type.2.4.a`).
 - The schema also accepts a `bootstrapServers` attribute, but Mule reads its value as the name of another element. Measured: `bootstrapServers="localhost:1"` passed `mule_validate.py` and the default (lazy) MUnit run, and the application did not start with `--check-all-flows` ("Element 'localhost:1' is not defined in the Mule Registry"). A `topicPatterns` attribute fails in the same way ("Element 'probe.in' is not defined in the Mule Registry"). An expression such as `bootstrapServers="#[['localhost:1']]"` or `topicPatterns="#[['probe.in']]"` fails even in the default MUnit run ("An expression value was given for parameter ... but it doesn't support expressions"). Use the child elements for both. `mule_lint.py` reports both attributes (`kafka-attribute`).
+- Do not set `key.deserializer`, `key.serializer` or `value.serializer` in `kafka:additional-properties` to a class of the Kafka client, such as `ByteArrayDeserializer`. The connector sets its own classes and passes streams. Measured on Mule 4.9.22: with `key.deserializer` a listener received no record, and `kafka:consume` failed with `MULE:UNKNOWN` ("class [B cannot be cast to class java.io.InputStream"); with either serializer `kafka:publish` failed with `MULE:UNKNOWN` ("Can't convert key of class ..."). A mocked test does not show it. `mule_lint.py` reports it (`kafka-serializer`). To get a text, convert the binary payload: `payload as String {encoding: "UTF-8"}`.
 - Each `kafka:topic-pattern` is a regular expression. Measured on Mule 4.9.22: the pattern `x.a` also received the records of the topic `x-a`. Write `orders\.v1` to name one topic exactly, in a YAML property file in single quotes.
 - `topic` and `topics` attributes on the connection or on a listener fail schema validation (`cvc-complex-type.3.2.2`).
 
