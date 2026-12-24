@@ -2190,10 +2190,32 @@ def _infix_logical(text: str) -> list[_Call]:
 _LEFT_STOPS = re.compile(
     r"(?:,|;|->|---|(?<![=!<>~])=(?!=)|(?<!:):(?!:)|(?<![\w.$@#])(?:if|else|var|fun|do|case|match|unless|otherwise|default))$"
 )
+_CONDITION = re.compile(r"(?<![\w.$@#])(?:if|unless)\s*$")
 _LEFT_LOGICAL = re.compile(r"(?<![\w.$@#])(?:and|or|not)$")
 _MOD = re.compile(r"(?<![\w.$@#:])mod\b(?!\s*[(:.])")
-_BEFORE_MOD = re.compile(r"(?:(?<=[\w)\]\s])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
-_AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|\+(?!\+)|\*|/|-(?![->])")
+_BEFORE_MOD = re.compile(r"(?:(?<![+-])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
+_AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|(?<!\+)\+(?!\+)|(?<!\.)\*|/|-(?![->])")
+
+
+def _is_binary(before: str, after: str) -> bool:
+    """Whether a + or - after this text calculates with two operands: it is no sign, no part of ++, -- or 1e-5."""
+    operand = before.rstrip()
+    word = re.search(r"([\w.]+)$", operand)
+    if not operand or not _OPERAND_END.match(operand[-1]) or after in ("+", "-"):
+        return False
+    if word and (word.group(1) in _NOT_OPERANDS or (operand == before and re.fullmatch(r"[\d.]+[eE]", word.group(1)))):
+        return False
+    return not (operand[-1] == ")" and _CONDITION.search(_without_last_group(operand)))
+
+
+def _without_last_group(text: str) -> str:
+    """The text before the parenthesis that its last character closes."""
+    depth = 0
+    for index in range(len(text) - 1, -1, -1):
+        depth += (text[index] in ")]}") - (text[index] in "([{")
+        if depth == 0:
+            return text[:index]
+    return ""
 
 
 def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, int] | None:
@@ -2215,7 +2237,8 @@ def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, 
                 continue  # inside a longer name, or a key
             if logical := _LEFT_LOGICAL.search(before):
                 return logical.group(0), logical.start() + max(0, index - 12)
-            if calculation and (operator := _BEFORE_MOD.search(before)) and after != ">":
+            sign = char in "+-" and not _is_binary(masked[:index], after)
+            if calculation and not sign and (operator := _BEFORE_MOD.search(before)) and after != ">":
                 return operator.group(0), operator.start() + max(0, index - 12)
             if _LEFT_STOPS.search(before) and not (char in "=:" and after == char):
                 return None
@@ -2232,6 +2255,8 @@ def _mod_right(text: str) -> list[_Call]:
         previous = re.search(r"(\w+)$", before)
         if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
             continue
+        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+            continue
         depth, index = 0, match.end()
         while index < len(masked):
             char = masked[index]
@@ -2244,7 +2269,8 @@ def _mod_right(text: str) -> list[_Call]:
             elif depth == 0:
                 if _ENDS.match(masked, index):
                     break
-                operator = _AFTER_MOD.match(masked, index) or _LOGICAL.match(masked, index)
+                named = masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&"
+                operator = _AFTER_MOD.match(masked, index) or (None if named else _LOGICAL.match(masked, index))
                 if operator and masked[match.end() : index].strip():
                     found.append((match.start(), "mod", operator.group(0), index))
                     break
