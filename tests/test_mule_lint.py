@@ -1773,6 +1773,12 @@ def variable(value: str, name: str = "h") -> str:
             retried_publish(variable(BINARY_HEADERS), headers="#[output application/java --- vars.h]"), id="with output"
         ),
         pytest.param(
+            retried_publish(variable(BINARY_HEADERS), headers="#[if (vars.h != null) vars.h else {}]"), id="read twice"
+        ),
+        pytest.param(
+            retried_publish(variable("#[var code = vars.code as Binary\n---\n{'x-error': code}]")), id="by a variable"
+        ),
+        pytest.param(
             retried_publish(variable(BINARY_HEADERS, "e") + variable("#[vars.source ++ vars.e]")), id="merged later"
         ),
         pytest.param(
@@ -1829,6 +1835,24 @@ def test_a_listener_key_that_a_retry_sends_empty_is_a_warning(project, setter, k
             ),
             id="key as Binary",
         ),
+        pytest.param(
+            retried_publish(variable("#[{'x-sig': toBase64(vars.sig as Binary)}]")), id="text made of a binary operand"
+        ),
+        pytest.param(
+            retried_publish(variable("#[var raw = payload as Binary\n---\n{'x-size': sizeOf(raw) as String}]")),
+            id="binary variable that no value uses",
+        ),
+        pytest.param(
+            retried_publish(variable("#[/* not vars.x as Binary */ {'x-note': 'sent as Binary'}]")),
+            id="comment and text",
+        ),
+        *[
+            pytest.param(
+                retried_publish(variable(f"#[if ({guard}) null else attributes.key as Binary]", "k"), key="#[vars.k]"),
+                id=guard,
+            )
+            for guard in ("isEmpty(attributes.key)", "attributes.key is Null")
+        ],
         pytest.param(
             retried_publish(variable("#[{topic: attributes.topic, key: attributes.key}]", "s"), key="#[vars.s.topic]"),
             id="another field than the key",

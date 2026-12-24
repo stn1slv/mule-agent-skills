@@ -150,6 +150,18 @@ http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/ka
     </kafka:publish>
     </until-successful>
   </flow>
+  <flow name="publish-retry-complete">
+    <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A'}]"/>
+    <set-variable variableName="m" value="#[%dw 2.0 import repeat from dw::core::Strings output application/java --- repeat('x', 600) as Binary]"/>
+    <set-variable variableName="k" value="#[output application/java --- 'k' as Binary]"/>
+    <until-successful maxRetries="3" millisBetweenRetries="100">
+      <set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::attempt('retry-complete')]"/>
+      <kafka:publish config-ref="producer" topic="${kafka.prefix}.retry-complete" key="#[vars.k]">
+      <kafka:message>#[vars.m]</kafka:message>
+      <kafka:headers>#[vars.h]</kafka:headers>
+    </kafka:publish>
+    </until-successful>
+  </flow>
   <kafka:consumer-config name="forward-vars">
     <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-vars" autoOffsetReset="EARLIEST">
       <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>

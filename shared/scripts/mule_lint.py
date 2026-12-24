@@ -392,8 +392,13 @@ KAFKA_CLIENT_CLASSES = "org.apache.kafka.common.serialization."
 # The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
 # the field of the map that holds it.
 BINARY_FORMAT = re.compile(r"\bas\s+Binary\s*\{[^{}]*\}")
+AS_BINARY = re.compile(r"\bas\s+Binary\b")
+# A call around "as Binary", such as toBase64(vars.x as Binary): its result is judged by the call, not by the operand.
+BINARY_OPERAND = re.compile(r"\b(?!if\(|unless\()\w+\([^()]*\bas\s+Binary\b[^()]*\)")
+DEFINITION = re.compile(r"\b(?:fun|var)\s+(\w+)([^\n]*)")
 MAP = re.compile(r"\{[^{}]*:")
-RAW_KEY = re.compile(r"(?:(\w+)[\"']?\s*:\s*)?(?<![\w.])attributes\.key\b(?!\s*(?:as\b|[=!]=))")
+RAW_KEY = re.compile(r"(?:(\w+)[\"']?\s*:\s*)?(?<![\w.])attributes\.key\b(?!\s*(?:is\b|[=!]=))")
+KEY_CONVERTED = re.compile(r"\battributes\.key\s+as\b|\b\w+\(\s*attributes\.key\b")
 # Common mistakes that the schemas refuse, for the rule schema. How messages write a namespace:
 SCHEMA_PREFIXES = {
     CORE: "",
@@ -761,17 +766,28 @@ class _KafkaReader:
             self.lines.pop()
 
     def _set(self, name: str, value: str) -> None:
-        text = BINARY_FORMAT.sub("as Binary", value)
+        code = _mask(value, keep_strings=True)
+        text = BINARY_FORMAT.sub("as Binary", _mask(value))
         is_map = MAP.search(text) is not None
-        merged = [self.variables[read][1] for read, path in self._reads(text) if not path and self._holds(read)]
-        key = RAW_KEY.search(text)
+        merged = [self.variables[read][1] for read, path in self._reads(code) if not path and self._holds(read)]
+        key = None if KEY_CONVERTED.search(code) else RAW_KEY.search(code)
         self.variables.pop(name, None)
-        if re.search(r"\bas\s+Binary\b", text) and is_map:
+        if is_map and self._binary_values(text):
             self.variables[name] = ("headers", list(self.scopes))
         elif merged:
             self.variables[name] = ("headers", merged[0])
         elif key and bool(key.group(1)) == is_map:
             self.variables[name] = (key.group(1) or "", list(self.scopes))
+
+    @staticmethod
+    def _binary_values(text: str) -> bool:
+        """Whether a map in the script gets a value made with "as Binary", there or by a function or variable."""
+        text = BINARY_OPERAND.sub(" ", text)
+        header, separator, body = text.rpartition("---")
+        if AS_BINARY.search(body):
+            return True
+        names = [m.group(1) for m in DEFINITION.finditer(header) if separator and AS_BINARY.search(m.group(2))]
+        return any(re.search(rf":\s*{name}\b", body) for name in names)
 
     def _holds(self, name: str) -> bool:
         return self.variables.get(name, ("", []))[0] == "headers"
@@ -787,7 +803,7 @@ class _KafkaReader:
         return found
 
     def _use(self, use: str, expression: str) -> None:
-        for name, path in self._reads(expression):
+        for name, path in dict.fromkeys(self._reads(_mask(expression, keep_strings=True))):
             holds, scopes = self.variables.get(name, (None, []))
             held = holds == "headers" and not path if use == "headers" else holds == path
             if held and set(self.scopes) - set(scopes):  # a scope repeats the publish, not the variable
