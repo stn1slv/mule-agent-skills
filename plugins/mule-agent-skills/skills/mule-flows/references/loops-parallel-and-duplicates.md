@@ -58,7 +58,7 @@ Some operations return a list of messages, not of values: `email:list-imap`, `em
 |---|---|---|
 | inside `foreach` or `parallel-foreach`, also with a `filter` in `collection` | `payload` | `attributes.fileName`; `payload.attributes` does not exist |
 | in DataWeave over the list | `item.payload` | `item.attributes.fileName` |
-| inside `foreach` over `payload map {payload: $.payload, attributes: $.attributes}` | `payload.payload` | `payload.attributes.fileName`; `attributes` is null, because the items are plain objects now |
+| inside `foreach` over `payload map {payload: $.payload, attributes: $.attributes}` | `payload.payload` | `payload.attributes.fileName`; `attributes.fileName` is null, because the items are plain objects now |
 
 A mock that returns plain objects behaves like the last row, so a test with it passes while the flow fails on the real list. The mocking reference of the `mule-munit` skill shows a mock that returns messages.
 

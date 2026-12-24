@@ -20,53 +20,53 @@ payload.attributes]]></ee:set-attributes>
   </flow>
   <munit:test name="real-list">
     <munit:execution><flow-ref name="loop"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null}, {name: 'b.txt', wrong: null}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null, text: 'aaa'}, {name: 'b.txt', wrong: null, text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="real-list-filtered">
     <munit:execution><flow-ref name="loop-filtered"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'b.txt', wrong: null}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'b.txt', wrong: null, text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="real-list-parallel">
     <munit:execution><flow-ref name="loop-parallel"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null}, {name: 'b.txt', wrong: null}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null, text: 'aaa'}, {name: 'b.txt', wrong: null, text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="real-list-mapped-to-objects">
     <munit:execution><flow-ref name="loop-objects"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: null, wrong: 'a.txt'}, {name: null, wrong: 'b.txt'}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: null, wrong: 'a.txt', text: 'aaa'}, {name: null, wrong: 'b.txt', text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="mock-of-objects-hides-the-mistake">
     <munit:behavior>
       <munit-tools:mock-when processor="file:list"><munit-tools:then-return><munit-tools:payload value="#[output application/java --- [{payload: 'aaa', attributes: {fileName: 'a.txt'}}, {payload: 'bbb', attributes: {fileName: 'b.txt'}}]]"/></munit-tools:then-return></munit-tools:mock-when>
     </munit:behavior>
     <munit:execution><flow-ref name="loop"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: null, wrong: 'a.txt'}, {name: null, wrong: 'b.txt'}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: null, wrong: 'a.txt', text: 'aaa'}, {name: null, wrong: 'b.txt', text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="mock-of-objects-in-parallel">
     <munit:behavior>
       <munit-tools:mock-when processor="file:list"><munit-tools:then-return><munit-tools:payload value="#[output application/java --- [{payload: 'aaa', attributes: {fileName: 'a.txt'}}, {payload: 'bbb', attributes: {fileName: 'b.txt'}}]]"/></munit-tools:then-return></munit-tools:mock-when>
     </munit:behavior>
     <munit:execution><flow-ref name="loop-parallel"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: null, wrong: 'a.txt'}, {name: null, wrong: 'b.txt'}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: null, wrong: 'a.txt', text: 'aaa'}, {name: null, wrong: 'b.txt', text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="mock-of-messages">
     <munit:behavior>
       <munit-tools:mock-when processor="file:list"><munit-tools:then-call flow="files-as-messages"/></munit-tools:mock-when>
     </munit:behavior>
     <munit:execution><flow-ref name="loop"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null}, {name: 'b.txt', wrong: null}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null, text: 'aaa'}, {name: 'b.txt', wrong: null, text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="mock-of-messages-filtered">
     <munit:behavior>
       <munit-tools:mock-when processor="file:list"><munit-tools:then-call flow="files-as-messages"/></munit-tools:mock-when>
     </munit:behavior>
     <munit:execution><flow-ref name="loop-filtered"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'b.txt', wrong: null}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'b.txt', wrong: null, text: 'bbb'}])]"/></munit:validation>
   </munit:test>
   <munit:test name="mock-of-messages-parallel">
     <munit:behavior>
       <munit-tools:mock-when processor="file:list"><munit-tools:then-call flow="files-as-messages"/></munit-tools:mock-when>
     </munit:behavior>
     <munit:execution><flow-ref name="loop-parallel"/></munit:execution>
-    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null}, {name: 'b.txt', wrong: null}])]"/></munit:validation>
+    <munit:validation><munit-tools:assert-that expression="#[vars.seen orderBy (($.name default '') ++ ($.wrong default ''))]" is="#[MunitTools::equalTo([{name: 'a.txt', wrong: null, text: 'aaa'}, {name: 'b.txt', wrong: null, text: 'bbb'}])]"/></munit:validation>
   </munit:test>
 </mule>

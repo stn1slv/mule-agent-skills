@@ -54,7 +54,10 @@ import mule_validate
 CHECK = "mule-schema"
 HERE = Path(__file__).resolve().parent
 OUTPUT = "returns.tsv"  # what the operations and sources of a connector return
-MESSAGES = "inside foreach read payload and attributes, not payload.attributes; in DataWeave read item.attributes"
+MESSAGES = (
+    "inside foreach or parallel-foreach read payload and attributes, not payload.attributes; "
+    "in DataWeave over the list read item.payload and item.attributes"
+)
 # MuleSoft's Maven client fails when the resolver of Maven 3.9.16 stands next to its own older one, which happens where
 # no build has downloaded all jars of the older one. This switch of the client avoids it. It writes a folder .locks into
 # the local repository, so it is only the second try.

@@ -114,7 +114,7 @@ So test each answer in its own test: one test where the mock returns a record, a
 
 ### A list of messages
 
-`email:list-imap`, `email:list-pop3`, `sftp:list` and `file:list` return a list of messages (`mule_schema.py describe` says so). Inside `foreach`, the fields of a message stand in `attributes`. A mock that returns `[{payload: ..., attributes: ...}]` gives plain objects: there the fields stand in `payload.attributes`, so the test passes with a flow that gets null from the real operation. Let `then-call` run a flow that builds messages. Measured on Mule 4.9.22 with MUnit 3.7.5: the loops then gave the same result as with the real `file:list`.
+`email:list-imap`, `email:list-pop3`, `sftp:list` and `file:list` return a list of messages (`mule_schema.py describe` says so). Inside `foreach`, the fields of a message stand in `attributes`. A mock that returns `[{payload: ..., attributes: ...}]` gives plain objects: there the fields stand in `payload.attributes`, so the test passes with a flow that is wrong for the real operation. Let `then-call` run a flow that builds messages. Measured on Mule 4.9.22 with MUnit 3.7.5: the loops then gave the same result as with the real `file:list`.
 
 ```xml
 <munit-tools:mock-when processor="file:list">
