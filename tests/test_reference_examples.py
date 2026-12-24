@@ -1,7 +1,8 @@
-"""The XML examples in the skills parse, so an agent that copies one gets valid XML."""
+"""The XML examples in the skills parse, and probes run the DataWeave examples, so an agent can copy them."""
 
 from __future__ import annotations
 
+import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -9,7 +10,8 @@ from pathlib import Path
 import pytest
 
 CORE = "http://www.mulesoft.org/schema/mule/core"
-SKILLS = Path(__file__).resolve().parent.parent / "skills"
+ROOT = Path(__file__).resolve().parent.parent
+SKILLS = ROOT / "skills"
 BLOCK = re.compile(r"^ *```xml\n(.*?)^ *```", re.DOTALL | re.MULTILINE)  # also inside a list
 # A whole file: its first element, after an XML declaration and comments, is an unprefixed mule or project.
 DOCUMENT = re.compile(r"\s*(?:<\?xml.*?\?>\s*)?(?:<!--.*?-->\s*)*<(?:mule|project)[\s/>]", re.DOTALL)
@@ -62,3 +64,33 @@ def test_the_checker_accepts_a_valid_fragment(block):
 
 def test_the_examples_are_found():
     assert len(examples()) > 30
+
+
+def fenced(page: str, language: str) -> list[str]:
+    return re.findall(rf"^ *```{language}\n(.*?)^ *```", page, re.DOTALL | re.MULTILINE)
+
+
+def test_a_probe_runs_every_dataweave_example():
+    """`make probes` runs these files on Mule; here their text must be the text of the page."""
+    scripts = [path.read_text(encoding="utf-8") for path in ROOT.glob("probes/*/src/main/resources/**/*.dwl")]
+    probed = {re.sub(r"/\*\*.*?\*/\n", "", script, flags=re.DOTALL).strip() for script in scripts}
+    pages = {path.name: path.read_text(encoding="utf-8") for path in SKILLS.rglob("*.md")}
+    blocks = [(name, block.strip()) for name, page in pages.items() for block in fenced(page, "dataweave")]
+    assert len(blocks) >= 7
+    assert not [where for where in blocks if where[1] not in probed]
+
+
+def test_the_probe_expects_the_outputs_that_the_page_shows():
+    page = (SKILLS / "mule-dataweave" / "references" / "language.md").read_text(encoding="utf-8")
+    shown = [fenced(page, "json")[0], *re.findall(r"^Output: `(\{.*?\})`", page, re.MULTILINE)]
+    folder = ROOT / "probes" / "dataweave-examples" / "src" / "test" / "resources" / "examples"
+    names = ("payload", "shape", "modules", "project-module")
+    expected = [json.loads((folder / f"{name}.json").read_text(encoding="utf-8")) for name in names]
+    assert [json.loads(text) for text in shown] == expected
+
+
+def test_no_skill_is_cut_after_a_compaction():
+    """Measured with Claude Code 2.1.358: after /compact it keeps the first 20,000 characters of a loaded skill."""
+    lengths = {path.parent.name: len(path.read_text(encoding="utf-8")) for path in SKILLS.glob("*/SKILL.md")}
+    assert len(lengths) == 5
+    assert not {name: length for name, length in lengths.items() if length > 19_000}

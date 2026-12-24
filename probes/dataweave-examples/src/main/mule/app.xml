@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <configuration-properties file="routing.yaml"/>
+  <flow name="shape">
+    <ee:transform doc:name="Run the example">
+      <ee:message><ee:set-payload resource="examples/shape.dwl"/></ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="modules">
+    <ee:transform doc:name="Run the example">
+      <ee:message><ee:set-payload resource="examples/modules.dwl"/></ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="project-module">
+    <ee:transform doc:name="Run the example">
+      <ee:message><ee:set-payload resource="examples/project-module.dwl"/></ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="problem-details">
+    <ee:transform doc:name="Run the example">
+      <ee:message><ee:set-payload resource="examples/problem-details.dwl"/></ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="property-function">
+    <set-variable variableName="code" value="A1"/>
+    <set-payload value="#[import * from dw::Routing --- providerFor(vars.code, p)]"/>
+  </flow>
+</mule>
