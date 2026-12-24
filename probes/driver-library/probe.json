@@ -1,0 +1,6 @@
+{
+  "description": "Database connector 1.14.17: a JDBC driver that is only a dependency is not found (DB:CONNECTIVITY, \"Cannot load class\"), and a driver in a dependency of a <sharedLibrary> is found.",
+  "claims": ["skills/mule-project/scripts/project_check.py", "skills/mule-project/references/pom-and-artifact.md"],
+  "check": "munit",
+  "status": "passed"
+}
