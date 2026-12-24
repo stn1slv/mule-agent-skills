@@ -36,8 +36,9 @@ def test_a_built_skill_holds_the_shared_scripts_and_assets(skills, tmp_path):
     assert build.build(out, skills) == ["demo-skill"]
     built = out / "skills" / "demo-skill"
     assert (built / "references" / "guide.md").is_file()
-    for script in ("conventions.py", "mini_yaml.py", "mule_lint.py", "mule_validate.py", "munit_run.py"):
-        assert (built / "scripts" / script).is_file()
+    scripts = {path.name for path in (built / "scripts").iterdir()}
+    assert {"conventions.py", "mini_yaml.py", "mule_lint.py", "mule_schema.py", "mule_validate.py"} <= scripts
+    assert {"munit_run.py", "project_files.py"} <= scripts
     assert (built / "assets" / "conventions-default.yaml").is_file()
     assert not (built / "__pycache__").exists()
 
