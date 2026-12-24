@@ -42,7 +42,7 @@
   </build>
   <dependencies>
     <dependency><groupId>org.mule.connectors</groupId><artifactId>mule-jms-connector</artifactId><version>1.10.6</version><classifier>mule-plugin</classifier></dependency>
-    <dependency><groupId>org.apache.activemq</groupId><artifactId>activemq-client</artifactId><version>5.15.4</version></dependency>
+    <dependency><groupId>org.apache.activemq</groupId><artifactId>activemq-client</artifactId><version>5.19.8</version></dependency>
     <dependency><groupId>org.apache.activemq</groupId><artifactId>activemq-broker</artifactId><version>5.15.4</version></dependency>
     <dependency><groupId>com.mulesoft.munit</groupId><artifactId>munit-runner</artifactId><version>${munit.version}</version><classifier>mule-plugin</classifier><scope>test</scope></dependency>
     <dependency><groupId>com.mulesoft.munit</groupId><artifactId>munit-tools</artifactId><version>${munit.version}</version><classifier>mule-plugin</classifier><scope>test</scope></dependency>
