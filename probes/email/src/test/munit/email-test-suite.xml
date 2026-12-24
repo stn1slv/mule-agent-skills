@@ -1,0 +1,377 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="email-test-suite.xml"/>
+  <munit:before-suite name="start-server">
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::start(p('smtp.port'), p('imap.port'))]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L1', '')]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L2', '')]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L3', '')]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L4', '')]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L5', '')]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L6', '')]"/>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L7', '')]"/>
+  </munit:before-suite>
+  <munit:test name="email-test-suite-attributes" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="A1"/>
+      <foreach>
+        <set-variable variableName="a" value="#[[attributes.subject, attributes.fromAddresses, attributes.headers.'Message-ID', attributes.headers.'message-id', typeOf(attributes.id) as String, typeOf(attributes.receivedDate) as String, typeOf(attributes.sentDate) as String, payload.body]]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#[['one', ['&quot;Lab, A&quot; &lt;Lab@example.com&gt;'], '&lt;m1@example.com&gt;', null, 'String', 'LocalDateTime', 'LocalDateTime', 'hello']]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-received-date-has-the-zone-of-the-jvm" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="A2"/>
+      <foreach>
+        <set-variable variableName="a" value="#[{wrong: attributes.receivedDate as DateTime, right: attributes.receivedDate ++ (java!java::lang::String::valueOf(java!java::time::ZoneId::systemDefault()) as TimeZone)}]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[round(((vars.a.wrong - now()) as Number {unit: &quot;seconds&quot;}) / 3600)]" expected="#[9]"/>
+      <munit-tools:assert-equals actual="#[abs((vars.a.right - now()) as Number {unit: &quot;seconds&quot;}) &lt; 60]" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-attachment-types" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B|Content-Type: application/json|Content-Disposition: attachment; filename=&quot;b.json&quot;||{&quot;id&quot;: 7}|--B|Content-Type: application/vnd.ms-excel|Content-Disposition: attachment; filename=&quot;d.csv&quot;||id;n|1;2|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="A3"/>
+      <foreach>
+        <set-variable variableName="a" value="#[[payload.attachments.'a.csv', payload.attachments.'b.json'.id, typeOf(payload.attachments.'d.csv') as String, payload.attachments.'d.csv' as String, payload.attachments.'c.txt', payload.attachments.'a.csv'.^raw as String, read(payload.attachments.'a.csv'.^raw, 'application/csv', {separator: ';'})]]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#[[[{'id;n': '1;2'}], 7, 'Binary', 'id;n\r\n1;2', 'plain', 'id;n\r\n1;2', [{id: '1', n: '2'}]]]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-csv-attachment-is-not-text" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('A4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="A4"/>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.attachments.'a.csv' as String]"/>
+      </foreach>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-read-in-the-loop" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="a" value="#[[]]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="B1"/>
+      <set-variable variableName="n" value="#[isEmpty(payload)]"/>
+      <foreach>
+        <set-variable variableName="a" value="#[vars.a ++ [payload.attachments.'c.txt' as String]]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#[['plain', 'plain']]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-size-before-the-loop" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="a" value="#[[]]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="B2"/>
+      <set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <foreach>
+        <set-variable variableName="a" value="#[vars.a ++ [payload.attachments.'c.txt' as String]]"/>
+      </foreach>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-read-after-the-loop" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="a" value="#[[]]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="B3"/>
+      <foreach>
+        <set-variable variableName="a" value="#[vars.a ++ [payload.attachments]]"/>
+      </foreach>
+      <set-variable variableName="b" value="#[vars.a[0].'c.txt' as String]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-copy-then-size" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('B4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="B4"/>
+      <set-payload value="#[output application/java --- payload map {subject: $.attributes.subject, files: $.payload.attachments pluck {name: $$ as String, content: $.^raw as Binary}}]"/>
+      <set-variable variableName="n" value="#[sizeOf(payload)]"/>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.files[0].name ++ &quot; &quot; ++ (payload.files[0].content as String)]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#['a.csv id;n\r\n1;2']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-listing-marks-as-read" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('C-imap', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="C-imap"/>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.attachments.'c.txt' as String]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('C-imap')]" expected="#['[one seen]']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-peek-does-not-mark-as-read" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('C-imap-peek', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <email:list-imap config-ref="imap-peek" mailboxFolder="C-imap-peek"/>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.attachments.'c.txt' as String]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('C-imap-peek')]" expected="#['[one]']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-unread-only" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::putRead('C3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('C3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="C3"><email:imap-matcher seen="EXCLUDE"/></email:list-imap>
+      <munit-tools:assert-equals actual="#[payload map $.attributes.subject]" expected="#[['two']]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-newest-first-and-limit" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('C4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: m0|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('C4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: m1|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('C4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: m2|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="C4" limit="2"/>
+      <munit-tools:assert-equals actual="#[payload map $.attributes.subject]" expected="#[['m2', 'm1']]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-empty-folder" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('D1', '')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="D1"/>
+      <munit-tools:assert-equals actual="#[sizeOf(payload)]" expected="#[0]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-no-such-folder" timeOut="60000" expectedErrorType="EMAIL:ACCESSING_FOLDER">
+    <munit:execution>
+      <email:list-imap config-ref="imap" mailboxFolder="D2"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-imap-wrong-login" timeOut="60000" expectedErrorType="EMAIL:INVALID_CREDENTIALS">
+    <munit:execution>
+      <email:list-imap config-ref="imap-wrong-login" mailboxFolder="INBOX"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-imap-no-server" timeOut="60000" expectedErrorType="EMAIL:UNKNOWN_HOST">
+    <munit:execution>
+      <email:list-imap config-ref="imap-down" mailboxFolder="INBOX"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-move-every-mail" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M1done', '')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: three|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="M1"/>
+      <foreach>
+        <email:move-to-folder config-ref="imap" sourceFolder="M1" targetFolder="M1done" emailId="#[attributes.id]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('M1')]" expected="#['[]']"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('M1done')]" expected="#['[three seen, two seen, one seen]']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-move-to-a-missing-folder" timeOut="60000" expectedErrorType="EMAIL:ACCESSING_FOLDER">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="M2"/>
+      <foreach>
+        <email:move-to-folder config-ref="imap" sourceFolder="M2" targetFolder="M2done" emailId="#[attributes.id]"/>
+      </foreach>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-move-creates-the-folder" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="M3"/>
+      <foreach>
+        <email:move-to-folder config-ref="imap" sourceFolder="M3" targetFolder="M3done" emailId="#[attributes.id]" createTargetFolder="true"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('M3done')]" expected="#['[one seen]']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-move-of-an-unknown-id" timeOut="60000" expectedErrorType="EMAIL:EMAIL_NOT_FOUND">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M4done', '')]"/>
+      <email:move-to-folder config-ref="imap" sourceFolder="M4" targetFolder="M4done" emailId="#[999]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-read-after-the-move" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M5', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M5done', '')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="M5"/>
+      <foreach>
+        <email:move-to-folder config-ref="imap" sourceFolder="M5" targetFolder="M5done" emailId="#[attributes.id]"/>
+        <set-variable variableName="a" value="#[payload.attachments.'c.txt' as String]"/>
+      </foreach>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-delete" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M6', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('M6', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="M6" limit="1"/>
+      <foreach>
+        <email:delete config-ref="imap" mailboxFolder="M6" emailId="#[attributes.id]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('M6')]" expected="#['[one seen]']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-text-and-html-body" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('N1', 'From: a@example.com|Subject: alt|MIME-Version: 1.0|Content-Type: multipart/alternative; boundary=B||--B|Content-Type: text/plain||plain part|--B|Content-Type: text/html||&lt;b&gt;html part&lt;/b&gt;|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="N1"/>
+      <foreach>
+        <set-variable variableName="a" value="#[payload.body]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#['plain part\n&lt;b&gt;html part&lt;/b&gt;']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-names-of-attachments" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('N2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||1|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||2|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;=?UTF-8?B?w6kudHh0?=&quot;||3|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="N2"/>
+      <foreach>
+        <set-variable variableName="a" value="#[{s: attributes.subject, n: (namesOf(payload.attachments) map ($ as String)) orderBy $}]"/>
+      </foreach>
+      <munit-tools:assert-equals actual="#[vars.a]" expected="#[{s: null, n: ['=?UTF-8?B?w6kudHh0?=', 'c.txt', 'c_1.txt']}]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-listeners" timeOut="60000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="listen-fail"/><munit:enable-flow-source value="listen-fail-without-watermark"/><munit:enable-flow-source value="listen-fail-and-delete"/><munit:enable-flow-source value="listen-and-move"/><munit:enable-flow-source value="listen-with-matcher"/><munit:enable-flow-source value="listen-with-matcher-without-watermark"/><munit:enable-flow-source value="listen-unread-with-matcher"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L4done', '')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::putRead('L1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: read|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::putRead('L5', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: read|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::putRead('L6', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: read|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::putRead('L7', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: read|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L5', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L6', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L7', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L2', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L3', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('L4', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/plain|Content-Disposition: attachment; filename=&quot;c.txt&quot;||plain|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::sleep(4000)]"/>
+      <munit-tools:assert-equals actual="#[['L5 read', 'L5 one', 'L7 read', 'L7 one'] map java!com::example::probe::Mail::count($)]" expected="#[[1, 1, 0, 1]]"/>
+      <munit-tools:assert-equals actual="#[(java!com::example::probe::Mail::count('L6 read') &gt; 3) and (java!com::example::probe::Mail::count('L6 one') &gt; 3)]" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('L1 one')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('L2 one')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('L3 one')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('L1 read')]" expected="#[0]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('L1')]" expected="#['[read seen, one seen]']"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('L2')]" expected="#['[one seen]']"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('L3')]" expected="#['[]']"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('L4 plain')]" expected="#[1]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('L4')]" expected="#['[]']"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::look('L4done')]" expected="#['[one seen]']"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-uses-the-payload-as-body" timeOut="60000">
+    <munit:execution>
+      <set-payload value="from payload"/>
+      <email:send config-ref="smtp" subject="s-body" toAddresses="#[['orders@example.com']]"/>
+      <munit-tools:assert-equals actual="#[payload]" expected="#['from payload']"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s-body') contains 'ZnJvbSBwYXlsb2Fk']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s-body') contains 'From: shop@example.com']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-is-utf-8" timeOut="60000">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="s2 Order é" toAddresses="#[['orders@example.com']]"><email:body contentType="text/html"><email:content>#["é"]</email:content></email:body></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s2') contains 'text/html; charset=UTF-8']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s2') contains 'w6k=']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s2') contains '=?UTF-8?']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-headers-and-from" timeOut="60000">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="s3" toAddresses="#[['orders@example.com']]" fromAddress="Shop &lt;other@example.com&gt;"><email:headers>#[{'In-Reply-To': '&lt;m1@example.com&gt;'}]</email:headers><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s3') contains 'In-Reply-To: &lt;m1@example.com&gt;']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s3') contains 'From: Shop &lt;other@example.com&gt;']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-attachment-types" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="report" value="#[output text/csv separator=';' --- [{id: 1, n: 2}]]"/>
+      <email:send config-ref="smtp" subject="s4" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body><email:attachments>#[{"r.csv": "id;n"}]</email:attachments></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s4') contains 'Content-Type: application/java']" expected="#[true]"/>
+      <email:send config-ref="smtp" subject="s5" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body><email:attachments>#[{"r.csv": "id;n" as String {mimeType: "text/csv"}}]</email:attachments></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s5') contains 'Content-Type: text/csv']" expected="#[true]"/>
+      <email:send config-ref="smtp" subject="s6" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body><email:attachments>#[{"r.csv": write([{id: 1}], "application/csv")}]</email:attachments></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s6') contains 'Content-Type: application/csv']" expected="#[true]"/>
+      <email:send config-ref="smtp" subject="s7" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body><email:attachments>#[{"r.csv": vars.report}]</email:attachments></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s7') contains 'Content-Type: text/csv; charset=UTF-8; separator=&quot;;&quot;']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s7') contains 'aWQ7bgoxOzIK']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-an-object-as-attachment" timeOut="60000">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="s8" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body><email:attachments>#[{"r.json": {a: 1}}]</email:attachments></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s8') contains 'rO0ABX']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-forward-attachments" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('F1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B--|')]"/>
+      <email:list-imap config-ref="imap" mailboxFolder="F1"/>
+      <foreach>
+        <email:send config-ref="smtp" subject="s9" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body><email:attachments>#[payload.attachments]</email:attachments></email:send>
+      </foreach>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s9') contains 'filename=a.csv']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s9') contains 'Content-Type: text/csv']" expected="#[true]"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s9') contains 'aWQ7bg0KMTsy']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-to-a-text-with-commas" timeOut="60000" expectedErrorType="MULE:EXPRESSION">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="e1" toAddresses="#['a@example.com,b@example.com']"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-to-a-text-without-an-expression" timeOut="60000" expectedErrorType="MULE:UNKNOWN">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="e2" toAddresses="orders@example.com"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-to-a-split-text" timeOut="60000">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="s10" toAddresses="#['orders@example.com,b@example.com' splitBy ',']"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::got('s10') contains 'To: orders@example.com, b@example.com']" expected="#[true]"/>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-without-recipients" timeOut="60000" expectedErrorType="EMAIL:SEND">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="e3" toAddresses="#[[]]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-send-to-a-wrong-address" timeOut="60000" expectedErrorType="EMAIL:SEND">
+    <munit:execution>
+      <email:send config-ref="smtp" subject="e4" toAddresses="#[['not an address']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-smtp-wrong-login" timeOut="60000" expectedErrorType="EMAIL:CONNECTIVITY">
+    <munit:execution>
+      <email:send config-ref="smtp-wrong-login" subject="e5" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-smtp-no-server" timeOut="60000" expectedErrorType="EMAIL:CONNECTIVITY">
+    <munit:execution>
+      <email:send config-ref="smtp-down" subject="e6" toAddresses="#[['orders@example.com']]"><email:body contentType="text/plain"><email:content>#["b"]</email:content></email:body></email:send>
+    </munit:execution>
+  </munit:test>
+  <munit:test name="email-test-suite-example" timeOut="60000">
+    <munit:execution>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('R1done', '')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('R1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: one|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('R1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: bad|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B--|')]"/>
+      <set-variable variableName="x" value="#[java!com::example::probe::Mail::put('R1', 'From: &quot;Lab, A&quot; &lt;Lab@example.com&gt;|To: orders@example.com|Subject: two|Message-ID: &lt;m1@example.com&gt;|MIME-Version: 1.0|Content-Type: multipart/mixed; boundary=B||--B|Content-Type: text/plain||hello|--B|Content-Type: text/csv|Content-Disposition: attachment; filename=&quot;a.csv&quot;||id;n|1;2|--B--|')]"/>
+      <flow-ref name="read-mailbox"/>
+      <munit-tools:assert-equals actual="#[java!com::example::probe::Mail::count('R1 id;n\r\n1;2 true')]" expected="#[2]"/>
+      <munit-tools:assert-equals actual="#[[java!com::example::probe::Mail::look('R1'), java!com::example::probe::Mail::look('R1done')]]" expected="#[['[bad seen]', '[two seen, one seen]']]"/>
+    </munit:execution>
+  </munit:test>
+</mule>
