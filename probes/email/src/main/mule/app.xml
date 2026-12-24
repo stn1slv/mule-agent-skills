@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+  <!-- A local mail server that the suite starts. The JVM of the tests runs in the time zone of Tokyo (pom.xml). -->
+  <email:smtp-config name="smtp" from="shop@example.com"><email:smtp-connection host="127.0.0.1" port="${smtp.port}"/></email:smtp-config>
+  <email:smtp-config name="smtp-down" from="shop@example.com"><email:smtp-connection host="127.0.0.1" port="1"/></email:smtp-config>
+  <email:smtp-config name="smtp-wrong-login" from="shop@example.com"><email:smtp-connection host="127.0.0.1" port="${smtp.port}" user="orders" password="wrong"/></email:smtp-config>
+  <email:imap-config name="imap"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="secret-pw"></email:imap-connection></email:imap-config>
+  <email:imap-config name="imap-peek"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="secret-pw"><email:properties><email:property key="mail.imap.peek" value="true"/></email:properties></email:imap-connection></email:imap-config>
+  <email:imap-config name="imap-down"><email:imap-connection host="127.0.0.1" port="1" user="orders" password="secret-pw"></email:imap-connection></email:imap-config>
+  <email:imap-config name="imap-wrong-login"><email:imap-connection host="127.0.0.1" port="${imap.port}" user="orders" password="wrong"></email:imap-connection></email:imap-config>
+  <flow name="listen-fail">
+    <email:listener-imap config-ref="imap" folder="L1"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L1 ' ++ attributes.subject)]"/>
+    <raise-error type="APP:BOOM"/>
+  </flow>
+  <flow name="listen-fail-without-watermark">
+    <email:listener-imap config-ref="imap" folder="L2" watermarkEnabled="false"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L2 ' ++ attributes.subject)]"/>
+    <raise-error type="APP:BOOM"/>
+  </flow>
+  <flow name="listen-fail-and-delete">
+    <email:listener-imap config-ref="imap" folder="L3" deleteAfterRetrieve="true"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L3 ' ++ attributes.subject)]"/>
+    <raise-error type="APP:BOOM"/>
+  </flow>
+  <flow name="listen-and-move">
+    <email:listener-imap config-ref="imap" folder="L4"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L4 ' ++ (payload.attachments.'c.txt' as String))]"/>
+    <email:move-to-folder config-ref="imap" sourceFolder="L4" targetFolder="L4done" emailId="#[attributes.id]"/>
+  </flow>
+  <flow name="listen-with-matcher">
+    <email:listener-imap config-ref="imap" folder="L5"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy><email:imap-matcher/></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L5 ' ++ attributes.subject)]"/>
+    <raise-error type="APP:BOOM"/>
+  </flow>
+  <flow name="listen-with-matcher-without-watermark">
+    <email:listener-imap config-ref="imap" folder="L6" watermarkEnabled="false"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy><email:imap-matcher/></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L6 ' ++ attributes.subject)]"/>
+  </flow>
+  <flow name="listen-unread-with-matcher">
+    <email:listener-imap config-ref="imap" folder="L7"><scheduling-strategy><fixed-frequency frequency="300"/></scheduling-strategy><email:imap-matcher seen="EXCLUDE"/></email:listener-imap>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('L7 ' ++ attributes.subject)]"/>
+  </flow>
+  <flow name="read-mailbox">
+    <email:list-imap config-ref="imap" mailboxFolder="R1"/>
+    <foreach>
+      <try>
+        <set-variable variableName="mailId" value="#[attributes.id]"/>
+        <set-variable variableName="mail" value="#[output application/java --- {
+            subject: attributes.subject,
+            receivedAt: attributes.receivedDate ++ (java!java::lang::String::valueOf(java!java::time::ZoneId::systemDefault()) as TimeZone),
+            files: (payload.attachments default {}) pluck {name: $$ as String, content: $.^raw as Binary}
+          }]"/>
+        <flow-ref name="handle-mail"/>
+        <email:move-to-folder config-ref="imap" sourceFolder="R1" targetFolder="R1done" emailId="#[vars.mailId]"/>
+        <error-handler>
+          <on-error-continue>
+            <logger level="ERROR" message="#['Mail ' ++ vars.mailId ++ ' stays in the inbox: ' ++ (error.description default '')]"/>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </foreach>
+  </flow>
+  <flow name="handle-mail">
+    <choice><when expression="#[vars.mail.subject == 'bad']"><raise-error type="APP:BOOM"/></when></choice>
+    <set-variable variableName="x" value="#[java!com::example::probe::Mail::saw('R1 ' ++ (vars.mail.files[0].content as String) ++ ' ' ++ (abs((vars.mail.receivedAt - now()) as Number {unit: 'seconds'}) &lt; 60) as String)]"/>
+  </flow>
+  <flow name="send-report">
+    <ee:transform>
+      <ee:variables>
+        <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output text/csv separator=";"
+---
+vars.rows]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <email:send config-ref="smtp" subject="Daily report" toAddresses="#[vars.to splitBy ',']" ccAddresses="#[vars.cc default []]">
+      <email:headers>#[{"Auto-Submitted": "auto-generated"}]</email:headers>
+      <email:body contentType="text/plain">
+        <email:content>#["The report is attached."]</email:content>
+      </email:body>
+      <email:attachments>#[{"report.csv": vars.report}]</email:attachments>
+    </email:send>
+  </flow>
+</mule>
