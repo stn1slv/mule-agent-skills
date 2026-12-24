@@ -1,5 +1,5 @@
 {
-  "description": "Kafka connector 4.12.2 on Mule 4.9.22: a MANUAL listener that skips kafka:commit repeats the record until maximumPollingInterval ends, and the commit of a later record then moves the offset past it; DUPS_OK commits before the flow ends and runs records of one partition at the same time; kafka:commit in an AUTO listener raises KAFKA:INVALID_ACK_MODE; isolationLevel; a topic pattern is a regular expression; a redelivery-policy ends the repetition of a failing record; a missing header.",
+  "description": "Kafka connector 4.12.2 on Mule 4.9.22: a MANUAL listener that skips kafka:commit repeats the record until maximumPollingInterval ends, sometimes for another interval, and the commit of a later record then moves the offset past it; DUPS_OK commits before the flow ends and runs records of one partition at the same time; kafka:commit in an AUTO listener raises KAFKA:INVALID_ACK_MODE; isolationLevel; a topic pattern is a regular expression; a redelivery-policy ends the repetition of a failing record; a missing header.",
   "claims": ["skills/mule-flows/references/kafka.md"],
   "check": "munit",
   "status": "passed",

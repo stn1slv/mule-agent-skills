@@ -116,6 +116,26 @@ public class Broker {
     return count;
   }
 
+  /**
+   * Waits up to 90 seconds until the value came and then did not come for the given time, and returns how often it came.
+   * A record without a commit comes again until maximumPollingInterval ends. The Kafka client measures the same time, and
+   * when it is first, the consumer joins the group again and the record comes for another interval.
+   */
+  public static int waitQuiet(String name, String value, int millis) throws Exception {
+    long end = System.currentTimeMillis() + 90_000;
+    int count = count(name, value);
+    long since = System.currentTimeMillis();
+    while ((count == 0 || System.currentTimeMillis() - since < millis) && System.currentTimeMillis() < end) {
+      Thread.sleep(100);
+      int now = count(name, value);
+      if (now != count) {
+        count = now;
+        since = System.currentTimeMillis();
+      }
+    }
+    return count;
+  }
+
   /** The committed offsets of the group with the topic's name, such as {0=5}. */
   public static String committed(String name) throws Exception {
     Map<Integer, Long> offsets = new TreeMap<>();
@@ -157,7 +177,7 @@ public class Broker {
     while (seen.getOrDefault(name, List.of()).size() < count && System.currentTimeMillis() < end) {
       Thread.sleep(50);
     }
-    return String.join(",", seen.getOrDefault(name, List.of()));
+    return String.join(",", new ArrayList<>(seen.getOrDefault(name, List.of())));  // a listener can still add to it
   }
 
   public static int mostAtOnce(String name) {
