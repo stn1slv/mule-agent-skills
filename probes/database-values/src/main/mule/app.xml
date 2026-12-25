@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <db:config name="derby"><db:generic-connection url="jdbc:derby:memory:v;create=true" driverClassName="org.apache.derby.iapi.jdbc.AutoloadedDriver"/></db:config>
+  <flow name="create-derby">
+    <try><db:execute-ddl config-ref="derby"><db:sql>CREATE TABLE T (ID INTEGER PRIMARY KEY, CODE CHAR(5), CHANGED TIMESTAMP)</db:sql></db:execute-ddl>
+    <db:insert config-ref="derby"><db:sql>INSERT INTO T (ID, CODE, CHANGED) VALUES (1, 'AB', TIMESTAMP('2026-11-18 07:05:12.45'))</db:sql></db:insert><error-handler><on-error-continue logException="false"/></error-handler></try>
+  </flow>
+  <flow name="derby-char-column">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-char-function-timestamp">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CHAR(CHANGED) AS CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-cast-varchar-timestamp">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CAST(CHANGED AS VARCHAR(30)) AS CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-char-function-int">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CHAR(ID) AS CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-char-where">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CODE FROM T WHERE CODE = :c</db:sql><db:input-parameters>#[{c: 'AB'}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-rtrim">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT RTRIM(CODE) AS CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-int-ok">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CODE FROM T WHERE ID &gt; :n</db:sql><db:input-parameters>#[{n: -2147483648}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-int-too-small">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CODE FROM T WHERE ID &gt; :n</db:sql><db:input-parameters>#[{n: -2147483649}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-int-too-large">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CODE FROM T WHERE ID &lt; :n</db:sql><db:input-parameters>#[{n: 2147483648}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="derby-int-too-small-text">
+    <flow-ref name="create-derby"/>
+    <try><db:select config-ref="derby"><db:sql>SELECT CODE FROM T WHERE ID &gt; -2147483649</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <db:config name="h2"><db:generic-connection url="jdbc:h2:mem:v;DB_CLOSE_DELAY=-1" driverClassName="org.h2.Driver"/></db:config>
+  <flow name="create-h2">
+    <try><db:execute-ddl config-ref="h2"><db:sql>CREATE TABLE T (ID INTEGER PRIMARY KEY, CODE CHAR(5), CHANGED TIMESTAMP)</db:sql></db:execute-ddl>
+    <db:insert config-ref="h2"><db:sql>INSERT INTO T (ID, CODE, CHANGED) VALUES (1, 'AB', ('2026-11-18 07:05:12.45'))</db:sql></db:insert><error-handler><on-error-continue logException="false"/></error-handler></try>
+  </flow>
+  <flow name="h2-char-column">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-cast-varchar-timestamp">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CAST(CHANGED AS VARCHAR(30)) AS CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-char-where">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CODE FROM T WHERE CODE = :c</db:sql><db:input-parameters>#[{c: 'AB'}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-rtrim">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT RTRIM(CODE) AS CODE FROM T</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-int-ok">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CODE FROM T WHERE ID &gt; :n</db:sql><db:input-parameters>#[{n: -2147483648}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-int-too-small">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CODE FROM T WHERE ID &gt; :n</db:sql><db:input-parameters>#[{n: -2147483649}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-int-too-large">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CODE FROM T WHERE ID &lt; :n</db:sql><db:input-parameters>#[{n: 2147483648}]</db:input-parameters></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+  <flow name="h2-int-too-small-text">
+    <flow-ref name="create-h2"/>
+    <try><db:select config-ref="h2"><db:sql>SELECT CODE FROM T WHERE ID &gt; -2147483649</db:sql></db:select>
+      <set-payload value="#[output application/java --- if (isEmpty(payload)) 'no row' else '[' ++ (payload[0].CODE as String) ++ ']']"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.identifier ++ (if ((error.description default '') contains '22003') ' 22003' else '')]"/></on-error-continue></error-handler></try>
+  </flow>
+</mule>

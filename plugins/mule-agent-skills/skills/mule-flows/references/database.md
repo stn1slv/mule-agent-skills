@@ -59,6 +59,16 @@ fun sqlStates(cause, depth: Number = 0): Array =
 - **Do not rely on `queryTimeout` to end a wait for a lock.** With 1 second it ended a long `SELECT` in time, but an update of a locked row waited for the lock timeout of the database (4 seconds in the probe). Set that timeout in the database or the connection too.
 - **Give a `db:pooling-profile` a `maxWait`.** Without it, a call to a database that is not there failed only after 30 seconds or more, and with `maxWait="1"` after 1 second. `maxWait` also limits the wait for a free connection. Set `maxWaitUnit` with it.
 
+## Reading rows
+
+Measured with the probe `database-values` on H2 and Derby:
+
+- **A `CHAR(n)` column arrives padded with spaces.** `AB` in a `CHAR(5)` column came as `"AB   "`, so `payload[0].CODE == "AB"` is false and the spaces go into the output. The `WHERE` clause ignored them: `CODE = :c` with `AB` found the row. Use `RTRIM(CODE) AS CODE` in the SQL, or `trim()` in DataWeave.
+- **On Derby, `CHAR(...)` of a timestamp or a number is padded too.** `CHAR(CHANGED)` gave `"2026-11-18 07:05:12.45       "`, which is then not a valid date text. `CAST(CHANGED AS VARCHAR(30))` gave no spaces.
+- **A parameter must fit the column.** `ID > :n` on an `INTEGER` column failed on every call with `DB:QUERY_EXECUTION` (SQLSTATE 22003) for `-2147483649` and for `2147483648`. For a start value below every ID, use the smallest value of the type, `-2147483648`, or a query without the condition.
+
+A test that mocks the `db:` operation never runs the SQL, so it shows none of this.
+
 ## Writing rows
 
 - **`db:bulk-insert` is not all or nothing.** Without a transaction, the rows before a refused row stayed, and on H2 and the Derby server also the rows after it (in-memory Derby stopped at the refused row). In a `try transactionalAction="ALWAYS_BEGIN"` whose error propagates, no row stayed. An empty list is no error.
