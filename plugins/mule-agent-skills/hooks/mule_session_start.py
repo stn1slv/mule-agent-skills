@@ -2,7 +2,8 @@
 
 Claude Code and GitHub Copilot CLI both run this hook from the plugin. It reads the session's folder from the JSON on
 stdin and prints nothing outside a Mule project. Copilot takes the text from the top-level additionalContext, Claude
-Code from hookSpecificOutput, so the output carries both.
+Code from hookSpecificOutput, so the output carries both. Claude Code runs it again after it compacts the
+conversation (source "compact"): the loaded skills stay in the context then, the references that were read do not.
 """
 
 from __future__ import annotations
@@ -18,6 +19,11 @@ NOTE = (
     "or build an interface from a spec, first load the matching mule-agent-skills skill (mule-interface for a whole "
     "interface; mule-flows, mule-dataweave, mule-munit or mule-project for one part) and follow it, including its "
     "checks."
+)
+AFTER_COMPACTION = (
+    " The conversation was just compacted, so the reference files of these skills and the output of conventions.py "
+    "that you read before may no longer be in your context. Before the next change, open again each reference that it "
+    "needs, and run conventions.py again."
 )
 SKIPPED = {"target", "node_modules", "build", "dist"}
 MAX_SUBFOLDERS = 20  # a folder with more, such as a home or a source root, is not one workspace
@@ -67,9 +73,10 @@ def main() -> int:
         data = {}
     folder = Path(str(data.get("cwd") or os.getcwd())) if isinstance(data, dict) else Path.cwd()
     if is_mule_project(folder):
+        note = NOTE + (AFTER_COMPACTION if isinstance(data, dict) and data.get("source") == "compact" else "")
         output = {
-            "additionalContext": NOTE,  # Copilot CLI
-            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": NOTE},  # Claude Code
+            "additionalContext": note,  # Copilot CLI
+            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": note},  # Claude Code
         }
         sys.stdout.write(json.dumps(output) + "\n")
     return 0

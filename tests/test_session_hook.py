@@ -31,6 +31,17 @@ def test_mule_project_gets_the_note_in_both_forms():
     assert output["hookSpecificOutput"] == expected  # read by Claude Code
 
 
+def test_after_a_compaction_the_note_also_names_the_references(tmp_path):
+    after = json.dumps({"cwd": str(MINIMAL_APP), "hook_event_name": "SessionStart", "source": "compact"})
+    start, compacted = (json.loads(run_hook(text)) for text in (session(MINIMAL_APP), after))
+    assert compacted["additionalContext"].startswith(start["additionalContext"])
+    assert "reference" in compacted["additionalContext"]
+    assert "conventions.py" in compacted["additionalContext"]
+    assert compacted["hookSpecificOutput"]["additionalContext"] == compacted["additionalContext"]
+    assert "reference" not in start["additionalContext"]
+    assert run_hook(after.replace(json.dumps(str(MINIMAL_APP)), json.dumps(str(tmp_path)))) == ""
+
+
 def test_pom_packaging_alone_marks_a_mule_project(tmp_path):
     (tmp_path / "pom.xml").write_text("<project><packaging>mule-application</packaging></project>", encoding="utf-8")
     assert run_hook(session(tmp_path))
