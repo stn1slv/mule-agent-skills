@@ -33,7 +33,7 @@
   </build>
   <dependencies>
     <dependency><groupId>org.mule.connectors</groupId><artifactId>mule-db-connector</artifactId><version>1.14.17</version><classifier>mule-plugin</classifier></dependency>
-    <dependency><groupId>org.apache.derby</groupId><artifactId>derby</artifactId><version>10.16.1.1</version></dependency>
+    <dependency><groupId>org.apache.derby</groupId><artifactId>derby</artifactId><version>10.17.1.0</version></dependency>
     <dependency><groupId>org.apache.derby</groupId><artifactId>derbyclient</artifactId><version>10.16.1.1</version></dependency>
     <dependency><groupId>org.apache.derby</groupId><artifactId>derbytools</artifactId><version>10.16.1.1</version></dependency>
     <dependency><groupId>com.mulesoft.munit</groupId><artifactId>munit-runner</artifactId><version>${munit.version}</version><classifier>mule-plugin</classifier><scope>test</scope></dependency>
