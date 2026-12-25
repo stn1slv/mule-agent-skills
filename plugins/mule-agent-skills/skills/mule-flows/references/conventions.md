@@ -14,7 +14,7 @@ The user's request wins over all three when it asks for something specific. A te
 
 ## Documents of the team
 
-`rules` hold one line each. A longer document, such as a logging guide with its variables and examples, stands under `guides` in the section it belongs to:
+`rules` hold one line each. A rule that only names a document is easily missed. A longer document, such as a logging guide with its variables and examples, stands under `guides` in the section it belongs to:
 
 ```yaml
 version: 1

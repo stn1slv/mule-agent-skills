@@ -27,7 +27,7 @@ python3 <skill-dir>/scripts/conventions.py --project .
 
 The output holds the conventions: the defaults of this skill, changed by what the script reads from the application (`detected`) and by the team file `mule-conventions.yaml` of the project root, or else of its parent folder (`team_file`).
 
-- **Read the team's documents before you write:** every file in `guides`, and every document that a rule names, for the sections you work on. Report `warnings` in your answer.
+- **Read the team's documents before you write:** every file in `guides` for the sections you work on. Report `warnings` in your answer.
 - `team_keys` lists what the team file set. It wins over the project's patterns, which win over the defaults.
 - `must` rules are hard limits. `should` rules apply unless the user or the application clearly differs. `disabled_rules` are off.
 - Exit code 3: the team file is invalid. Report the error and stop; do not guess.
