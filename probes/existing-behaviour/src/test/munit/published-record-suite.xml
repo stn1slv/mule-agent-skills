@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="published-record-suite.xml"/>
+<munit:test name="published-record-binary-payload" description="A spy on kafka:publish compares a binary payload as text; without output application/java the value stays binary and the test fails">
+  <munit:behavior>
+    <munit-tools:mock-when processor="kafka:publish"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Dead letter"/></munit-tools:with-attributes></munit-tools:mock-when>
+    <munit-tools:mock-when processor="kafka:commit"/>
+    <munit-tools:spy processor="kafka:publish"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Dead letter"/></munit-tools:with-attributes>
+      <munit-tools:before-call><munit-tools:assert-that expression="#[output application/java --- payload as String {encoding: 'UTF-8'}]" is="#[MunitTools::equalTo('not json')]"/></munit-tools:before-call></munit-tools:spy>
+  </munit:behavior>
+  <munit:execution><munit:set-event><munit:payload value="#['not json' as Binary {encoding: 'UTF-8'}]" mediaType="application/octet-stream"/><munit:attributes value="#[{consumerCommitKey: 'k1'}]"/></munit:set-event><flow-ref name="order-events"/></munit:execution>
+  <munit:validation><munit-tools:verify-call processor="kafka:publish" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Dead letter"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+</munit:test>
+</mule>

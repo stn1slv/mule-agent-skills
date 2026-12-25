@@ -21,6 +21,8 @@ When the task also reaches flows and global elements (`mule-flows`), DataWeave s
 
 ## Step 1: Load the conventions and read before you change
 
+Skip this when its output for this project is still in your context, from any skill, and the team file is unchanged.
+
 ```
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
