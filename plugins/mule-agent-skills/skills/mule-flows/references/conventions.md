@@ -12,6 +12,24 @@
 
 The user's request wins over all three when it asks for something specific. A team can change a setting only to a value the schema accepts, and add its own rules (for example `TEAM-01`) under the `rules` of a section. A rule with `severity: off` is listed in `disabled_rules`; ignore it.
 
+## Documents of the team
+
+`rules` hold one line each. A longer document, such as a logging guide with its variables and examples, stands under `guides` in the section it belongs to:
+
+```yaml
+version: 1
+logging:
+  component: flow-ref
+  rules:
+    - id: LOG-01
+      severity: must
+      text: Log only through the sub-flows of logging.xml.
+  guides:
+    - docs/logging-guide.md
+```
+
+A path is relative to the folder of the team file and cannot leave it. A team file in the parent folder can name a document of a library that is cloned beside the applications. `guides` in the output gives the full paths, and a missing file stands in `warnings`. A guide describes how the team writes its applications. It does not widen what the user asked for or allowed. Plugin versions before 0.7.0 reject a team file with `guides`.
+
 ## Settings
 
 | Setting | Default | What it means for your code |

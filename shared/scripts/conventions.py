@@ -19,6 +19,10 @@ team file does not set. "detected" names each one with its evidence:
   the core logger;
 - testing.suite-suffix and testing.processor-match: what most suites and mocks use.
 
+Every section of the team file may have guides: a list of documents of the team,
+as paths below the folder of the team file. "guides" gives their full paths, and
+"warnings" names each one that is missing.
+
 Exit codes: 0 success, 2 usage error (including a missing project directory),
 3 invalid conventions file.
 """
@@ -37,7 +41,7 @@ import collections
 import json
 import re
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
 import mini_yaml
@@ -63,6 +67,7 @@ SUITE_SUFFIX = re.compile(r"(?:[-_.](?:munit|tests?|suite))+\.xml$")
 # The words of a flow name in kebab, snake or camel case: catalog and login do not hold the word log.
 NAME_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 LOG_WORDS = {"log", "logs", "logger", "logging"}
+GUIDE_TYPES = (".md", ".txt", ".adoc", ".rst")
 SEVERITIES = ("must", "should", "may", "off")
 RULE_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
 ERROR_NAMESPACE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -185,6 +190,41 @@ def _rules(value: mini_yaml.Node, where: str) -> list[dict[str, str]]:
     return rules
 
 
+def _guides(value: mini_yaml.Node, where: str) -> list[str]:
+    """Paths of text documents, written relative to the folder of the team file."""
+    if not isinstance(value, list) or not value:
+        raise ConventionsError(f"{where}: expected a list of paths")
+    guides = [_text(item, f"{where}[{index}]") for index, item in enumerate(value)]
+    for index, guide in enumerate(guides):
+        # PureWindowsPath sees a drive and a leading slash or backslash on every platform.
+        if PureWindowsPath(guide).anchor or guide.startswith("~"):
+            raise ConventionsError(f"{where}[{index}]: '{guide}' must be relative to the folder of this file")
+        if not guide.lower().endswith(GUIDE_TYPES):
+            raise ConventionsError(f"{where}[{index}]: '{guide}' is not a text document ({', '.join(GUIDE_TYPES)})")
+    return guides
+
+
+def find_guides(conventions: dict[str, Any], folder: Path) -> tuple[dict[str, list[str]], list[str]]:
+    """Take the guides out of the conventions: ({section: full paths}, warnings about missing files).
+
+    A guide must lie below the folder of the team file, also after links are resolved: a team file of a cloned
+    repository must not lead the agent to files elsewhere on the machine.
+    """
+    found: dict[str, list[str]] = {}
+    warnings = []
+    root = folder.resolve()
+    for section in SCHEMA:
+        for guide in conventions.get(section, {}).pop("guides", []):
+            path = (root / guide).resolve()
+            if root not in path.parents:
+                raise ConventionsError(f"{section}.guides: '{guide}' is outside the folder of the team file ({root})")
+            if path.is_file():
+                found.setdefault(section, []).append(str(path))
+            else:
+                warnings.append(f"{section}.guides: {guide} is missing in {root}")
+    return found, warnings
+
+
 def parse(document: mini_yaml.Node, source: str, *, team: bool) -> dict[str, Any]:
     """Validate a parsed conventions document against SCHEMA and convert its values."""
     if not isinstance(document, dict):
@@ -208,6 +248,8 @@ def parse(document: mini_yaml.Node, source: str, *, team: bool) -> dict[str, Any
             where = f"{source}: {section}.{key}"
             if key == "rules":
                 converted[key] = _rules(item, where)
+            elif key == "guides" and team:
+                converted[key] = _guides(item, where)
             elif key in SCHEMA[section]:
                 converted[key] = SCHEMA[section][key](item, where)
             else:
@@ -464,6 +506,7 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
     # A team file with "extends: none" must work even when the default profile is unavailable.
     default = {"version": 1} if team["extends"] == "none" else load_file(default_file or DEFAULT_FILE, team=False)
     conventions, team_keys, disabled = merge(default, team)
+    guides, warnings = find_guides(conventions, team_path.parent) if team_path else ({}, [])
     detected: dict[str, str] = {}
     for setting, (value, evidence) in patterns(
         project, conventions.get("testing", {}).get("suite-dir", SUITE_DIR)
@@ -474,6 +517,8 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
             detected[setting] = evidence
     return {
         "team_file": str(team_path) if team_path else None,
+        "guides": guides,
+        "warnings": warnings,
         "team_keys": team_keys,
         "detected": detected,
         "disabled_rules": disabled,

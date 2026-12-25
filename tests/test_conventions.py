@@ -433,3 +433,71 @@ def test_a_file_that_cannot_be_parsed_does_not_stop_the_script(tmp_path):
         (tmp_path / "src" / "main" / "mule" / name).write_bytes(content)
     (tmp_path / "src" / "main" / "mule" / "encoding.xml").write_text('<?xml version="1.0" encoding="x-none"?><a/>')
     assert conventions.effective(tmp_path)["conventions"]["structure"]["global-config-file"] == "globals.xml"
+
+
+def write_guide(folder: Path, name: str) -> Path:
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# Guide", encoding="utf-8")
+    return path.resolve()
+
+
+def guides(*paths: str) -> str:
+    return "version: 1\nlogging:\n  guides:\n" + "".join(f'    - "{path}"\n' for path in paths)
+
+
+def test_guides_are_printed_as_full_paths_and_a_missing_one_is_a_warning(tmp_path):
+    guide = write_guide(tmp_path, "docs/logging.md")
+    write_team_file(tmp_path, guides("docs/logging.md", "docs/gone.md"))
+    result = conventions.effective(tmp_path)
+    assert result["guides"] == {"logging": [str(guide)]}
+    assert result["warnings"] == [f"logging.guides: docs/gone.md is missing in {tmp_path.resolve()}"]
+    assert result["team_keys"] == ["logging.guides"]
+    assert "guides" not in result["conventions"]["logging"]
+
+
+def test_a_team_file_in_the_parent_folder_can_name_a_guide_of_a_neighbour(tmp_path):
+    guide = write_guide(tmp_path, "logging-library/docs/guide.md")
+    (tmp_path / "orders-api").mkdir()
+    write_team_file(tmp_path, guides("logging-library/docs/guide.md"))
+    assert conventions.effective(tmp_path / "orders-api")["guides"] == {"logging": [str(guide)]}
+
+
+def test_without_guides_both_lists_are_empty(tmp_path):
+    result = conventions.effective(tmp_path)
+    assert (result["guides"], result["warnings"]) == ({}, [])
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("/etc/notes.md", "must be relative"),
+        ("~/notes.md", "must be relative"),
+        ("C:/notes.md", "must be relative"),
+        ("../other/notes.md", "outside the folder"),
+        ("docs/../../other/notes.md", "outside the folder"),
+        ("config/secrets.yaml", "not a text document"),
+    ],
+)
+def test_a_guide_outside_the_folder_or_of_another_type_is_rejected(tmp_path, path, message):
+    (tmp_path / "app").mkdir()
+    write_guide(tmp_path, "other/notes.md")
+    write_team_file(tmp_path / "app", guides(path))
+    with pytest.raises(conventions.ConventionsError, match=message):
+        conventions.effective(tmp_path / "app")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need extra rights on Windows")
+def test_a_link_that_leads_out_of_the_folder_is_rejected(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "guide.md").symlink_to(write_guide(tmp_path, "other/notes.md"))
+    write_team_file(tmp_path / "app", guides("guide.md"))
+    with pytest.raises(conventions.ConventionsError, match="outside the folder"):
+        conventions.effective(tmp_path / "app")
+
+
+@pytest.mark.parametrize("text", ["version: 1\nlogging:\n  guides: a.md\n", "version: 1\nlogging:\n  guides: []\n"])
+def test_guides_must_be_a_list_of_paths(tmp_path, text):
+    write_team_file(tmp_path, text)
+    with pytest.raises(conventions.ConventionsError, match="expected a list of paths"):
+        conventions.effective(tmp_path)

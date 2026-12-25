@@ -25,13 +25,14 @@ When the task also reaches DataWeave scripts (`mule-dataweave`), MUnit tests (`m
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The output holds the effective conventions: the defaults of this skill, changed by what the script reads from the application (`detected`) and by the team file `mule-conventions.yaml` of the project root, or else of its parent folder (`team_file`).
+The output holds the conventions: the defaults of this skill, changed by what the script reads from the application (`detected`) and by the team file `mule-conventions.yaml` of the project root, or else of its parent folder (`team_file`).
 
-- `team_keys` lists what the team file set. Those choices win over the patterns you see in the project, and the patterns win over the defaults.
-- `rules` in each section are short statements. `must` rules are hard limits. `should` rules apply unless the user or the existing application clearly does it another way. `disabled_rules` are switched off.
-- Exit code 3 means the team file is invalid. Report the error and stop; do not guess the conventions.
+- **Read the team's documents before you write:** every file in `guides`, and every document that a rule names, for the sections you work on. Report `warnings` in your answer.
+- `team_keys` lists what the team file set. It wins over the project's patterns, which win over the defaults.
+- `must` rules are hard limits. `should` rules apply unless the user or the application clearly differs. `disabled_rules` are off.
+- Exit code 3: the team file is invalid. Report the error and stop; do not guess.
 
-What the main settings mean for your code is in [conventions.md](references/conventions.md).
+What the settings mean: [conventions.md](references/conventions.md).
 
 ## Step 2: Read the project before you write
 

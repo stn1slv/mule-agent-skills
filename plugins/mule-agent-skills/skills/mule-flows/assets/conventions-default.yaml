@@ -12,6 +12,13 @@
 #         severity: must
 #         text: Every Kafka producer sets a client id.
 #
+#   logging:
+#     guides:             # documents that the agent reads before it writes
+#       - docs/logging-guide.md
+#
+# guides works in every section of a team file. Each path is relative to the
+# folder of the team file and stays below it: .md, .txt, .adoc or .rst.
+#
 # Settings are plain values that the skills and the lint read. Rules are short
 # statements for the agent; severity is must, should, may or off. A team rule
 # with the id of a default rule replaces it, and severity "off" disables it.
