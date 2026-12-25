@@ -135,6 +135,8 @@ logging:
 
 The path is relative to the team file, and the document must be in the same folder or below it. `guides` needs version 0.7.0 or later.
 
+The document can also be in another repository next to the application. Put the team file in the folder that holds both. The agent then often needs your permission to read the document. If it cannot read it, it says so at the start of its answer.
+
 ## Evaluation
 
 We compare the plugin with the same agent without it, on held-out tasks. On small tasks both score about the same, and the plugin usually costs more tokens. On harder tasks the plugin scored as high or higher in most rounds and often used fewer tokens, but the samples are small and no gain is proven. On the two hardest change tasks, Haiku without the plugin passed every hidden test once it had enough tokens, so pass rates can no longer show a gain on tasks of this size. Since then the evaluations only check that a release does no harm, and the checks are measured, read-only, on about 200 real Mule 4 applications. See [evals/RESULTS.md](evals/RESULTS.md) for the numbers, the method and the limits.
