@@ -96,7 +96,7 @@ uv run python tools/probes.py batch object-store
 
 To check that the measured behaviour still holds on another runtime, such as a new patch of the LTS line or the next LTS version, run them with `--runtime` (and `--munit` for another MUnit version): `uv run python tools/probes.py --runtime 4.9.24`. The expected results stay the same, so a mismatch shows a behaviour that changed. The runtime must be in the local Maven repository first: one MUnit run without `--offline` downloads it. On 2026-12-22 every probe matched on 4.9.24.
 
-Each probe runs offline in a temporary copy, so no build output stays here. Maven must find every artifact in the local repository. The `pom.xml` of a probe names the connectors, modules and libraries that it needs, with their versions. All probes use MUnit 3.7.5. They run on Mule 4.9.22 with mule-maven-plugin 4.10.3, with two exceptions: `foreach-shared-handler-4.9.9` needs Mule 4.9.9, and `max-concurrency-placeholder` needs mule-maven-plugin 4.3.0.
+Each probe runs offline in a temporary copy, so no build output stays here. Maven must find every artifact in the local repository. The `pom.xml` of a probe names the connectors, modules and libraries that it needs, with their versions. The probes run on Mule 4.9.22 with MUnit 3.7.5 and mule-maven-plugin 4.10.3, with two exceptions: `foreach-shared-handler-4.9.9` needs Mule 4.9.9, and `max-concurrency-placeholder` needs mule-maven-plugin 4.3.0 and no MUnit.
 
 A probe with an `ee:` or `batch:` element, with API autodiscovery or with `MULE_EE` in its `mule-artifact.json` or `pom.xml` needs the Enterprise Edition runtime. That runtime comes from the MuleSoft Enterprise repository, which needs a login.
 

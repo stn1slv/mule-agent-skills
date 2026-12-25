@@ -1741,10 +1741,10 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
             other, entry = _other_jar(found, classes)
             if other and not _holds([*listed, *outside], [entry]) and not _may_bring(listed, [entry]):
                 step, error = "Add it as a <dependency>, and list", ""
-                if _holds(every, [entry]):  # measured with the scope compile and with the scope test
+                if _holds(jars, [entry]):
                     step, error = "List", ' with DB:CONNECTIVITY ("No suitable driver found")'
-                    if not _holds(jars, [entry]):
-                        step = "Its scope is test, so the packaged application lacks it. Remove that scope, and list"
+                elif _holds(every, [entry]):
+                    step = "Its scope is test, so the packaged application lacks it. Remove that scope, and list"
                 message = (
                     f"db:{connection} loads the driver class {names} from the listed derbytools, but the rest of this "
                     f"driver is in {other}, which is not listed. The application starts, and the first database "

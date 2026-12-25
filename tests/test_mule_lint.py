@@ -2081,11 +2081,11 @@ def test_the_guard_of_a_case_needs_parentheses_around_the_whole_condition(projec
 
 
 def test_many_infix_calls_do_not_make_the_lint_slow(project):
-    calls = ",\n".join(f"  f{i}: (vars.a{i} contains 'x') and (vars.n mod 2 == {i} - 1)" for i in range(1500))
+    calls = ",\n".join(f"  f{i}: (vars.a{i} contains 'x') and (vars.n mod 2 == {i} - 1)" for i in range(2000))
     config(project, f'<flow name="f">\n<set-payload value="#[{{\n{calls}\n}}]"/>\n</flow>')
     start = time.process_time()
-    assert len(findings(project, "infix-precedence")) == 1500
-    assert time.process_time() - start < 20  # it took several minutes when each call read the text from its start
+    assert len(findings(project, "infix-precedence")) == 2000
+    assert time.process_time() - start < 12  # about 1 second; 30 seconds when each call read the text from its start
 
 
 @pytest.mark.parametrize(
