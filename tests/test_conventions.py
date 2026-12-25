@@ -326,6 +326,27 @@ def suite(*attributes: str) -> str:
             "",
         ),
         (
+            {"config/globals.xml": "<http:config/>"},
+            "structure.global-config-file",
+            "config/globals.xml",
+            "1 of 1 connector configurations",
+        ),
+        (
+            {
+                "logs.xml": "".join(f"<sub-flow name='log-{n}'><logger/></sub-flow>" for n in ("a", "b", "c", "d")),
+                "a.xml": "<flow name='a'><flow-ref name='log-a'/></flow>",
+            },
+            "logging.component",
+            "flow-ref",
+            "1 of 1 log calls, to log-a (1)",
+        ),
+        (
+            {"a.xml": f"<flow name='a' xmlns:mule='{conventions.CORE[1:-1]}'><logger/><mule:logger/></flow>"},
+            "logging.component",
+            "core-logger",
+            "",
+        ),
+        (
             {"a.xml": "<http:config/>", "b.xml": "<http:config/>"},
             "structure.global-config-file",
             "global-config.xml",

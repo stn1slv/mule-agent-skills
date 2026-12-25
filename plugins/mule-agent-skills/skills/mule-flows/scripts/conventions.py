@@ -353,22 +353,28 @@ def _most(counts: collections.Counter[str]) -> str:
     return value if count * 2 > sum(counts.values()) else ""
 
 
-def _global_config_file(configs: list[tuple[Path, ET.Element]]) -> tuple[str, str] | None:
-    """The file with most connector configurations, unless it holds flows too."""
+def _global_config_file(folder: Path, configs: list[tuple[Path, ET.Element]]) -> tuple[str, str] | None:
+    """The file with most connector configurations, unless it holds flows too, as a path below the folder of flows."""
     counts: collections.Counter[str] = collections.Counter()
     with_flows = set()
     for path, root in configs:
+        file = path.relative_to(folder).as_posix()
         for element in root:
             if not isinstance(element.tag, str):
                 continue
             if element.tag in (CORE + "flow", CORE + "sub-flow"):
-                with_flows.add(path.name)
+                with_flows.add(file)
             elif not element.tag.startswith(CORE) and element.tag.endswith("config"):
-                counts[path.name] += 1
+                counts[file] += 1
     name = _most(counts)
     if not name or name in with_flows:
         return None
     return name, f"{counts[name]} of {sum(counts.values())} connector configurations"
+
+
+def _names_logging(name: str) -> bool:
+    """Whether the name of a flow holds one of the words log, logs, logger or logging."""
+    return "#[" not in name and bool(LOG_WORDS.intersection(word.lower() for word in NAME_WORD.findall(name)))
 
 
 def _logging_component(configs: list[tuple[Path, ET.Element]]) -> tuple[str, str] | None:
@@ -378,18 +384,20 @@ def _logging_component(configs: list[tuple[Path, ET.Element]]) -> tuple[str, str
     for _, root in configs:
         for element in root.iter(CORE + "flow-ref"):
             name = element.get("name", "")
-            if "#[" not in name and LOG_WORDS.intersection(word.lower() for word in NAME_WORD.findall(name)):
+            if _names_logging(name):
                 calls[name] += 1
     counts = collections.Counter({"flow-ref": sum(calls.values())})
     for path, root in configs:
         prefixes = _prefixes(path)
         for flow in root:
-            if flow.get("name") in calls:
+            if flow.get("name") in calls or (flow.tag == CORE + "sub-flow" and _names_logging(flow.get("name", ""))):
                 continue
             for element, name in _tags(flow):
-                if name == "logger":
+                if element.tag == CORE + "logger":
+                    counts["core-logger"] += 1
+                elif name == "logger":
                     prefix = prefixes.get(element.tag[1:].partition("}")[0], "")
-                    counts[f"{prefix}:logger" if prefix else "core-logger"] += 1
+                    counts[f"{prefix}:logger" if prefix else "logger of a module"] += 1
     component = _most(counts)
     if component in ("", "core-logger"):
         return None
@@ -439,8 +447,9 @@ def patterns(project: Path, suite_dir: str) -> dict[str, tuple[str, str]]:
     found: dict[str, tuple[str, str]] = {}
     if targets := deployment_targets(project):
         found["deployment.target"] = targets[0]
-    configs = _documents(project / "src" / "main" / "mule")
-    if file := _global_config_file(configs):
+    folder = project / "src" / "main" / "mule"
+    configs = _documents(folder)
+    if file := _global_config_file(folder, configs):
         found["structure.global-config-file"] = file
     if component := _logging_component(configs):
         found["logging.component"] = component

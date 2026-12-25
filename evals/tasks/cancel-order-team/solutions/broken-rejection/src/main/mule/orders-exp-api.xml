@@ -38,37 +38,37 @@ output application/json
   </flow>
 
   <flow name="post:\orders\(orderId)\cancellation:orders-exp-api-config">
-    <set-variable doc:name="operation" doc:id="5e0c000d-7a11-4c3e-9d20-6b1f00a4000d" variableName="operation" value="cancel-order"/>
-    <set-variable doc:name="orderId" doc:id="5e0c000e-7a11-4c3e-9d20-6b1f00a4000e" variableName="orderId" value="#[attributes.uriParams.orderId]"/>
-    <flow-ref doc:name="log-flow-start" doc:id="5e0c000f-7a11-4c3e-9d20-6b1f00a4000f" name="log-flow-start"/>
-    <set-variable doc:name="calledSystem" doc:id="5e0c0010-7a11-4c3e-9d20-6b1f00a40010" variableName="calledSystem" value="orders-sys-api"/>
-    <flow-ref doc:name="log-call-start" doc:id="5e0c0011-7a11-4c3e-9d20-6b1f00a40011" name="log-call-start"/>
-    <http:request doc:name="GET /orders/{orderId}" doc:id="5e0c0012-7a11-4c3e-9d20-6b1f00a40012" config-ref="orders-sys-api-config" method="GET" path="/orders/{orderId}">
+    <set-variable doc:name="operation" doc:id="5e0c0204-7a11-4c3e-9d20-6b1f00a40204" variableName="operation" value="cancel-order"/>
+    <set-variable doc:name="orderId" doc:id="5e0c0205-7a11-4c3e-9d20-6b1f00a40205" variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+    <flow-ref doc:name="log-flow-start" doc:id="5e0c0206-7a11-4c3e-9d20-6b1f00a40206" name="log-flow-start"/>
+    <set-variable doc:name="calledSystem" doc:id="5e0c0207-7a11-4c3e-9d20-6b1f00a40207" variableName="calledSystem" value="orders-sys-api"/>
+    <flow-ref doc:name="log-call-start" doc:id="5e0c0208-7a11-4c3e-9d20-6b1f00a40208" name="log-call-start"/>
+    <http:request doc:name="GET /orders/{orderId}" doc:id="5e0c0209-7a11-4c3e-9d20-6b1f00a40209" config-ref="orders-sys-api-config" method="GET" path="/orders/{orderId}">
       <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
       <http:headers>#[{'x-correlation-id': correlationId}]</http:headers>
       <http:uri-params>#[{orderId: vars.orderId}]</http:uri-params>
     </http:request>
-    <flow-ref doc:name="log-call-end" doc:id="5e0c0013-7a11-4c3e-9d20-6b1f00a40013" name="log-call-end"/>
-    <choice doc:name="Can it be cancelled?" doc:id="5e0c0014-7a11-4c3e-9d20-6b1f00a40014">
+    <flow-ref doc:name="log-call-end" doc:id="5e0c020a-7a11-4c3e-9d20-6b1f00a4020a" name="log-call-end"/>
+    <choice doc:name="Can it be cancelled?" doc:id="5e0c020b-7a11-4c3e-9d20-6b1f00a4020b">
       <when expression="#[['SHIPPED', 'DELIVERED'] contains payload.state]">
-        <raise-error doc:name="Not cancellable" doc:id="5e0c0015-7a11-4c3e-9d20-6b1f00a40015" type="APP:ORDER_NOT_CANCELLABLE" description="The order is already on its way."/>
+        <raise-error doc:name="Not cancellable" doc:id="5e0c020c-7a11-4c3e-9d20-6b1f00a4020c" type="APP:ORDER_NOT_CANCELLABLE" description="The order is already on its way."/>
       </when>
     </choice>
-    <set-variable doc:name="calledSystem" doc:id="5e0c0016-7a11-4c3e-9d20-6b1f00a40016" variableName="calledSystem" value="warehouse-sys-api"/>
-    <flow-ref doc:name="log-call-start" doc:id="5e0c0017-7a11-4c3e-9d20-6b1f00a40017" name="log-call-start"/>
-    <http:request doc:name="POST /reservations/{orderId}/release" doc:id="5e0c0018-7a11-4c3e-9d20-6b1f00a40018" config-ref="warehouse-sys-api-config" method="POST" path="/reservations/{orderId}/release">
+    <set-variable doc:name="calledSystem" doc:id="5e0c020d-7a11-4c3e-9d20-6b1f00a4020d" variableName="calledSystem" value="warehouse-sys-api"/>
+    <flow-ref doc:name="log-call-start" doc:id="5e0c020e-7a11-4c3e-9d20-6b1f00a4020e" name="log-call-start"/>
+    <http:request doc:name="POST /reservations/{orderId}/release" doc:id="5e0c020f-7a11-4c3e-9d20-6b1f00a4020f" config-ref="warehouse-sys-api-config" method="POST" path="/reservations/{orderId}/release">
       <error-mapping sourceType="ANY" targetType="APP:WAREHOUSE_ERROR"/>
       <http:headers>#[{'x-correlation-id': correlationId}]</http:headers>
       <http:uri-params>#[{orderId: vars.orderId}]</http:uri-params>
     </http:request>
-    <flow-ref doc:name="log-call-end" doc:id="5e0c0019-7a11-4c3e-9d20-6b1f00a40019" name="log-call-end"/>
-    <set-variable doc:name="auditAction" doc:id="5e0c000a-7a11-4c3e-9d20-6b1f00a4000a" variableName="auditAction" value="ORDER_CANCELLED"/>
-    <set-variable doc:name="auditKey" doc:id="5e0c000b-7a11-4c3e-9d20-6b1f00a4000b" variableName="auditKey" value="#[vars.orderId]"/>
-    <flow-ref doc:name="log-audit" doc:id="5e0c000c-7a11-4c3e-9d20-6b1f00a4000c" name="log-audit"/>
-    <ee:transform doc:name="Map" doc:id="5e0c001a-7a11-4c3e-9d20-6b1f00a4001a"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <flow-ref doc:name="log-call-end" doc:id="5e0c0210-7a11-4c3e-9d20-6b1f00a40210" name="log-call-end"/>
+    <set-variable doc:name="auditAction" doc:id="5e0c0201-7a11-4c3e-9d20-6b1f00a40201" variableName="auditAction" value="ORDER_CANCELLED"/>
+    <set-variable doc:name="auditKey" doc:id="5e0c0202-7a11-4c3e-9d20-6b1f00a40202" variableName="auditKey" value="#[vars.orderId]"/>
+    <flow-ref doc:name="log-audit" doc:id="5e0c0203-7a11-4c3e-9d20-6b1f00a40203" name="log-audit"/>
+    <ee:transform doc:name="Map" doc:id="5e0c0211-7a11-4c3e-9d20-6b1f00a40211"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 {id: vars.orderId, status: 'cancelled'}]]></ee:set-payload></ee:message></ee:transform>
-    <flow-ref doc:name="log-flow-end" doc:id="5e0c001b-7a11-4c3e-9d20-6b1f00a4001b" name="log-flow-end"/>
+    <flow-ref doc:name="log-flow-end" doc:id="5e0c0212-7a11-4c3e-9d20-6b1f00a40212" name="log-flow-end"/>
   </flow>
 </mule>

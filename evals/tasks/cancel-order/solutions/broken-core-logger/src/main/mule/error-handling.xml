@@ -6,65 +6,65 @@
  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
 
   <error-handler name="global-error-handler">
-    <on-error-propagate type="APIKIT:BAD_REQUEST" doc:name="Bad request" doc:id="5e0c0013-7a11-4c3e-9d20-6b1f00a40013">
-      <flow-ref doc:name="log-rejection" doc:id="5e0c0014-7a11-4c3e-9d20-6b1f00a40014" name="log-rejection"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c0015-7a11-4c3e-9d20-6b1f00a40015" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c0016-7a11-4c3e-9d20-6b1f00a40016" variableName="httpStatus" value="#[400]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c0017-7a11-4c3e-9d20-6b1f00a40017"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="APIKIT:BAD_REQUEST" doc:name="Bad request" doc:id="5e0c020a-7a11-4c3e-9d20-6b1f00a4020a">
+      <flow-ref doc:name="log-rejection" doc:id="5e0c020b-7a11-4c3e-9d20-6b1f00a4020b" name="log-rejection"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c020c-7a11-4c3e-9d20-6b1f00a4020c" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c020d-7a11-4c3e-9d20-6b1f00a4020d" variableName="httpStatus" value="#[400]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c020e-7a11-4c3e-9d20-6b1f00a4020e"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Bad request", status: 400}]]></ee:set-payload></ee:message></ee:transform>
     </on-error-propagate>
-    <on-error-propagate type="APIKIT:NOT_FOUND" doc:name="Resource not found" doc:id="5e0c0018-7a11-4c3e-9d20-6b1f00a40018">
-      <flow-ref doc:name="log-rejection" doc:id="5e0c0019-7a11-4c3e-9d20-6b1f00a40019" name="log-rejection"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c001a-7a11-4c3e-9d20-6b1f00a4001a" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c001b-7a11-4c3e-9d20-6b1f00a4001b" variableName="httpStatus" value="#[404]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c001c-7a11-4c3e-9d20-6b1f00a4001c"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="APIKIT:NOT_FOUND" doc:name="Resource not found" doc:id="5e0c020f-7a11-4c3e-9d20-6b1f00a4020f">
+      <flow-ref doc:name="log-rejection" doc:id="5e0c0210-7a11-4c3e-9d20-6b1f00a40210" name="log-rejection"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c0211-7a11-4c3e-9d20-6b1f00a40211" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c0212-7a11-4c3e-9d20-6b1f00a40212" variableName="httpStatus" value="#[404]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c0213-7a11-4c3e-9d20-6b1f00a40213"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Resource not found", status: 404}]]></ee:set-payload></ee:message></ee:transform>
     </on-error-propagate>
-    <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED" doc:name="Method not allowed" doc:id="5e0c001d-7a11-4c3e-9d20-6b1f00a4001d">
-      <flow-ref doc:name="log-rejection" doc:id="5e0c001e-7a11-4c3e-9d20-6b1f00a4001e" name="log-rejection"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c001f-7a11-4c3e-9d20-6b1f00a4001f" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c0020-7a11-4c3e-9d20-6b1f00a40020" variableName="httpStatus" value="#[405]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c0021-7a11-4c3e-9d20-6b1f00a40021"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED" doc:name="Method not allowed" doc:id="5e0c0214-7a11-4c3e-9d20-6b1f00a40214">
+      <flow-ref doc:name="log-rejection" doc:id="5e0c0215-7a11-4c3e-9d20-6b1f00a40215" name="log-rejection"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c0216-7a11-4c3e-9d20-6b1f00a40216" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c0217-7a11-4c3e-9d20-6b1f00a40217" variableName="httpStatus" value="#[405]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c0218-7a11-4c3e-9d20-6b1f00a40218"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Method not allowed", status: 405}]]></ee:set-payload></ee:message></ee:transform>
     </on-error-propagate>
-    <on-error-propagate type="APP:ORDER_NOT_FOUND" doc:name="Order not found" doc:id="5e0c0022-7a11-4c3e-9d20-6b1f00a40022">
-      <flow-ref doc:name="log-rejection" doc:id="5e0c0023-7a11-4c3e-9d20-6b1f00a40023" name="log-rejection"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c0024-7a11-4c3e-9d20-6b1f00a40024" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c0025-7a11-4c3e-9d20-6b1f00a40025" variableName="httpStatus" value="#[404]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c0026-7a11-4c3e-9d20-6b1f00a40026"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="APP:ORDER_NOT_FOUND" doc:name="Order not found" doc:id="5e0c0219-7a11-4c3e-9d20-6b1f00a40219">
+      <flow-ref doc:name="log-rejection" doc:id="5e0c021a-7a11-4c3e-9d20-6b1f00a4021a" name="log-rejection"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c021b-7a11-4c3e-9d20-6b1f00a4021b" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c021c-7a11-4c3e-9d20-6b1f00a4021c" variableName="httpStatus" value="#[404]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c021d-7a11-4c3e-9d20-6b1f00a4021d"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Order not found", status: 404}]]></ee:set-payload></ee:message></ee:transform>
     </on-error-propagate>
-    <on-error-propagate type="APP:ORDER_NOT_CANCELLABLE" doc:name="Order cannot be cancelled" doc:id="5e0c0027-7a11-4c3e-9d20-6b1f00a40027">
-      <flow-ref doc:name="log-rejection" doc:id="5e0c0028-7a11-4c3e-9d20-6b1f00a40028" name="log-rejection"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c0029-7a11-4c3e-9d20-6b1f00a40029" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c002a-7a11-4c3e-9d20-6b1f00a4002a" variableName="httpStatus" value="#[409]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c002b-7a11-4c3e-9d20-6b1f00a4002b"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="APP:ORDER_NOT_CANCELLABLE" doc:name="Order cannot be cancelled" doc:id="5e0c021e-7a11-4c3e-9d20-6b1f00a4021e">
+      <flow-ref doc:name="log-rejection" doc:id="5e0c021f-7a11-4c3e-9d20-6b1f00a4021f" name="log-rejection"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c0220-7a11-4c3e-9d20-6b1f00a40220" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c0221-7a11-4c3e-9d20-6b1f00a40221" variableName="httpStatus" value="#[409]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c0222-7a11-4c3e-9d20-6b1f00a40222"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Order cannot be cancelled", status: 409}]]></ee:set-payload></ee:message></ee:transform>
     </on-error-propagate>
-    <on-error-propagate type="APP:WAREHOUSE_ERROR" doc:name="Warehouse error" doc:id="5e0c002c-7a11-4c3e-9d20-6b1f00a4002c">
-      <flow-ref doc:name="log-failure" doc:id="5e0c002d-7a11-4c3e-9d20-6b1f00a4002d" name="log-failure"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c002e-7a11-4c3e-9d20-6b1f00a4002e" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c002f-7a11-4c3e-9d20-6b1f00a4002f" variableName="httpStatus" value="#[502]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c0030-7a11-4c3e-9d20-6b1f00a40030"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="APP:WAREHOUSE_ERROR" doc:name="Warehouse error" doc:id="5e0c0223-7a11-4c3e-9d20-6b1f00a40223">
+      <flow-ref doc:name="log-failure" doc:id="5e0c0224-7a11-4c3e-9d20-6b1f00a40224" name="log-failure"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c0225-7a11-4c3e-9d20-6b1f00a40225" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c0226-7a11-4c3e-9d20-6b1f00a40226" variableName="httpStatus" value="#[502]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c0227-7a11-4c3e-9d20-6b1f00a40227"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Warehouse error", status: 502}]]></ee:set-payload></ee:message></ee:transform>
     </on-error-propagate>
-    <on-error-propagate type="ANY" doc:name="Internal server error" doc:id="5e0c0031-7a11-4c3e-9d20-6b1f00a40031">
-      <flow-ref doc:name="log-failure" doc:id="5e0c0032-7a11-4c3e-9d20-6b1f00a40032" name="log-failure"/>
-      <flow-ref doc:name="build-problem" doc:id="5e0c0033-7a11-4c3e-9d20-6b1f00a40033" name="build-problem" target="problem"/>
-      <set-variable doc:name="httpStatus" doc:id="5e0c0034-7a11-4c3e-9d20-6b1f00a40034" variableName="httpStatus" value="#[500]"/>
-      <ee:transform doc:name="Map" doc:id="5e0c0035-7a11-4c3e-9d20-6b1f00a40035"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+    <on-error-propagate type="ANY" doc:name="Internal server error" doc:id="5e0c0228-7a11-4c3e-9d20-6b1f00a40228">
+      <flow-ref doc:name="log-failure" doc:id="5e0c0229-7a11-4c3e-9d20-6b1f00a40229" name="log-failure"/>
+      <flow-ref doc:name="build-problem" doc:id="5e0c022a-7a11-4c3e-9d20-6b1f00a4022a" name="build-problem" target="problem"/>
+      <set-variable doc:name="httpStatus" doc:id="5e0c022b-7a11-4c3e-9d20-6b1f00a4022b" variableName="httpStatus" value="#[500]"/>
+      <ee:transform doc:name="Map" doc:id="5e0c022c-7a11-4c3e-9d20-6b1f00a4022c"><ee:message><ee:set-payload><![CDATA[%dw 2.0
 output application/json
 ---
 vars.problem ++ {title: "Internal server error", status: 500}]]></ee:set-payload></ee:message></ee:transform>
