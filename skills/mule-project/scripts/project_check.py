@@ -137,6 +137,10 @@ global-property sets the environment property to it. It reports:
   javaSpecificationVersions or one with a Java version that the runtime does
   not support or that is older than 17 (warning: mule-maven-plugin 4.10.3 and
   later fails the build).
+- old-runtime (warning): the runtimeVersion of the MUnit plugin or the
+  muleVersion of a deployment section is older than Mule 4.9, in pom.xml or a
+  parent POM. A low minMuleVersion alone is not reported: such an application
+  runs on Mule 4.9 too (measured with 4.4.0 and 4.5.0 on 4.9.9).
 
 --start ENV (repeatable) also starts the application once per environment, in
 a throwaway copy under target/ that is deleted afterwards. The copy has no
@@ -186,7 +190,15 @@ from typing import Any
 import conventions
 from mule_validate import MavenEnvironmentError, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
-from project_files import dependency_jars, local_file, local_repository, pom_walk, read_property_keys
+from project_files import (
+    dependency_jars,
+    local_file,
+    local_repository,
+    pom_walk,
+    read_property_keys,
+    runtime_versions,
+    version_numbers,
+)
 
 CHECK = "project-check"
 CORE = "{http://www.mulesoft.org/schema/mule/core}"
@@ -196,6 +208,11 @@ AKV_PREFIX = "azure-key-vault-properties-provider"
 # The Java versions of each Mule LTS version. Add the next LTS version here when it is released. A newer version that
 # is not listed may name any Java from 17 on.
 OLDEST_JAVA = 17
+OLDEST_MULE = (4, 9)
+RUNTIME_PLACES = {
+    "muleVersion": "muleVersion of the deployment",
+    "runtimeVersion": "runtimeVersion of the MUnit plugin",
+}
 LTS_JAVA = {(4, 9): ("17",)}
 AKV_ARTIFACT = "mule4-azure-key-vault-properties-provider"
 AKV_CERTIFICATE_EMPTY = (2, 2, 4)  # the last version measured to give an empty text for a certificate
@@ -1166,7 +1183,7 @@ def _dependency_version(project: Path, artifact: str) -> str | None:
     placeholder = re.fullmatch(r"\$\{([^}]+)\}", value)
     if placeholder:
         value = (root.findtext(f"{POM}properties/{POM}{placeholder.group(1)}") or "").strip()
-    return value if _numbers(value) else None
+    return value if version_numbers(value) else None
 
 
 def check_key_vault(
@@ -1216,7 +1233,7 @@ def check_key_vault(
         if len(parts) >= 3 and asset == "certificate" and key not in certificates:
             certificates.add(key)
             provider = _dependency_version(project, AKV_ARTIFACT)
-            newer = provider is not None and (_numbers(provider) or ()) > AKV_CERTIFICATE_EMPTY
+            newer = provider is not None and (version_numbers(provider) or ()) > AKV_CERTIFICATE_EMPTY
             findings.append(
                 Finding(
                     "warning" if newer else "error",
@@ -1510,6 +1527,28 @@ def check_global_property_secrets(project: Path, configs: list[tuple[Path, ET.El
     return findings
 
 
+def check_runtime(project: Path) -> list[Finding]:
+    """A Mule version in pom.xml or a parent that is older than the ones this skill was measured on."""
+    old = {
+        name: value
+        for name, value in runtime_versions(project).items()
+        if (version_numbers(value) or OLDEST_MULE) < OLDEST_MULE
+    }
+    if not old:
+        return []
+    named = " and ".join(f"Mule {value} ({RUNTIME_PLACES[name]})" for name, value in sorted(old.items()))
+    return [
+        Finding(
+            "warning",
+            "old-runtime",
+            f"pom.xml or a parent sets {named}. These skills are made for Mule 4.9 LTS and later on Java 17: their "
+            "rules and examples were measured there, and an older version can behave differently. Say so in your "
+            "answer. Do not change the Mule version unless the user asks for it.",
+            "pom.xml",
+        )
+    ]
+
+
 def check_deployment_target(project: Path) -> list[Finding]:
     """A deployment section of the mule-maven-plugin for another target than the team's deployment.target."""
     try:
@@ -1578,25 +1617,6 @@ def _line(project: Path, file: str, line: int) -> str:
         return (project / file).read_text(encoding="utf-8").splitlines()[line - 1]
     except (OSError, UnicodeDecodeError, IndexError):
         return ""
-
-
-def _numbers(version: str) -> tuple[int, ...] | None:
-    match = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-.*)?", version.strip())
-    return tuple(int(part or 0) for part in match.groups()) if match else None
-
-
-def munit_runtime(project: Path) -> str | None:
-    """The runtimeVersion of the MUnit plugin in pom.xml, with a ${property} of the same pom resolved."""
-    root = _parse(project / "pom.xml")
-    if root is None:
-        return None
-    plugins = root.findall(f"{POM}build/{POM}plugins/{POM}plugin")
-    plugin = next((p for p in plugins if p.findtext(POM + "artifactId") == "munit-maven-plugin"), None)
-    value = (plugin.findtext(f"{POM}configuration/{POM}runtimeVersion") or "").strip() if plugin is not None else ""
-    placeholder = re.fullmatch(r"\$\{([^}]+)\}", value)
-    if placeholder:
-        value = (root.findtext(f"{POM}properties/{POM}{placeholder.group(1)}") or "").strip()
-    return value if _numbers(value) else None
 
 
 def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
@@ -1832,17 +1852,17 @@ def check_artifact(project: Path) -> list[Finding]:
                 "mule-artifact.json",
             )
         )
-    runtime = munit_runtime(project)
-    wanted = _numbers(str(data.get("minMuleVersion", "")))
-    available = _numbers(runtime) if runtime else None
+    runtime = runtime_versions(project).get("runtimeVersion")
+    wanted = version_numbers(str(data.get("minMuleVersion", "")))
+    available = version_numbers(runtime) if runtime else None
     if wanted and available and wanted > available:
         findings.append(
             Finding(
                 "error",
                 "artifact",
                 f"minMuleVersion {data['minMuleVersion']} is higher than the runtime {runtime} that MUnit uses "
-                "(pom.xml): the application does not start and MUnit runs no test. Use the runtime version or a "
-                "lower one.",
+                "(pom.xml or a parent): the application does not start and MUnit runs no test. Use the runtime version "
+                "or a lower one.",
                 "mule-artifact.json",
             )
         )
@@ -2046,6 +2066,7 @@ def check(
     findings += check_deployment_target(project)
     findings += check_drivers(project, configs)
     findings += check_artifact(project)
+    findings += check_runtime(project)
     _point_to_references(findings)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]

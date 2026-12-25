@@ -1462,6 +1462,61 @@ CHILD_POM = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+MULE_PLUGIN = """<plugin><groupId>org.mule.tools.maven</groupId><artifactId>mule-maven-plugin</artifactId>
+    <configuration><cloudhub2Deployment><muleVersion>${deploy.version}</muleVersion></cloudhub2Deployment>
+    </configuration></plugin>"""
+
+
+def runtime_poms(parent: dict[str, str], child: dict[str, str]) -> tuple[str, str]:
+    """A parent POM with both plugins, whose versions are properties, and a child; each sets some properties."""
+
+    def properties(values: dict[str, str]) -> str:
+        return "<properties>" + "".join(f"<{k}>{v}</{k}>" for k, v in values.items()) + "</properties>"
+
+    managed = PARENT_POM.replace(
+        "<version>3.7.5</version>",
+        "<version>3.7.5</version><configuration><runtimeVersion>${app.runtime}</runtimeVersion></configuration>",
+    ).replace("</plugins></pluginManagement>", f"{MULE_PLUGIN}</plugins></pluginManagement>")
+    return (
+        managed.replace("<build>", properties(parent) + "<build>"),
+        CHILD_POM.replace("</project>", properties(child) + "</project>"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "named"),
+    [
+        ({"app.runtime": "4.4.0", "deploy.version": "4.4.0"}, {}, ["4.4.0 (muleVersion", "4.4.0 (runtimeVersion"]),
+        ({"app.runtime": "4.4.0", "deploy.version": "4.5.0:1e"}, {"app.runtime": "4.9.9"}, ["4.5.0:1e (muleVersion"]),
+        ({"app.runtime": "4.4.0"}, {"app.runtime": "4.9.9"}, []),  # the child has moved to 4.9; the other is unknown
+        ({"app.runtime": "4.9.22", "deploy.version": "4.9.0:1e-java17"}, {}, []),
+        ({"app.runtime": "${mule}", "mule": "4.6.25"}, {}, ["4.6.25 (runtimeVersion"]),
+    ],
+)
+def test_a_mule_version_before_4_9_is_named_with_its_place(tmp_path, parent, child, named):
+    pom, own = runtime_poms(parent, child)
+    (tmp_path / "pom.xml").write_text(pom, encoding="utf-8")
+    files = {**ENVS, "pom.xml": own, "mule-artifact.json": '{"minMuleVersion": "4.4.0"}'}
+    result = project_check.check(project(tmp_path, files))
+    found = [f for f in result["findings"] if f["rule"] == "old-runtime"]
+    assert [f["severity"] for f in found] == ["warning"] * bool(named)
+    assert all(f"Mule {name}" in found[0]["message"] for name in named)
+    assert result["status"] == "clean"
+
+
+def test_the_munit_runtime_of_a_parent_is_compared_with_min_mule_version(tmp_path):
+    pom, own = runtime_poms({"app.runtime": "4.9.9"}, {})
+    (tmp_path / "pom.xml").write_text(pom, encoding="utf-8")
+    artifact = '{"minMuleVersion": "4.10.0", "javaSpecificationVersions": ["17"]}'
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": own, "mule-artifact.json": artifact}))
+    assert [(f["severity"], f["rule"]) for f in result["findings"]] == [("error", "artifact")]
+
+
+def test_a_low_min_mule_version_on_mule_4_9_is_not_an_old_runtime(tmp_path):
+    files = {**ENVS, "pom.xml": RUNTIME_POM, "mule-artifact.json": '{"minMuleVersion": "4.4.0"}'}
+    assert project_check.check(project(tmp_path, files))["findings"] == []
+
+
 def test_start_declares_the_munit_plugin_of_a_parent_pom_and_keeps_the_parent(tmp_path, monkeypatch):
     (tmp_path / "pom.xml").write_text(PARENT_POM, encoding="utf-8")
     root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})

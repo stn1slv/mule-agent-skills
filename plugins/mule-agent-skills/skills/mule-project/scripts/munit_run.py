@@ -94,6 +94,7 @@ from pathlib import Path
 from typing import Any
 
 import mule_lint
+import project_files
 from mule_validate import (
     FORCED_PROPERTIES,
     MESSAGE_LIMIT,
@@ -137,6 +138,10 @@ SUITE_RESULT = re.compile(
 # "(No tests run) <<< ERROR": the application did not start; without the error mark every test was ignored.
 SUITE_NOT_RUN = re.compile(r"^\[INFO\]\s+>> (?P<suite>\S+) \(No tests run\)(?P<error> <<< ERROR)?", re.MULTILINE)
 # MUnit found no suite for -Dmunit.test (measured: a bare file name for a suite in a subfolder).
+NO_TESTS = re.compile(r"No tests were executed!")
+MUNIT_RUNTIME = re.compile(r"^\[INFO\] Running MULE\w* with version (?P<version>\S+)", re.MULTILINE)
+OLDEST_MULE = (4, 9)  # the oldest version that the skills are made for
+JAVA_17_MULE = (4, 6)  # the first version that runs on Java 17 (MuleSoft documentation, Java support)
 NO_SUITES = re.compile(r"No tests suites were found!")
 COVERAGE_BELOW = re.compile(r"^\[ERROR\]\s+\* (?P<message>.*coverage is below defined limit.*)$", re.MULTILINE)
 COVERAGE_SUMMARY = re.compile(r"^\[INFO\]\s+MUnit Coverage Summary\s*$", re.MULTILINE)
@@ -637,6 +642,25 @@ def _runtime_too_old(output: str, project: Path | None = None) -> Finding | None
         f"runtime {match['runtime']} that MUnit uses. Lower minMuleVersion to {match['runtime']} or below."
     )
     return Finding(CHECK, "error", message, "mule-artifact.json")
+
+
+def _old_runtime(output: str) -> tuple[Finding, str] | None:
+    """The finding and the status for a run without a test on a Mule version before 4.9, which names no cause."""
+    match = MUNIT_RUNTIME.search(output)
+    runtime = project_files.version_numbers(match["version"]) if match else None
+    if match is None or runtime is None or runtime >= OLDEST_MULE:
+        return None
+    message = f"MUnit ran no test on Mule {match['version']} and named no cause. "
+    if runtime < JAVA_17_MULE:
+        message += (
+            "Mule runs on Java 17 only from 4.6 on (MuleSoft documentation); measured: Mule 4.4.0 with MUnit 3.4.0 on "
+            "Java 17 ended like this. "
+        )
+    message += (
+        "These skills are made for Mule 4.9 LTS and later. Tell the user that the tests did not run. Do not change the "
+        "Mule version unless the user asks for it."
+    )
+    return Finding(CHECK, "error", message, "pom.xml"), "environment" if runtime < JAVA_17_MULE else "failed"
 
 
 def _min_mule_version(project: Path) -> str | None:
@@ -1215,6 +1239,8 @@ def _run_once(
             findings, startup_environment = fallback
             status = "environment" if startup_environment else "failed"
             not_started = True
+        elif not test and NO_TESTS.search(output) and (old := _old_runtime(output)):
+            findings, status = [old[0]], old[1]
         elif completed.returncode != 0:
             kind, _ = classify_failure(output, version)
             status = "environment" if kind == "environment" else "failed"
