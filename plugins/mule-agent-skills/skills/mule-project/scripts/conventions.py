@@ -21,7 +21,8 @@ team file does not set. "detected" names each one with its evidence:
 
 Every section of the team file may have guides: a list of documents of the team,
 as paths below the folder of the team file. "guides" gives their full paths, and
-"warnings" names each one that is missing.
+"warnings" names each one that is missing. When a guide lies outside the project, an
+agent may not be allowed to open it: "guides_note" then says what to do.
 
 Exit codes: 0 success, 2 usage error (including a missing project directory),
 3 invalid conventions file.
@@ -504,6 +505,20 @@ def patterns(project: Path, suite_dir: str) -> dict[str, tuple[str, str]]:
     return found
 
 
+def _guides_note(guides: dict[str, list[str]], project: Path) -> dict[str, str]:
+    """What to do with a guide outside the project, where a coding agent often needs a permission to read."""
+    root = project.resolve()
+    outside = [guide for paths in guides.values() for guide in paths if root not in Path(guide).parents]
+    if not outside:
+        return {}
+    return {
+        "guides_note": "Read every file in guides before you write, also the ones outside the project folder: "
+        f"{', '.join(dict.fromkeys(outside))}. They hold rules that this output does not show. If you are refused, ask "
+        "the user for access. If nobody can answer, go on without the file and do not read it in another way. Your "
+        "final answer must then begin with this line: Not read, so its rules were not applied: <path>"
+    }
+
+
 def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]:
     """Return the effective conventions for a project directory, with their origin."""
     team_path = find_team_file(project)
@@ -523,6 +538,7 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
     return {
         "team_file": str(team_path) if team_path else None,
         "guides": guides,
+        **_guides_note(guides, project),
         "warnings": warnings,
         "team_keys": team_keys,
         "detected": detected,

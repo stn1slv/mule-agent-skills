@@ -453,6 +453,7 @@ def test_guides_are_printed_as_full_paths_and_a_missing_one_is_a_warning(tmp_pat
     assert result["guides"] == {"logging": [str(guide)]}
     assert result["warnings"] == [f"logging.guides: docs/gone.md is missing in {tmp_path.resolve()}"]
     assert result["team_keys"] == ["logging.guides"]
+    assert "guides_note" not in result  # the guide lies in the project
     assert "guides" not in result["conventions"]["logging"]
 
 
@@ -460,7 +461,9 @@ def test_a_team_file_in_the_parent_folder_can_name_a_guide_of_a_neighbour(tmp_pa
     guide = write_guide(tmp_path, "logging-library/docs/guide.md")
     (tmp_path / "orders-api").mkdir()
     write_team_file(tmp_path, guides("logging-library/docs/guide.md"))
-    assert conventions.effective(tmp_path / "orders-api")["guides"] == {"logging": [str(guide)]}
+    result = conventions.effective(tmp_path / "orders-api")
+    assert result["guides"] == {"logging": [str(guide)]}
+    assert f"outside the project folder: {guide}." in result["guides_note"]
 
 
 def test_without_guides_both_lists_are_empty(tmp_path):
