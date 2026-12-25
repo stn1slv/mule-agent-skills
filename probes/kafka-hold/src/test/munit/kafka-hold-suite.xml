@@ -92,11 +92,14 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution>
       <flow-ref name="delay"/>
       <set-variable variableName="g" value="#[output application/java --- java!com::example::probe::Broker::gaps('delay')]"/>
-      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('delay', '1000')]"/>
+      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('delay', 'new')]"/>
     </munit:execution>
     <munit:validation>
       <munit-tools:assert-equals actual="#[vars.g]" expected="#['1,1,1']"/>
-      <munit-tools:assert-equals actual="#[vars.s]" expected="#['1000,1000,1000,1000']"/>
+      <munit-tools:assert-equals actual="#[vars.s]" expected="#['new,new,new,new']"/>
     </munit:validation>
+  </munit:test>
+  <munit:test name="t-removing-a-key-that-was-never-stored-fails" expectedErrorType="OS:KEY_NOT_FOUND">
+    <munit:execution><flow-ref name="remove-missing"/></munit:execution>
   </munit:test>
 </mule>

@@ -121,6 +121,11 @@ public class Broker {
     return !value.startsWith("bad") ? "ok" : n == 1 || n == 2 || n == 4 ? "down" : "refused";
   }
 
+  /** Counts how often an expression with this call is read, and gives a delay that grows. */
+  public static int delay(String name) {
+    return 1000 * calls.computeIfAbsent(name, k -> new AtomicInteger()).incrementAndGet();
+  }
+
   public static String note(String name, String value) {
     seen.computeIfAbsent(name, k -> java.util.Collections.synchronizedList(new ArrayList<>())).add(value);
     times.computeIfAbsent(name, k -> java.util.Collections.synchronizedList(new ArrayList<>())).add(System.nanoTime());

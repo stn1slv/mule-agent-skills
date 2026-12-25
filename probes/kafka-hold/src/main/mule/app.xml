@@ -130,12 +130,14 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
       </on-error-propagate>
     </error-handler>
   </flow>
+  <flow name="remove-missing">
+    <os:remove objectStore="refusals" key="never-stored"/>
+  </flow>
   <flow name="delay">
-    <set-variable variableName="waitMillis" value="#[1000]"/>
     <try>
-      <until-successful maxRetries="3" millisBetweenRetries="#[vars.waitMillis]">
-        <set-variable variableName="x" value="#[output application/java --- java!com::example::probe::Broker::note('delay', vars.waitMillis as String)]"/>
-        <set-variable variableName="waitMillis" value="#[vars.waitMillis + 2000]"/>
+      <until-successful maxRetries="3" millisBetweenRetries="#[java!com::example::probe::Broker::delay('delay')]">
+        <set-variable variableName="x" value="#[output application/java --- java!com::example::probe::Broker::note('delay', vars.seen default 'new')]"/>
+        <set-variable variableName="seen" value="old"/>
         <raise-error type="APP:TARGET_DOWN"/>
       </until-successful>
       <error-handler><on-error-continue type="MULE:RETRY_EXHAUSTED" logException="false"/></error-handler>

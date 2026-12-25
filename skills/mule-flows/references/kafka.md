@@ -129,7 +129,7 @@ When the called system is down, the record is not the problem: it must wait, the
   <http:request method="POST" config-ref="orders-api" path="/orders" responseTimeout="${orders.timeoutMillis}"/>
   <error-handler>
     <on-error-propagate type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:SERVICE_UNAVAILABLE">
-      <set-variable variableName="waitMillis" value="#[60000]"/>
+      <set-variable variableName="waitMillis" value="#[p('orders.waitMillis') as Number]"/>
       <flow-ref name="wait"/>
     </on-error-propagate>
     <on-error-continue type="HTTP:BAD_REQUEST">
@@ -150,20 +150,20 @@ When the called system is down, the record is not the problem: it must wait, the
 </sub-flow>
 ```
 
-This holds a record for as long as the system is down, without a limit. Set `maximumPollingInterval` on the consumer connection to several minutes for a wait of one minute. Measured on Mule 4.9.22 and 4.9.24 (connector 4.12.2) with `AUTO`:
+This holds a record for as long as the system is down, without a limit. Set `maximumPollingInterval` (in seconds) on the consumer connection longer than one attempt and one wait, times the partitions that one consumer can get. Measured on Mule 4.9.22 and 4.9.24 (connector 4.12.2) with `AUTO`:
 
 - A record was held for longer than `maximumPollingInterval`, because each new delivery is a new poll. Each attempt ran once, the record before it in the same poll stayed committed, and the next record came after it.
-- `maximumPollingInterval` must be longer than one attempt and one wait, for all partitions of a consumer together: two failing partitions waited one after the other. With two waits of 6 seconds and an interval of 10 seconds, the consumer left the group after each round. No record was lost, but the pauses were longer than configured. The same happened with one wait longer than the interval, so limit a wait that comes from a `Retry-After` header.
-- A stop of the application in the middle of a wait of 20 seconds ended by itself, and the offset was not committed, so the record comes again after the start (Mule 4.9.22).
-- With one consumer, the records of a healthy partition wait until the current wait ends. With `consumerAmount="2"` they did not wait.
-- A `redelivery-policy` on this listener counts the waits: with `maxRedeliveryCount="2"` a good record was given up after 3 attempts. To limit the attempts of a refused record only, count the refusals in an Object Store with the key topic, partition and offset, and remove the key when the record is finished.
+- Two failing partitions of one consumer waited one after the other, so their waits add up. With two waits of 6 seconds and an interval of 10 seconds, the consumer left the group after each round, and also with one wait of 15 seconds. With one replica no record was lost, and the pauses became longer. With several replicas, another one can get the partition and process the record while the first still waits (concluded). So limit a wait that comes from a `Retry-After` header.
+- When MUnit stopped the application in the middle of a wait of 20 seconds, the stop ended by itself, but only after the wait, and the offset was not committed (Mule 4.9.22). After a kill and a new start the record came again. Keep a single wait short, such as one minute.
+- With one consumer, the records of a healthy partition wait until the current wait ends. With `consumerAmount="2"` and `parallelConsumersAmount="2"` they did not wait.
+- A `redelivery-policy` on this listener counts the waits: with `maxRedeliveryCount="2"` a good record was given up after 3 attempts. To limit the attempts of a refused record only, count the refusals in an Object Store with the key topic, partition and offset. Remove the key after the last attempt, and after a success only when `os:contains` finds it: `os:remove` of a missing key raises `OS:KEY_NOT_FOUND`, and the flow would fail for each record that had no refusal.
 
 Give every error type of the flow a decision: a type that propagates without a wait comes again about every 0.5 seconds.
 
 **Do not hold the record inside the flow** with an `until-successful` of many attempts and a `maximumPollingInterval` of hours. It works while nothing else happens. Measured:
 
-- Another member joined the group, as a new replica does (4 partitions, `consumerAmount="2"`, one record held): the group waited 23 seconds, until the hold ended, and no partition got a record from it, also not those of the other consumer. With the flow above, the same join took 3 seconds.
-- The application was stopped during the hold (Mule 4.9.22, stopped by MUnit): it did not end. The pauses were gone, and the scope made 3.3 million attempts in two minutes, each with a line in the log.
+- Another member joined the group, as a new replica does (4 partitions, two consumers, one record held): the group waited 23 seconds, until the hold ended. No partition delivered a record in that time, not even those of the other consumer. With the flow above, the same join took 3 seconds.
+- MUnit stopped the application during the hold (Mule 4.9.22): the stop did not end. With `millisBetweenRetries="20000"` the scope made an attempt every 20 seconds for 56 minutes, until the process was killed. With `millisBetweenRetries="0"` and a wait inside the scope, that wait was gone, and the scope made 3.3 million attempts in two minutes, each with a line in the log.
 - With an interval shorter than the hold, the consumer left the group, and the record was delivered again after its success.
 
 An `until-successful` reads `millisBetweenRetries` once, before the first attempt, and variables that are set inside it are gone at the next attempt. So its pause cannot grow or follow an answer.
