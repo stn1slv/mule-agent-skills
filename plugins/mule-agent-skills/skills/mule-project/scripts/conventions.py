@@ -512,9 +512,10 @@ def _guides_note(guides: dict[str, list[str]], project: Path) -> dict[str, str]:
     if not outside:
         return {}
     return {
-        "guides_note": f"Outside the project folder: {', '.join(dict.fromkeys(outside))}. If you are refused when you "
-        "open one, ask the user for access. If nobody can answer, go on, do not read it in another way, and begin your "
-        "final answer with the path of each guide that you did not read: the team's rules in it were not applied."
+        "guides_note": "Read every file in guides before you write, also the ones outside the project folder: "
+        f"{', '.join(dict.fromkeys(outside))}. They hold rules that this output does not show. If you are refused, ask "
+        "the user for access. If nobody can answer, go on without the file and do not read it in another way. Your "
+        "final answer must then begin with this line: Not read, so its rules were not applied: <path>"
     }
 
 

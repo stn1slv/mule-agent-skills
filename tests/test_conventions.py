@@ -463,7 +463,7 @@ def test_a_team_file_in_the_parent_folder_can_name_a_guide_of_a_neighbour(tmp_pa
     write_team_file(tmp_path, guides("logging-library/docs/guide.md"))
     result = conventions.effective(tmp_path / "orders-api")
     assert result["guides"] == {"logging": [str(guide)]}
-    assert result["guides_note"].startswith(f"Outside the project folder: {guide}. If you are refused")
+    assert f"outside the project folder: {guide}." in result["guides_note"]
 
 
 def test_without_guides_both_lists_are_empty(tmp_path):
