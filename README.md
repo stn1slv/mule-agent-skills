@@ -135,7 +135,7 @@ logging:
 
 The path is relative to the team file, and the document must be in the folder of the team file or below it. `guides` needs version 0.7.0 or later.
 
-The document can also be in another repository next to the application. Then put the team file in the folder that holds both. An agent often needs your permission to read outside the application. If it could not read the document, look for this at the start of its answer.
+The document can also be in another repository next to the application. Then put the team file in the folder that holds both. An agent often needs your permission to read outside the application. The plugin asks it to say at the start of its answer when it could not read the document.
 
 ## Evaluation
 
