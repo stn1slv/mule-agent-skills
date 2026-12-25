@@ -2305,6 +2305,17 @@ def _infix_left(text: str) -> list[_Call]:
     return found
 
 
+# The guard of a "case": DataWeave ends it after a condition that starts with a parenthesis.
+_GUARD = re.compile(r"(?<![\w.$@#])case\b(?:(?!->).)*(?<![\w.$@#])if\b(?:(?!->).)*$", re.DOTALL)
+
+
+def _parentheses(text: str, position: int, form: str) -> str:
+    """The form with parentheses that the message shows for a call at this position."""
+    if _GUARD.search(_mask(text)[max(0, position - 400) : position]):
+        return f"({form}), here with the outer parentheses too: the guard of a case needs them"
+    return form
+
+
 def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Finding]:
     """An infix call such as contains or mod, without parentheses, whose operands take an operator beside the call."""
     findings = []
@@ -2319,7 +2330,7 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
                 f"'{op} ... {name}': in DataWeave the left operand of {name} starts at the beginning of the "
                 f"expression, so it takes the '{op}' too. Measured on Mule 4.9.22: 'true and \"abc\" matches /a.*/' "
                 "fails (\"Cannot coerce String (abc) to Boolean\"), and '1 + 7 mod 4' is 0. Put parentheses around the "
-                f"call: {call}."
+                f"call: {_parentheses(text, position, call)}."
             )
             line = first + text.count("\n", 0, position)
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
@@ -2334,7 +2345,7 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
             message = (
                 f"'{name} ... {op}': in DataWeave the right operand of {name} runs to the end of the expression, "
                 f"so it takes the '{op}' and what follows. {measured}. Put parentheses around the call: "
-                f"(a {name} b) {op} c."
+                f"{_parentheses(text, position, f'(a {name} b) {op} c')}."
             )
             line = first + text.count("\n", 0, position)
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))

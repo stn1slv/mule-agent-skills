@@ -228,6 +228,12 @@ DRIVERS = {
     DB + "mssql-connection": ("com.microsoft.sqlserver.jdbc.SQLServerDriver",),
     DB + "oracle-connection": ("oracle.jdbc.driver.OracleDriver",),
 }
+# Derby drivers whose class is in derbytools: the other jar that they need, and a class in it.
+# Measured with 10.16.1.1 on Mule 4.9.22: with derbytools alone the class is found and no connection comes.
+SPLIT_DRIVERS = {
+    "org.apache.derby.jdbc.ClientDriver": ("derbyclient", "org/apache/derby/client/ClientAutoloadedDriver.class"),
+    "org.apache.derby.jdbc.EmbeddedDriver": ("derby", "org/apache/derby/iapi/jdbc/AutoloadedDriver.class"),
+}
 # Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
 BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
 ENV_PLACEHOLDER = "${mule.env}"
@@ -1683,6 +1689,17 @@ def _may_bring(listed: list[Path], entries: list[str]) -> bool:
     return False
 
 
+def _other_jar(holder: Path | None, classes: tuple[str, ...]) -> tuple[str, str]:
+    """The artifact that a driver needs beside the jar with its class, and a class in it."""
+    if holder and _coordinates(holder) == ("org.apache.derby", "derbytools"):
+        return next((SPLIT_DRIVERS[name] for name in classes if name in SPLIT_DRIVERS), ("", ""))
+    return "", ""
+
+
+def _shared_library(group: str, artifact: str) -> str:
+    return f"<sharedLibrary><groupId>{group}</groupId><artifactId>{artifact}</artifactId></sharedLibrary>"
+
+
 def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
     """A Database connection whose JDBC driver class is in no library that the application shares with the connector."""
     wanted: list[tuple[Path, str, tuple[str, ...]]] = []  # (file, element, driver classes)
@@ -1716,7 +1733,23 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
     findings = []
     for path, connection, classes in wanted:
         entries = [name.replace(".", "/") + ".class" for name in classes]
-        if _holds(listed, entries) or (listed and _may_bring(listed, entries)):
+        names = " or ".join(classes)
+        file, line = path.relative_to(project).as_posix(), _first_line(path, rf"<[\w.-]+:{connection}\b")
+        shown = "a test that mocks the operation does not show it."
+        found = _holds(listed, entries)
+        if found or (listed and _may_bring(listed, entries)):
+            other, entry = _other_jar(found, classes)
+            if other and not _holds([*listed, *outside], [entry]) and not _may_bring(listed, [entry]):
+                step, error = "Add it as a <dependency>, and list", ""
+                if _holds(jars, [entry]):
+                    step, error = "List", ' with DB:CONNECTIVITY ("No suitable driver found")'
+                message = (
+                    f"db:{connection} loads the driver class {names} from the listed derbytools, but the rest of this "
+                    f"driver is in {other}, which is not listed. The application starts, and the first database "
+                    f"operation fails{error}; {shown} {step} "
+                    f"{_shared_library('org.apache.derby', other)} too, in the configuration of the mule-maven-plugin."
+                )
+                findings.append(Finding("error", "driver-library", message, file, line))
             continue
         if _holds(outside, entries):  # the POM says that the runtime gives it
             continue
@@ -1726,7 +1759,6 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
         if holder is None:  # a library in several jars, such as the Derby client: look beside those of the project
             beside = {jar.parent.parent.parent for jar in listed or jars if not jar.stem.endswith("-mule-plugin")}
             holder = _holds([jar for folder in sorted(beside) for jar in sorted(folder.glob("*/*/*.jar"))], entries)
-        names = " or ".join(classes)
         where = (
             f"the listed libraries ({', '.join(sorted(a for _, a in shared))}) do not hold it"
             if shared
@@ -1741,16 +1773,11 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 step = "Remove that scope from its <dependency>, and list" if unpackaged else "List"
             fix = (
                 f"{artifact} holds it. {step} "
-                f"<sharedLibrary><groupId>{group}</groupId><artifactId>{artifact}</artifactId></sharedLibrary> "
-                "in the configuration of the mule-maven-plugin."
+                f"{_shared_library(group, artifact)} in the configuration of the mule-maven-plugin."
             )
-            own = {_coordinates(jar) for jar in jars if not jar.stem.endswith("-mule-plugin")}
-            others = sorted(a for g, a in own if g == group and a != artifact and (g, a) not in shared)
-            if others:
-                fix += (
-                    f" List {' and '.join(others)} too: a driver in several jars needs each of them (measured with the "
-                    'Derby client, which otherwise fails with "No suitable driver found").'
-                )
+            other, entry = _other_jar(holder, classes)
+            if other and not _holds(listed, [entry]):
+                fix += f" This driver needs {other} in the same way: with derbytools alone, the operation still fails."
         else:
             fix = (
                 "Add the library that holds the class as a <dependency>, and list it as a <sharedLibrary> in the "
@@ -1761,10 +1788,9 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 "error",
                 "driver-library",
                 f"db:{connection} loads the driver class {names}, but {where}. The application starts, and the first "
-                'database operation fails with DB:CONNECTIVITY ("Cannot load class"); a test that mocks the '
-                f"operation does not show it. {fix}",
-                path.relative_to(project).as_posix(),
-                _first_line(path, rf"<[\w.-]+:{connection}\b"),
+                f'database operation fails with DB:CONNECTIVITY ("Cannot load class"); {shown} {fix}',
+                file,
+                line,
             )
         )
     return findings

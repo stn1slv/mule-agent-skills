@@ -76,6 +76,8 @@ For repeated XML elements and attributes, see [formats.md](formats.md).
 
   Put parentheses around each such call: `(t is String) and (t matches /a.*/)`, `(n mod 2) == 1`. The form `contains(t, "b")` needs none. `mule_lint.py` reports these (`infix-precedence`).
 
+  In the guard of a `case`, a condition that starts with a parenthesis must stand in parentheses as a whole: `case s if ((s contains "a") and ok) -> 1`. Without the outer ones, `case s if (s contains "a") and ok -> 1` does not compile ("Invalid input"), and `case n if (n mod 2) == 1 -> 1` does not either (measured on Mule 4.9.22).
+
 ## Objects
 
 - `++` on two objects that share a key keeps both entries, so JSON output writes the key twice. To change a field, remove it first: `(payload.customer - "email") ++ {email: "ada@example.com"}`.

@@ -104,4 +104,19 @@
   <flow name="to-and">
     <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7}&#10;var r = try(() -&gt; (v.n &gt;= 1 and v.n &lt;= 9))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;) else &quot;fails&quot;]"/>
   </flow>
+  <flow name="guard-first-parenthesis">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if (s contains 'a') and true -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-in-parentheses">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if ((s contains 'a') and true) -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-mod">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n7 match { case n if (n mod 2) == 1 -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-mod-in-parentheses">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n7 match { case n if ((n mod 2) == 1) -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-parenthesis-last">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if true and (s contains 'a') -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
 </mule>

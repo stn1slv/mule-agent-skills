@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <db:config name="client"><db:generic-connection url="jdbc:derby://localhost:1/x" driverClassName="org.apache.derby.jdbc.ClientDriver"/></db:config>
+  <flow name="read-client">
+    <db:select config-ref="client"><db:sql>SELECT 1 AS A FROM SYSIBM.SYSDUMMY1</db:sql></db:select>
+  </flow>
+  <db:config name="embedded"><db:generic-connection url="jdbc:derby:memory:x;create=true" driverClassName="org.apache.derby.jdbc.EmbeddedDriver"/></db:config>
+  <flow name="read-embedded">
+    <db:select config-ref="embedded"><db:sql>SELECT 1 AS A FROM SYSIBM.SYSDUMMY1</db:sql></db:select>
+  </flow>
+</mule>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="driver-two-jars-suite"/>
+  <munit:test name="t-the-client-driver-needs-a-second-jar">
+    <munit:execution><try><flow-ref name="read-client"/><error-handler><on-error-continue type="DB:CONNECTIVITY"><set-variable variableName="d" value="#[error.description]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.d contains 'No suitable driver found']" expected="#[true]"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-the-embedded-driver-needs-a-second-jar">
+    <munit:execution><try><flow-ref name="read-embedded"/><error-handler><on-error-continue type="DB:CONNECTIVITY"><set-variable variableName="d" value="#[error.description]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[vars.d contains 'No suitable driver found']" expected="#[true]"/></munit:validation>
+  </munit:test>
+</mule>
