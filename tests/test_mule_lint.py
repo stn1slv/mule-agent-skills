@@ -2075,6 +2075,26 @@ def test_infix_calls_that_stand_alone_are_not_reported(project, expression):
     assert not findings(project, "infix-precedence")
 
 
+@pytest.mark.parametrize(
+    ("default", "reported"),
+    [
+        ("#[null]", True),
+        ("<![CDATA[#[output application/java --- null]]]>", True),
+        ("#['']", False),
+        ("#[vars.first default null]", False),
+        ("null", False),
+    ],
+)
+def test_a_null_default_of_the_object_store_is_a_warning(project, default, reported):
+    config(
+        project,
+        '<flow name="f" xmlns:os="http://www.mulesoft.org/schema/mule/os">\n<os:retrieve key="k" target="v">\n'
+        f"<os:default-value>{default}</os:default-value>\n</os:retrieve>\n</flow>",
+    )
+    found = findings(project, "store-default-null")
+    assert [(f["severity"], f["line"]) for f in found] == ([("warning", 4)] if reported else [])
+
+
 def test_the_first_finding_of_a_rule_names_its_reference(project):
     body = (
         '<flow name="f">\n<http:request config-ref="c" method="GET" path="/a">\n'

@@ -307,6 +307,10 @@ cheap to find before Maven runs:
   Warning: the first attempt reads the value, and the next one sends it empty,
   without an error (measured as above).
 
+- ``store-default-null``: an ``os:default-value`` that is ``#[null]``. Warning:
+  the Object Store takes it as no default, so ``os:retrieve`` raises
+  ``OS:KEY_NOT_FOUND`` for a key that is not there (measured on Mule 4.9.22).
+
 - ``http-protocol``: ``protocol="${...}"`` on an ``http:request-connection`` or
   ``http:listener-connection``, and a property file sets the key to something
   else than ``HTTP`` or ``HTTPS``, such as ``http``. Error: the application
@@ -393,6 +397,7 @@ HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
 FILE = "http://www.mulesoft.org/schema/mule/file"
 VM = "http://www.mulesoft.org/schema/mule/vm"
+OS = "http://www.mulesoft.org/schema/mule/os"
 WSC = "http://www.mulesoft.org/schema/mule/wsc"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
@@ -428,6 +433,7 @@ OUTPUT_DIRECTIVE = re.compile(r"\boutput\s+[\w*]+/")
 WRITE_CALL = re.compile(r"\s*write\s*\(")
 # The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
 # the field of the map that holds it.
+NULL_DEFAULT = re.compile(r"\s*#\[\s*(?:output\s+application/java\s*---\s*)?null\s*\]\s*")
 BINARY_FORMAT = re.compile(r"\bas\s+Binary\s*\{[^{}]*\}")
 AS_BINARY = re.compile(r"\bas\s+Binary\b")
 # A call around "as Binary", such as toBase64(vars.x as Binary): its result is judged by the call, not by the operand.
@@ -673,6 +679,7 @@ class ConfigFile:
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
     http_protocols: list[tuple[str, str, int]] = field(default_factory=list)  # (element, protocol property, line)
     soap_addresses: list[tuple[str, int]] = field(default_factory=list)  # (address of a wsc:connection, line)
+    null_defaults: list[int] = field(default_factory=list)  # lines of an os:default-value that is null
     # Per value that is only a write() to JSON without an output directive: (element, line)
     json_texts: list[tuple[str, int]] = field(default_factory=list)
     # Per kafka:additional-property that names a class of the Kafka client: (key, class, line)
@@ -1229,6 +1236,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         first, body = starts.pop(), "".join(bodies.pop())
         uri, _, local = tag.rpartition(SEPARATOR)
         kafka.end(uri, local, body)
+        if (uri, local) == (OS, "default-value") and first is not None and NULL_DEFAULT.fullmatch(body):
+            config.null_defaults.append(first)
         if (uri, local) in SENT_CONTENT and first is not None and _json_text_only(body):
             config.json_texts.append((SENT_CONTENT[(uri, local)], first))
         if tag == DB + SEPARATOR + "sql" and first is not None and body.strip():
@@ -2580,6 +2589,21 @@ def check_soap_addresses(configs: list[ConfigFile], values: dict[str, set[str]])
     return findings
 
 
+def check_null_defaults(configs: list[ConfigFile]) -> list[Finding]:
+    """An os:default-value that is null, which the Object Store takes as no default at all."""
+    message = (
+        "This os:default-value is null, and the Object Store takes that as no default: os:retrieve raises "
+        "OS:KEY_NOT_FOUND for a key that is not there, such as on the first run (measured on Mule 4.9.22 with "
+        "connector 1.3.4). Give a value that is not null and test for it, such as #[''] with isEmpty(vars.x), or "
+        "handle OS:KEY_NOT_FOUND."
+    )
+    return [
+        Finding(CHECK, "warning", message, config.path, line, rule="store-default-null")
+        for config in configs
+        for line in config.null_defaults
+    ]
+
+
 def team_error_namespaces(project: Path) -> set[str] | None:
     """errors.custom-namespace in upper case, only when the team's conventions file sets it."""
     try:
@@ -3534,6 +3558,7 @@ RULE_REFERENCES = {
     "wsc-address": ("mule-flows", "soap.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
     "json-text": ("mule-flows", "flows-and-properties.md"),
+    "store-default-null": ("mule-flows", "object-store-and-batch.md"),
     "error-mapping-lost": ("mule-flows", "error-handling.md"),
     "error-type-case": ("mule-flows", "error-handling.md"),
     "error-namespace": ("mule-flows", "error-handling.md"),
@@ -3627,6 +3652,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_json_texts(configs)
+    findings += check_null_defaults(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
     findings += check_refresh_rules(configs)

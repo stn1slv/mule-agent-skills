@@ -8,11 +8,12 @@ Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, wit
 |---|---|
 | `os:retrieve` of a key that is not there, without `os:default-value` | `OS:KEY_NOT_FOUND` |
 | `os:retrieve` with `<os:default-value>` | the default value; it is not stored (`os:contains` was `false` after it) |
+| `os:retrieve` with a default of `#[null]` (Mule 4.9.22 and 4.9.24) | `OS:KEY_NOT_FOUND`, as without a default |
 | `os:store` of a `null` value | `OS:NULL_VALUE` |
 | `os:store` of a `null` value with `failOnNullValue="false"` | nothing is stored; the old value stays |
 | `os:store` with `failIfPresent="true"` on a key that is there | `OS:KEY_ALREADY_EXISTS` |
 
-Read a value that may be missing with `os:default-value`, not with `os:contains` first. Use `target` on `os:retrieve` when the payload must stay.
+Read a value that may be missing with `os:default-value`, not with `os:contains` first. The default must not be `null`: to see that a key is missing, give `#['']` or `#[output application/java --- {}]` and test it with `isEmpty`. `mule_lint.py` reports a null default (`store-default-null`). Use `target` on `os:retrieve` when the payload must stay.
 
 ### Expiry
 
