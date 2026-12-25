@@ -103,7 +103,7 @@ Measured with two records per topic, for each mode, a flow that ends normally, o
   - **Use `AUTO` or `MANUAL`.** With `IMMEDIATE` the failing record was committed after 1 attempt, and the handler never ran; `DUPS_OK` commits before the flow in the same way.
   - **After the last attempt the counter stays.** When `kafka:seek` moved the listener back to the record a few seconds later, the flow did not run for it again: the record went straight to the `REDELIVERY_EXHAUSTED` handler. The counter is in memory by default (see [transactions-and-restarts.md](transactions-and-restarts.md)), so after a restart the attempts start again: an application with `maxRedeliveryCount="3"` that was killed after 2 attempts made 4 more after the restart (measured). The same must hold on another replica (concluded).
 
-  The attempts follow each other within about a second, so the policy gets past a bad record, not past a called system that is down.
+  The attempts follow each other within about a second, so the policy gets past a bad record, not past a called system that is down. For that, see "Hold a record while the called system is down" below.
 - In `MANUAL` mode, every path of the flow must run `kafka:commit` with `commitKey="#[attributes.consumerCommitKey]"`, the error handlers included. A path without it does not wait: it repeats the record at full speed until `maximumPollingInterval` runs out. What follows can differ from run to run, because the connector and the Kafka client measure the same interval (measured on Mule 4.9.22):
   - When the connector is first, it stops delivering the buffered records, still uncommitted. **Those records can then be lost without an error:** after the record `a0` stopped without a commit, a new record `a1` arrived and was committed; that moved the offset past `a0`, and `a0` did not come again.
   - When the client is first, the consumer leaves the group ("consumer poll timeout has expired" in the broker's log) and joins it again. The record then comes at full speed for another interval, and after that the same two outcomes are possible. So the repetition does not save the record.
@@ -118,6 +118,55 @@ Measured on Mule 4.9.22 with a topic of 3 partitions and `AUTO`:
 
 - A record whose error propagates blocks only its own partition. It came again about every 0.5 seconds, while the records of the other partitions, also new ones, were processed and committed. This was the same with one consumer and with three.
 - `parallelConsumersAmount` on the listener has no effect without more consumers in `consumerAmount` on the connection, which defaults to 1. Set both to the same number. With `parallelConsumersAmount="3"` and the default, the 12 records ran one after the other, as with `parallelConsumersAmount="1"`. With `consumerAmount="3"` too, three records ran at the same time, one per partition, and each partition kept its order.
+
+## Hold a record while the called system is down
+
+When the called system is down, the record is not the problem: it must wait, the later records of its partition too, and nothing may be lost. Wait in the error handler, and let the error leave the flow. `AUTO` then commits nothing, and the listener gives the same record again:
+
+```xml
+<flow name="send-orders">
+  <kafka:message-listener config-ref="kafka-consumer-config"/>
+  <http:request method="POST" config-ref="orders-api" path="/orders" responseTimeout="${orders.timeoutMillis}"/>
+  <error-handler>
+    <on-error-propagate type="HTTP:CONNECTIVITY, HTTP:TIMEOUT, HTTP:SERVICE_UNAVAILABLE">
+      <set-variable variableName="waitMillis" value="#[60000]"/>
+      <flow-ref name="wait"/>
+    </on-error-propagate>
+    <on-error-continue type="HTTP:BAD_REQUEST">
+      <flow-ref name="publish-dead-letter"/>
+    </on-error-continue>
+  </error-handler>
+</flow>
+
+<sub-flow name="wait">
+  <try>
+    <until-successful maxRetries="1" millisBetweenRetries="#[vars.waitMillis]">
+      <raise-error type="APP:WAIT"/>
+    </until-successful>
+    <error-handler>
+      <on-error-continue type="MULE:RETRY_EXHAUSTED" logException="false"/>
+    </error-handler>
+  </try>
+</sub-flow>
+```
+
+This holds a record for as long as the system is down, without a limit. Set `maximumPollingInterval` on the consumer connection to several minutes for a wait of one minute. Measured on Mule 4.9.22 and 4.9.24 (connector 4.12.2) with `AUTO`:
+
+- A record was held for longer than `maximumPollingInterval`, because each new delivery is a new poll. Each attempt ran once, the record before it in the same poll stayed committed, and the next record came after it.
+- `maximumPollingInterval` must be longer than one attempt and one wait, for all partitions of a consumer together: two failing partitions waited one after the other. With two waits of 6 seconds and an interval of 10 seconds, the consumer left the group after each round. No record was lost, but the pauses were longer than configured. The same happened with one wait longer than the interval, so limit a wait that comes from a `Retry-After` header.
+- A stop of the application in the middle of a wait of 20 seconds ended by itself, and the offset was not committed, so the record comes again after the start (Mule 4.9.22).
+- With one consumer, the records of a healthy partition wait until the current wait ends. With `consumerAmount="2"` they did not wait.
+- A `redelivery-policy` on this listener counts the waits: with `maxRedeliveryCount="2"` a good record was given up after 3 attempts. To limit the attempts of a refused record only, count the refusals in an Object Store with the key topic, partition and offset, and remove the key when the record is finished.
+
+Give every error type of the flow a decision: a type that propagates without a wait comes again about every 0.5 seconds.
+
+**Do not hold the record inside the flow** with an `until-successful` of many attempts and a `maximumPollingInterval` of hours. It works while nothing else happens. Measured:
+
+- Another member joined the group, as a new replica does (4 partitions, `consumerAmount="2"`, one record held): the group waited 23 seconds, until the hold ended, and no partition got a record from it, also not those of the other consumer. With the flow above, the same join took 3 seconds.
+- The application was stopped during the hold (Mule 4.9.22, stopped by MUnit): it did not end. The pauses were gone, and the scope made 3.3 million attempts in two minutes, each with a line in the log.
+- With an interval shorter than the hold, the consumer left the group, and the record was delivered again after its success.
+
+An `until-successful` reads `millisBetweenRetries` once, before the first attempt, and variables that are set inside it are gone at the next attempt. So its pause cannot grow or follow an answer.
 
 ## Failed publish in an error handler
 

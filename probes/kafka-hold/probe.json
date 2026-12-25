@@ -1,0 +1,9 @@
+{
+  "description": "Kafka connector 4.12.2 on Mule 4.9.22: a flow that waits and then fails holds a record longer than maximumPollingInterval, in order and with one commit, while the other partition of the consumer works; two failing partitions of one consumer wait one after the other; a redelivery-policy counts these waits, a counter in an Object Store does not; an until-successful in the flow stops the other partition, and reads millisBetweenRetries once.",
+  "claims": [
+    "skills/mule-flows/references/kafka.md"
+  ],
+  "check": "munit",
+  "status": "passed",
+  "needs": "localhost:9092"
+}

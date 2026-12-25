@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="kafka-hold-suite"/>
+  <munit:before-suite name="topics">
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::start()]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('fail', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('fail', 0, 'a0,bad,a2')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('fail-parts', 2)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('fail-parts', 0, 'bad')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('fail-both', 2)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('fail-both', 0, 'bad0')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('fail-both', 1, 'bad1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('policy', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('policy', 0, 'bad,a1')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('stay', 2)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('stay', 0, 'bad')]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::topic('count', 1)]"/>
+    <set-payload value="#[output application/java --- java!com::example::probe::Broker::send('count', 0, 'bad,a1')]"/>
+  </munit:before-suite>
+  <munit:after-suite name="cleanup"><set-payload value="#[output application/java --- java!com::example::probe::Broker::stop()]"/></munit:after-suite>
+  <munit:test name="t-waiting-and-failing-holds-longer-than-the-polling-interval" timeOut="180000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('fail', 'a2')]"/>
+      <set-variable variableName="c" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('fail', '{0=3}')]"/>
+      <set-variable variableName="g" value="#[output application/java --- java!com::example::probe::Broker::gaps('fail')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.s]" expected="#['a0,bad,bad,bad,bad,bad,bad,a2']"/>
+      <munit-tools:assert-equals actual="#[vars.g]" expected="#['0,2,2,2,2,2,0']"/>
+      <munit-tools:assert-equals actual="#[vars.c]" expected="#['{0=3}']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-waiting-and-failing-lets-the-other-partition-work" timeOut="180000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-parts-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="b" value="#[output application/java --- java!com::example::probe::Broker::waitFor('fail-parts', 'bad')]"/>
+      <set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::send('fail-parts', 1, 'good')]"/>
+      <set-variable variableName="c" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('fail-parts', '{1=1}')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.c]" expected="#['{1=1}']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-two-failing-partitions-wait-one-after-the-other" timeOut="180000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="fail-both-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="c" value="#[output application/java --- java!com::example::probe::Broker::waitCommitted('fail-both', '{0=1, 1=1}')]"/>
+      <set-variable variableName="g" value="#[output application/java --- java!com::example::probe::Broker::gaps('fail-both')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.c]" expected="#['{0=1, 1=1}']"/>
+      <munit-tools:assert-equals actual="#[sizeOf((vars.g splitBy ',') filter ($ == '2'))]" expected="#[4]"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-a-redelivery-policy-counts-the-waits" timeOut="180000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="policy-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('policy', 'a1')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.s]" expected="#['bad,bad,bad,given up,a1']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-waiting-in-the-flow-stops-the-other-partition" timeOut="180000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="stay-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="b" value="#[output application/java --- java!com::example::probe::Broker::waitFor('stay', 'bad')]"/>
+      <set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::send('stay', 1, 'good')]"/>
+      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('stay', 'good')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.s]" expected="#['bad,bad,bad,bad,good']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-a-counter-in-an-object-store-counts-only-refusals" timeOut="180000">
+    <munit:enable-flow-sources><munit:enable-flow-source value="count-listener"/></munit:enable-flow-sources>
+    <munit:execution>
+      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('count', 'a1')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.s]" expected="#['bad,bad,bad,bad,bad,bad,dead letter,a1']"/>
+    </munit:validation>
+  </munit:test>
+  <munit:test name="t-until-successful-reads-its-delay-once" timeOut="180000">
+    <munit:execution>
+      <flow-ref name="delay"/>
+      <set-variable variableName="g" value="#[output application/java --- java!com::example::probe::Broker::gaps('delay')]"/>
+      <set-variable variableName="s" value="#[output application/java --- java!com::example::probe::Broker::waitFor('delay', '1000')]"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[vars.g]" expected="#['1,1,1']"/>
+      <munit-tools:assert-equals actual="#[vars.s]" expected="#['1000,1000,1000,1000']"/>
+    </munit:validation>
+  </munit:test>
+</mule>
