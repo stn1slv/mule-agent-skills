@@ -99,17 +99,17 @@ def _folders(folder: Path) -> list[Path]:
         return []
 
 
-def dependency_jars(project: Path) -> list[Path]:
+def dependency_jars(project: Path, without: tuple[str, ...] = ()) -> list[Path]:
     """The jars of the project's dependencies that are in the local Maven repository.
 
     Dependencies, versions and properties also come from parent POMs found next to the project or in the local
     repository. Only the local repository is read, never the network. For a dependency whose version cannot
-    be resolved, every local version of the artifact is returned.
+    be resolved, every local version of the artifact is returned. "without" names scopes to leave out, such as test.
     """
     repository = local_repository()
     chain = pom_chain(project / "pom.xml", repository)
     properties: dict[str, str] = {}
-    managed_raw: list[tuple[str, str, str]] = []  # (groupId, artifactId, version) as written, farthest POM first
+    managed_raw: list[tuple[str, str, str, str]] = []  # (groupId, artifactId, version, scope), farthest POM first
     dependencies: list[tuple[ET.Element, str]] = []
     for root in reversed(chain):  # the nearest POM wins
         ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
@@ -119,6 +119,7 @@ def dependency_jars(project: Path) -> list[Path]:
                 (dependency.findtext(f"{ns}groupId") or "").strip(),
                 (dependency.findtext(f"{ns}artifactId") or "").strip(),
                 (dependency.findtext(f"{ns}version") or "").strip(),
+                (dependency.findtext(f"{ns}scope") or "").strip(),
             )
             for dependency in root.findall(f"{ns}dependencyManagement/{ns}dependencies/{ns}dependency")
         )
@@ -138,15 +139,20 @@ def dependency_jars(project: Path) -> list[Path]:
         return text
 
     managed: dict[tuple[str, str], str] = {}
-    for group, artifact, version in managed_raw:
+    scopes: dict[tuple[str, str], str] = {}
+    for group, artifact, version, scope in managed_raw:
         if version:  # an entry without a version, such as one that only sets a scope, keeps the earlier version
             managed[(resolve(group), resolve(artifact))] = version
+        if scope:
+            scopes[(resolve(group), resolve(artifact))] = scope
     jars: list[Path] = []
     for dependency, ns in dependencies:
-        group, artifact, version, classifier = (
+        group, artifact, version, classifier, scope = (
             resolve((dependency.findtext(f"{ns}{name}") or "").strip())
-            for name in ("groupId", "artifactId", "version", "classifier")
+            for name in ("groupId", "artifactId", "version", "classifier", "scope")
         )
+        if resolve(scope or scopes.get((group, artifact), "")) in without:
+            continue
         version = version or resolve(managed.get((group, artifact), ""))
         if not (group and artifact) or "${" in group + artifact:
             continue
