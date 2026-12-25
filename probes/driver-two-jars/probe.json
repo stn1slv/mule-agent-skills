@@ -1,0 +1,9 @@
+{
+  "description": "Database connector 1.14.17 with Derby 10.16.1.1: with only derbytools as a <sharedLibrary>, the classes ClientDriver and EmbeddedDriver are found and the first query fails with \"No suitable driver found\", because derbyclient and derby are only dependencies.",
+  "claims": [
+    "skills/mule-project/scripts/project_check.py",
+    "skills/mule-project/references/pom-and-artifact.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

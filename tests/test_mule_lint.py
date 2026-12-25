@@ -2059,6 +2059,23 @@ def test_an_operator_beside_an_infix_call_is_an_error(project, expression, expec
 
 
 @pytest.mark.parametrize(
+    ("expression", "advice"),
+    [
+        ("vars.t match { case s if s contains 'a' and vars.ok -> 1 else -> 0 }", "((a contains b) and c), here"),
+        ("vars.n match { case is Number if $ mod 2 == 1 -> 1 else -> 0 }", "((a mod b) == c), here"),
+        ("vars.t match { case s if vars.ok and s contains '->' -> 1 else -> 0 }", "(a and (b contains c)), here"),
+        ("vars.t match { case s -> s contains 'a' and vars.ok else -> 0 }", ": (a contains b) and c."),
+        ("vars.t match { case s if vars.ok -> if (s contains 'a' and vars.ok) 1 else 2 else -> 0 }", ") and c."),
+    ],
+)
+def test_the_guard_of_a_case_needs_parentheses_around_the_whole_condition(project, expression, advice):
+    config(project, f'<flow name="f">\n<set-payload value="#[{expression.replace(">", "&gt;")}]"/>\n</flow>')
+    [finding] = findings(project, "infix-precedence")
+    assert advice in finding["message"]
+    assert ("guard of a case" in finding["message"]) == ("here" in advice)
+
+
+@pytest.mark.parametrize(
     "expression",
     [
         "vars.ok and (vars.t matches /a.*/)",

@@ -1532,11 +1532,12 @@ def test_a_deployment_section_repeated_in_profiles_is_one_warning(tmp_path):
 
 DB_NS = 'xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"'
 DRIVER = "org.example.net.jdbc.Driver"
+GROUP = ("org.example.db", "org.apache.derby")
 
 
 def library(repository: Path, artifact: str, *entries: str, needs: str = "") -> None:
-    """A library of the group org.example.db with its POM in the local Maven repository."""
-    folder = repository / "org/example/db" / artifact / "1.0.0"
+    """A library of the group org.example.db with its POM in the local Maven repository, or of Derby."""
+    folder = repository / GROUP[artifact.startswith("derby")].replace(".", "/") / artifact / "1.0.0"
     folder.mkdir(parents=True)
     with zipfile.ZipFile(folder / f"{artifact}-1.0.0.jar", "w") as jar:
         for entry in entries:
@@ -1549,7 +1550,8 @@ def library(repository: Path, artifact: str, *entries: str, needs: str = "") -> 
 
 
 def coordinates(element: str, artifact: str, more: str = "") -> str:
-    return f"<{element}><groupId>org.example.db</groupId><artifactId>{artifact}</artifactId>{more}</{element}>"
+    group = GROUP[artifact.startswith("derby")]
+    return f"<{element}><groupId>{group}</groupId><artifactId>{artifact}</artifactId>{more}</{element}>"
 
 
 def driver_findings(
@@ -1561,13 +1563,17 @@ def driver_findings(
     connection: str = f'<db:generic-connection url="${{db.url}}" driverClassName="{DRIVER}"/>',
     more: str = "",
 ) -> list[dict[str, Any]]:
-    """Findings for a project whose local repository holds db-client, db-tools (the driver class) and db-all, which
-    depends on db-tools."""
+    """Findings for a project whose local repository holds db-client, db-tools (the driver class), db-all, which
+    depends on db-tools, and three jars of Derby with db-derby, which depends on derbyclient."""
     repository = tmp_path / "repository"
     library(repository, "db-client", "org/example/net/client/Driver.class")
     library(repository, "db-tools", DRIVER.replace(".", "/") + ".class", "com/mysql/cj/jdbc/Driver.class")
     library(repository, "db-all", needs=coordinates("dependency", "db-tools", "<version>1.0.0</version>"))
     library(repository, "db-lost", needs=coordinates("dependency", "db-elsewhere", "<version>1.0.0</version>"))
+    library(repository, "derby", "org/apache/derby/iapi/jdbc/AutoloadedDriver.class")
+    library(repository, "derbyclient", "org/apache/derby/client/ClientAutoloadedDriver.class")
+    library(repository, "derbytools", *(f"org/apache/derby/jdbc/{n}Driver.class" for n in ("Client", "Embedded")))
+    library(repository, "db-derby", needs=coordinates("dependency", "derbyclient", "<version>1.0.0</version>"))
     monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
     listed = "".join(coordinates("sharedLibrary", name) for name in shared)
     pom = (
@@ -1593,7 +1599,6 @@ def driver_findings(
         (["db-client"], ["db-client"], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
         (["db-client"], [], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
         (["db-client", "db-tools"], ["db-client"], "db-tools holds it. List <sharedLibrary><groupId>org.example.db"),
-        (["db-client", "db-tools"], [], "List db-client too: a driver in several jars needs each of them"),
         (["db-tools@test"], [], "has the scope test, so it is not in the packaged application. "),
         (["db-tools@test"], ["db-tools"], "Remove that scope from its <dependency>, and list <sharedLibrary>"),
     ],
@@ -1647,7 +1652,32 @@ def test_the_driver_of_a_typed_connection_is_checked_and_an_unknown_one_is_not(
 )
 def test_a_jar_that_is_listed_or_not_packaged_is_not_named_too(tmp_path, monkeypatch, needs, shared):
     [finding] = driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared)
-    assert "too: a driver in several jars" not in finding["message"]
+    assert "db-client</artifactId>" not in finding["message"]
+    assert "in the same way" not in finding["message"]
+
+
+@pytest.mark.parametrize(
+    ("driver", "needs", "shared", "expected"),
+    [
+        ("Client", ["derbyclient", "derbytools"], ["derbytools"], 'driver found"); '),
+        ("Client", ["derbyclient", "derbytools"], ["derbytools"], " List <sharedLibrary>"),
+        ("Embedded", ["derby", "derbytools"], ["derbytools"], "the rest of this driver is in derby, which"),
+        ("Embedded", ["derbytools"], ["derbytools"], "operation fails; a test"),
+        ("Embedded", ["derbytools"], ["derbytools"], "Add it as a <dependency>, and list <sharedLibrary>"),
+        ("Client", ["derbyclient", "derbytools"], ["derbyclient"], "derbytools holds it. List"),
+        ("Client", ["derbyclient", "derbytools"], [], "This driver needs derbyclient in the same way"),
+        ("Client", ["derbyclient", "derbytools"], ["derbyclient", "derbytools"], None),
+        ("Client", ["derbyclient", "derbytools", "derby"], ["derbyclient", "derbytools"], None),
+        ("Embedded", ["derby", "derbytools"], ["derby", "derbytools"], None),
+        ("Client", ["db-derby", "derbytools"], ["db-derby", "derbytools"], None),
+        ("Client", ["derbyclient@provided", "derbytools"], ["derbytools"], None),
+    ],
+)
+def test_a_derby_driver_needs_two_jars(tmp_path, monkeypatch, driver, needs, shared, expected):
+    connection = f'<db:generic-connection url="u" driverClassName="org.apache.derby.jdbc.{driver}Driver"/>'
+    found = driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared, connection=connection)
+    assert len(found) == (expected is not None)
+    assert not found or expected in found[0]["message"]
 
 
 @pytest.mark.parametrize("shared", [["db-tools"], ["db-all"]])
