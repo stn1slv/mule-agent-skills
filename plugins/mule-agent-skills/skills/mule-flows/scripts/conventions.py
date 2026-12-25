@@ -21,7 +21,8 @@ team file does not set. "detected" names each one with its evidence:
 
 Every section of the team file may have guides: a list of documents of the team,
 as paths below the folder of the team file. "guides" gives their full paths, and
-"warnings" names each one that is missing.
+"warnings" names each one that is missing. When a guide lies outside the project, an
+agent may not be allowed to open it: "guides_note" then says what to do.
 
 Exit codes: 0 success, 2 usage error (including a missing project directory),
 3 invalid conventions file.
@@ -504,6 +505,19 @@ def patterns(project: Path, suite_dir: str) -> dict[str, tuple[str, str]]:
     return found
 
 
+def _guides_note(guides: dict[str, list[str]], project: Path) -> dict[str, str]:
+    """What to do with a guide outside the project, where a coding agent often needs a permission to read."""
+    root = project.resolve()
+    outside = [guide for paths in guides.values() for guide in paths if root not in Path(guide).parents]
+    if not outside:
+        return {}
+    return {
+        "guides_note": f"Outside the project folder: {', '.join(dict.fromkeys(outside))}. If you are refused when you "
+        "open one, ask the user for access. If nobody can answer, go on, do not read it in another way, and begin your "
+        "final answer with the path of each guide that you did not read: the team's rules in it were not applied."
+    }
+
+
 def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]:
     """Return the effective conventions for a project directory, with their origin."""
     team_path = find_team_file(project)
@@ -523,6 +537,7 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
     return {
         "team_file": str(team_path) if team_path else None,
         "guides": guides,
+        **_guides_note(guides, project),
         "warnings": warnings,
         "team_keys": team_keys,
         "detected": detected,
