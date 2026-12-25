@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:kafka="http://www.mulesoft.org/schema/mule/kafka"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/kafka/current/mule-kafka.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+  <os:object-store name="refusals" persistent="true"/>
+  <sub-flow name="wait">
+    <try>
+      <until-successful maxRetries="1" millisBetweenRetries="#[vars.waitMillis]">
+        <raise-error type="APP:WAIT"/>
+      </until-successful>
+      <error-handler><on-error-continue type="MULE:RETRY_EXHAUSTED" logException="false"/></error-handler>
+    </try>
+  </sub-flow>
+  <kafka:consumer-config name="fail">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.fail" autoOffsetReset="EARLIEST" maximumPollingInterval="6">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.fail"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="fail-listener">
+    <kafka:message-listener config-ref="fail"/>
+    <set-variable variableName="answer" value="#[output application/java --- java!com::example::probe::Broker::call('fail', payload as String {encoding: 'UTF-8'}, 5)]"/>
+    <choice><when expression="#[vars.answer == 'down']"><raise-error type="APP:TARGET_DOWN"/></when></choice>
+    <error-handler>
+      <on-error-propagate type="APP:TARGET_DOWN">
+        <set-variable variableName="waitMillis" value="#[2000]"/>
+        <flow-ref name="wait"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <kafka:consumer-config name="fail-parts">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.fail-parts" autoOffsetReset="EARLIEST" maximumPollingInterval="60">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.fail-parts"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="fail-parts-listener">
+    <kafka:message-listener config-ref="fail-parts"/>
+    <set-variable variableName="answer" value="#[output application/java --- java!com::example::probe::Broker::call('fail-parts', payload as String {encoding: 'UTF-8'}, 3)]"/>
+    <choice><when expression="#[vars.answer == 'down']"><raise-error type="APP:TARGET_DOWN"/></when></choice>
+    <error-handler>
+      <on-error-propagate type="APP:TARGET_DOWN">
+        <set-variable variableName="waitMillis" value="#[2000]"/>
+        <flow-ref name="wait"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <kafka:consumer-config name="fail-both">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.fail-both" autoOffsetReset="EARLIEST" maximumPollingInterval="60">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.fail-both"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="fail-both-listener">
+    <kafka:message-listener config-ref="fail-both"/>
+    <set-variable variableName="answer" value="#[output application/java --- java!com::example::probe::Broker::call('fail-both', payload as String {encoding: 'UTF-8'}, 2)]"/>
+    <choice><when expression="#[vars.answer == 'down']"><raise-error type="APP:TARGET_DOWN"/></when></choice>
+    <error-handler>
+      <on-error-propagate type="APP:TARGET_DOWN">
+        <set-variable variableName="waitMillis" value="#[2000]"/>
+        <flow-ref name="wait"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <kafka:consumer-config name="policy">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.policy" autoOffsetReset="EARLIEST" maximumPollingInterval="60">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.policy"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="policy-listener">
+    <kafka:message-listener config-ref="policy"><redelivery-policy maxRedeliveryCount="2" idExpression="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/></kafka:message-listener>
+    <set-variable variableName="answer" value="#[output application/java --- java!com::example::probe::Broker::call('policy', payload as String {encoding: 'UTF-8'}, 5)]"/>
+    <choice><when expression="#[vars.answer == 'down']"><raise-error type="APP:TARGET_DOWN"/></when></choice>
+    <error-handler>
+      <on-error-continue type="REDELIVERY_EXHAUSTED" logException="false">
+        <set-variable variableName="x" value="#[output application/java --- java!com::example::probe::Broker::note('policy', 'given up')]"/>
+      </on-error-continue>
+      <on-error-propagate type="APP:TARGET_DOWN">
+        <set-variable variableName="waitMillis" value="#[1000]"/>
+        <flow-ref name="wait"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <kafka:consumer-config name="stay">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.stay" autoOffsetReset="EARLIEST" maximumPollingInterval="60">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.stay"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="stay-listener">
+    <kafka:message-listener config-ref="stay"/>
+    <until-successful maxRetries="1000" millisBetweenRetries="2000">
+      <set-variable variableName="answer" value="#[output application/java --- java!com::example::probe::Broker::call('stay', payload as String {encoding: 'UTF-8'}, 3)]"/>
+      <choice><when expression="#[vars.answer == 'down']"><raise-error type="APP:TARGET_DOWN"/></when></choice>
+    </until-successful>
+  </flow>
+  <kafka:consumer-config name="count">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.count" autoOffsetReset="EARLIEST" maximumPollingInterval="60">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.count"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="count-listener">
+    <kafka:message-listener config-ref="count"/>
+    <set-variable variableName="recordId" value="#[attributes.topic ++ '-' ++ attributes.partition ++ '-' ++ attributes.offset]"/>
+    <set-variable variableName="answer" value="#[output application/java --- java!com::example::probe::Broker::refuse('count', payload as String {encoding: 'UTF-8'})]"/>
+    <choice><when expression="#[vars.answer == 'down']"><raise-error type="APP:TARGET_DOWN"/></when></choice>
+    <choice>
+      <when expression="#[vars.answer == 'refused']">
+        <os:retrieve objectStore="refusals" key="#[vars.recordId]" target="before"><os:default-value>#[0]</os:default-value></os:retrieve>
+        <choice>
+          <when expression="#[vars.before &lt; 2]">
+            <os:store objectStore="refusals" key="#[vars.recordId]"><os:value>#[vars.before + 1]</os:value></os:store>
+            <raise-error type="APP:TARGET_DOWN"/>
+          </when>
+          <otherwise>
+            <set-variable variableName="x" value="#[output application/java --- java!com::example::probe::Broker::note('count', 'dead letter')]"/>
+            <os:remove objectStore="refusals" key="#[vars.recordId]"/>
+          </otherwise>
+        </choice>
+      </when>
+    </choice>
+    <error-handler>
+      <on-error-propagate type="APP:TARGET_DOWN">
+        <set-variable variableName="waitMillis" value="#[1000]"/>
+        <flow-ref name="wait"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="remove-missing">
+    <os:remove objectStore="refusals" key="never-stored"/>
+  </flow>
+  <flow name="delay">
+    <try>
+      <until-successful maxRetries="3" millisBetweenRetries="#[java!com::example::probe::Broker::delay('delay')]">
+        <set-variable variableName="x" value="#[output application/java --- java!com::example::probe::Broker::note('delay', vars.seen default 'new')]"/>
+        <set-variable variableName="seen" value="old"/>
+        <raise-error type="APP:TARGET_DOWN"/>
+      </until-successful>
+      <error-handler><on-error-continue type="MULE:RETRY_EXHAUSTED" logException="false"/></error-handler>
+    </try>
+  </flow>
+</mule>
