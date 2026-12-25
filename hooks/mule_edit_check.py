@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from mule_lint import Finding
+    from mule_config import Finding
 
 SWITCH = "MULE_AGENT_SKILLS_EDIT_CHECK"
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "mule-flows" / "scripts"

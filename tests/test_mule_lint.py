@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import mule_config
 import mule_lint
 import project_files
 import pytest
@@ -274,7 +275,7 @@ def test_an_unreadable_import_does_not_change_the_keys(project):
     ],
 )
 def test_a_jar_entry_never_leaves_the_library_folder(tmp_path, entry, inside):
-    target = mule_lint._library_target(tmp_path, entry)
+    target = mule_config._library_target(tmp_path, entry)
     assert (target is not None) is inside
     if target is not None:
         assert target.is_relative_to(tmp_path.resolve())
@@ -2998,7 +2999,7 @@ def test_a_finding_names_the_path_of_a_reference_that_is_installed(project, tmp_
     page = tmp_path / "skills" / "mule-flows" / "references" / "error-handling.md"
     page.parent.mkdir(parents=True)
     page.write_text("x", encoding="utf-8")
-    finding = mule_lint.Finding("c", "warning", "Text.", rule="retry-unfiltered")
+    finding = mule_config.Finding("c", "warning", "Text.", rule="retry-unfiltered")
     monkeypatch.setattr(mule_lint, "SKILLS", tmp_path / "skills")
     mule_lint.point_to_references([finding])
     assert finding.message == f"Text. See {page}."
