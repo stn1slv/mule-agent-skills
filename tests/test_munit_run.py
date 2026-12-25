@@ -1286,6 +1286,25 @@ def test_a_test_error_points_past_a_known_warning(project, monkeypatch):
     assert munit_run._test_location(project, None, only_warning) == ("src/main/mule/orders.xml", 9)
 
 
+@pytest.mark.parametrize(
+    ("version", "status", "java"), [("4.4.0-20250530", "environment", True), ("4.6.25", "failed", False)]
+)
+def test_an_old_runtime_that_runs_no_test_is_named(project, monkeypatch, version, status, java):
+    fake_maven(monkeypatch, fixture("old-runtime.log").replace("4.4.0-20250530", version), 1)
+    result = run(project)
+    [finding] = result["findings"]
+    assert result["status"] == status
+    assert f"MUnit ran no test on Mule {version} and named no cause" in finding["message"]
+    assert ("runs on Java 17 only from 4.6" in finding["message"]) is java
+
+
+def test_no_test_on_a_supported_runtime_blames_no_version(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("old-runtime.log").replace("4.4.0-20250530", "4.9.22"), 1)
+    [finding] = run(project)["findings"]
+    assert "These skills are made for" not in finding["message"]
+    assert "No tests were executed" in finding["message"]
+
+
 def test_a_bare_suite_name_that_finds_nothing_explains_the_path(project, monkeypatch):
     fake_maven(monkeypatch, fixture("no-suites-found.log"), 1)
     result = run(project, test="cov-b-suite.xml")

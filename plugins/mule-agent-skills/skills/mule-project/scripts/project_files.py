@@ -80,6 +80,45 @@ def pom_chain(pom: Path, repository: Path) -> list[ET.Element]:
     return pom_walk(pom, repository)[0]
 
 
+def version_numbers(version: str) -> tuple[int, ...] | None:
+    """(4, 9, 0) for 4.9.0, 4.9.0-20250530 and 4.9.0:1e-java17, the form of CloudHub 2.0 and Runtime Fabric."""
+    match = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-:].*)?", version.strip())
+    return tuple(int(part or 0) for part in match.groups()) if match else None
+
+
+def runtime_versions(project: Path) -> dict[str, str]:
+    """The Mule versions that the POM or its parents set, by element: runtimeVersion of the MUnit plugin (the tests)
+    and muleVersion of a deployment section of the mule-maven-plugin. The nearest POM wins, also for a property.
+    Profiles are not read, and a value that no POM resolves is left out."""
+    chain = pom_chain(project / "pom.xml", local_repository())
+    properties: dict[str, str] = {}
+    values: dict[str, str] = {}
+    for root in chain:
+        ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
+        for item in root.findall(f"{ns}properties/*"):
+            if isinstance(item.tag, str):
+                properties.setdefault(item.tag[len(ns) :], (item.text or "").strip())
+        for path in ("plugins", f"pluginManagement/{ns}plugins"):
+            for plugin in root.findall(f"{ns}build/{ns}{path}/{ns}plugin"):
+                configuration = plugin.find(f"{ns}configuration")
+                name = (plugin.findtext(f"{ns}artifactId") or "").strip()
+                found = []
+                if configuration is not None and name == "munit-maven-plugin":
+                    found = [("runtimeVersion", configuration.findtext(f"{ns}runtimeVersion"))]
+                elif configuration is not None and name == "mule-maven-plugin":
+                    sections = [s for s in configuration if isinstance(s.tag, str) and s.tag.endswith("Deployment")]
+                    found = [("muleVersion", section.findtext(f"{ns}muleVersion")) for section in sections]
+                for element, value in found:
+                    if value and value.strip():
+                        values.setdefault(element, value.strip())
+    for _ in range(5):  # a property may name another property
+        values = {
+            key: re.sub(r"\$\{([^}]+)\}", lambda m: properties.get(m.group(1), m.group(0)), value)
+            for key, value in values.items()
+        }
+    return {key: value for key, value in values.items() if version_numbers(value)}
+
+
 def missing_parent(project: Path) -> str | None:
     """groupId:artifactId:version of a parent POM that is neither next to the project nor in the local Maven
     repository; None when every parent was found, or the walk stopped for another reason (a cycle, 10 levels,
