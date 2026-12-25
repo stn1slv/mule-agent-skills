@@ -306,6 +306,12 @@ cheap to find before Maven runs:
   Warning: the first attempt reads the value, and the next one sends it empty,
   without an error (measured as above).
 
+- ``json-text``: an ``http:body``, ``kafka:message``, ``file:content``,
+  ``vm:content`` or ``set-payload`` that is only ``write(...,
+  "application/json")`` without an ``output`` directive. Error, and a warning
+  for ``set-payload``: Mule writes the text as JSON once more, so the receiver
+  gets a JSON string in quotes instead of the object (measured on Mule 4.9.22).
+
 - ``event-before-spy``: a ``munit:set-event`` with a payload or attributes
   stands before a ``munit-tools:spy`` of the same test, with no step that uses
   the event in between. Warning: the spy sets the payload and the attributes to
@@ -374,6 +380,8 @@ EE = "http://www.mulesoft.org/schema/mule/ee/core"
 SECURE = "http://www.mulesoft.org/schema/mule/secure-properties"
 HTTP = "http://www.mulesoft.org/schema/mule/http"
 KAFKA = "http://www.mulesoft.org/schema/mule/kafka"
+FILE = "http://www.mulesoft.org/schema/mule/file"
+VM = "http://www.mulesoft.org/schema/mule/vm"
 VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 GATEWAY = "http://www.mulesoft.org/schema/mule/api-gateway"
 OAUTH = "http://www.mulesoft.org/schema/mule/oauth"
@@ -397,6 +405,15 @@ KAFKA_REFERENCE_ATTRIBUTES = {
 # Properties of the Kafka client for which the connector needs its own classes, and those of the client itself.
 KAFKA_SERIALIZERS = {"key.deserializer", "key.serializer", "value.serializer"}
 KAFKA_CLIENT_CLASSES = "org.apache.kafka.common.serialization."
+# Elements whose text is sent or stored as it is written, with the operation or source they belong to.
+SENT_CONTENT = {
+    (HTTP, "body"): "http:body",
+    (KAFKA, "message"): "kafka:message",
+    (FILE, "content"): "file:content",
+    (VM, "content"): "vm:content",
+}
+OUTPUT_DIRECTIVE = re.compile(r"\boutput\s+[\w*]+/")
+WRITE_CALL = re.compile(r"\s*write\s*\(")
 # The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
 # the field of the map that holds it.
 BINARY_FORMAT = re.compile(r"\bas\s+Binary\s*\{[^{}]*\}")
@@ -642,6 +659,8 @@ class ConfigFile:
     kafka_consumers: dict[str, tuple[str | None, str | None]] = field(default_factory=dict)
     # Per flow with a Kafka listener: (flow, config-ref, maximumPollingInterval, its unit, line) of the listener
     kafka_sources: list[tuple[str, str, str | None, str | None, int]] = field(default_factory=list)
+    # Per value that is only a write() to JSON without an output directive: (element, line)
+    json_texts: list[tuple[str, int]] = field(default_factory=list)
     # Per kafka:additional-property that names a class of the Kafka client: (key, class, line)
     kafka_serializers: list[tuple[str, str, int]] = field(default_factory=list)
     # Per value that a retried kafka:publish sends only once: (headers or key, variable, line)
@@ -735,6 +754,31 @@ class _SchemaReader:
 
     def _add(self, subject: str, problem: str, fix: str, line: int) -> None:
         self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
+
+
+def _json_text_only(expression: str) -> bool:
+    """Whether the expression is nothing but write(..., "application/json") and names no output: Mule then writes the
+    JSON text once more, as a JSON string."""
+    script = expression.strip()
+    if not (script.startswith("#[") and script.endswith("]")):
+        return False
+    script = script[2:-1]
+    masked = _mask(script)
+    header, separator, body = masked.rpartition("---")
+    call = WRITE_CALL.match(body)
+    if OUTPUT_DIRECTIVE.search(header) or not call:
+        return False
+    first = len(header) + len(separator)
+    depth, start, arguments = 1, call.end(), []
+    for index in range(call.end(), len(body)):
+        character = body[index]
+        depth += (character in "([{") - (character in ")]}")
+        if (character == "," and depth == 1) or depth == 0:
+            arguments.append(script[first + start : first + index].strip())
+            start = index + 1
+        if depth == 0:  # the call must end where the script ends
+            return not body[start:].strip() and arguments[1:2] in (["'application/json'"], ['"application/json"'])
+    return False
 
 
 class _KafkaReader:
@@ -948,6 +992,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         depth += 1
         schema.start(uri, local, attributes, line)
         kafka.start(uri, local, attributes, line)
+        if (uri, local) == (CORE, "set-payload") and _json_text_only(attributes.get("value", "")):
+            config.json_texts.append(("set-payload", line))
         if uri == KAFKA and local == "additional-property" and attributes.get("key", "").strip() in KAFKA_SERIALIZERS:
             chosen = attributes.get("value", "").strip()
             if chosen.startswith(KAFKA_CLIENT_CLASSES):
@@ -1161,7 +1207,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             if calls and not bounded:
                 config.unbounded_parallel.append(line)
         first, body = starts.pop(), "".join(bodies.pop())
-        kafka.end(*tag.rpartition(SEPARATOR)[::2], body)
+        uri, _, local = tag.rpartition(SEPARATOR)
+        kafka.end(uri, local, body)
+        if (uri, local) in SENT_CONTENT and first is not None and _json_text_only(body):
+            config.json_texts.append((SENT_CONTENT[(uri, local)], first))
         if tag == DB + SEPARATOR + "sql" and first is not None and body.strip():
             config.sql_texts.append((body, first))
         if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
@@ -2313,6 +2362,26 @@ def check_error_mappings(configs: list[ConfigFile]) -> list[Finding]:
     return findings
 
 
+def check_json_texts(configs: list[ConfigFile]) -> list[Finding]:
+    """A value to send that is only write(..., "application/json"), so the receiver gets a JSON string."""
+    findings = []
+    for config in configs:
+        for element, line in config.json_texts:
+            sent = element != "set-payload"
+            message = (
+                f"{element} holds only write(..., 'application/json') and no output directive. Mule writes that text "
+                'as JSON once more: a JSON string in quotes is sent, such as "{\\"id\\": 1}", not the object (measured '
+                f"on Mule 4.9.22){'' if sent else ', also in the response of an http:listener'}. A test that mocks the "
+                "receiver does not show it. Give the value itself: #[output application/json --- payload]."
+            )
+            findings.append(
+                Finding(
+                    CHECK, "error" if sent else "warning", message, config.path, line, rule="json-text", subject=element
+                )
+            )
+    return findings
+
+
 def team_error_namespaces(project: Path) -> set[str] | None:
     """errors.custom-namespace in upper case, only when the team's conventions file sets it."""
     try:
@@ -3264,6 +3333,7 @@ RULE_REFERENCES = {
     "kafka-poll-timeout": ("mule-flows", "kafka.md"),
     "http-timeout": ("mule-flows", "http-and-apikit.md"),
     "error-mapping-any": ("mule-flows", "error-handling.md"),
+    "json-text": ("mule-flows", "flows-and-properties.md"),
     "error-mapping-lost": ("mule-flows", "error-handling.md"),
     "error-type-case": ("mule-flows", "error-handling.md"),
     "error-namespace": ("mule-flows", "error-handling.md"),
@@ -3356,6 +3426,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
     findings += check_lost_events(suites)
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
+    findings += check_json_texts(configs)
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
     findings += check_refresh_rules(configs)

@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:file="http://www.mulesoft.org/schema/mule/file" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:vm="http://www.mulesoft.org/schema/mule/vm"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/file http://www.mulesoft.org/schema/mule/file/current/mule-file.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd">
+  <http:listener-config name="listener"><http:listener-connection host="localhost" port="${p}"/></http:listener-config>
+  <http:request-config name="requests"><http:request-connection host="localhost" port="${p}"/></http:request-config>
+  <vm:config name="queues"><vm:queues><vm:queue queueName="q"/></vm:queues></vm:config>
+  <flow name="echo">
+    <http:listener config-ref="listener" path="/echo" outputMimeType="text/plain"/>
+    <set-payload value="#[output text/plain --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+  </flow>
+  <flow name="http-json-of-json">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[write(payload, 'application/json', {indent: false})]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="http-text-output">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[output text/plain --- write(payload, 'application/json', {indent: false})]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="http-java-output">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[output application/java --- write(payload, 'application/json', {indent: false})]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="http-json-output">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[output application/json indent=false --- payload]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="http-xml">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[write({r: payload}, 'application/xml')]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="http-java-input">
+    <set-payload value="#[output application/java --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="POST" path="/echo" outputMimeType="text/plain"><http:body><![CDATA[#[write(payload, 'application/json', {indent: false})]]]></http:body></http:request>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="file-json-of-json">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <file:write path="${java.io.tmpdir}/mas-probe-json-of-json.txt"><file:content><![CDATA[#[write(payload, 'application/json', {indent: false})]]]></file:content></file:write>
+      <file:read path="${java.io.tmpdir}/mas-probe-json-of-json.txt" outputMimeType="text/plain"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <file:delete path="${java.io.tmpdir}/mas-probe-json-of-json.txt"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="vm-json-of-json">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <vm:publish config-ref="queues" queueName="q"><vm:content><![CDATA[#[write(payload, 'application/json', {indent: false})]]]></vm:content></vm:publish>
+      <vm:consume config-ref="queues" queueName="q"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="serve-body-json-of-json">
+    <http:listener config-ref="listener" path="/body-json-of-json"><http:response><http:body><![CDATA[#[write(payload, 'application/json', {indent: false})]]]></http:body></http:response></http:listener>
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+  </flow>
+  <flow name="response-body-json-of-json">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="GET" path="/body-json-of-json" outputMimeType="text/plain"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="file-json-output">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <file:write path="${java.io.tmpdir}/mas-probe-json-output.txt"><file:content><![CDATA[#[output application/json indent=false --- payload]]]></file:content></file:write>
+      <file:read path="${java.io.tmpdir}/mas-probe-json-output.txt" outputMimeType="text/plain"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <file:delete path="${java.io.tmpdir}/mas-probe-json-output.txt"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="vm-json-output">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <vm:publish config-ref="queues" queueName="q"><vm:content><![CDATA[#[output application/json indent=false --- payload]]]></vm:content></vm:publish>
+      <vm:consume config-ref="queues" queueName="q"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="serve-body-json-output">
+    <http:listener config-ref="listener" path="/body-json-output"><http:response><http:body><![CDATA[#[output application/json indent=false --- payload]]]></http:body></http:response></http:listener>
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+  </flow>
+  <flow name="response-body-json-output">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="GET" path="/body-json-output" outputMimeType="text/plain"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="serve-payload-plain">
+    <http:listener config-ref="listener" path="/payload-plain"/>
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <set-payload value="#[write(payload, 'application/json', {indent: false})]"/>
+  </flow>
+  <flow name="response-payload-plain">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="GET" path="/payload-plain" outputMimeType="text/plain"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+  <flow name="serve-payload-mime">
+    <http:listener config-ref="listener" path="/payload-mime"/>
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <set-payload value="#[write(payload, 'application/json', {indent: false})]" mimeType="application/json"/>
+  </flow>
+  <flow name="response-payload-mime">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <try>
+      <http:request config-ref="requests" method="GET" path="/payload-mime" outputMimeType="text/plain"/>
+      <set-payload value="#[output application/java --- payload.^raw as String {encoding: 'UTF-8'}]"/>
+      <error-handler><on-error-continue logException="false"><set-payload value="#[output application/java --- error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler>
+    </try>
+  </flow>
+</mule>

@@ -139,6 +139,12 @@ http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/ka
       <kafka:headers>#[output application/java --- {'x-a': 'A'}]</kafka:headers>
     </kafka:publish>
   </flow>
+  <flow name="publish-json-text">
+    <set-payload value="#[output application/json --- {a: 1}]"/>
+    <kafka:publish config-ref="producer" topic="${kafka.prefix}.json-text" key="k">
+      <kafka:message>#[write(payload, 'application/json', {indent: false})]</kafka:message>
+    </kafka:publish>
+  </flow>
   <flow name="publish-retry">
     <set-variable variableName="h" value="#[output application/java --- {'x-a': 'A' as Binary}]"/>
     <set-variable variableName="m" value="#[%dw 2.0 import repeat from dw::core::Strings output application/java --- repeat('x', 600)]"/>
@@ -261,5 +267,23 @@ http://www.mulesoft.org/schema/mule/kafka http://www.mulesoft.org/schema/mule/ka
       <kafka:message>#[payload]</kafka:message>
       <kafka:headers>#[attributes.headers]</kafka:headers>
     </kafka:publish>
+  </flow>
+  <kafka:consumer-config name="forward-retry">
+    <kafka:consumer-plaintext-connection groupId="${kafka.prefix}.forward-retry" autoOffsetReset="EARLIEST">
+      <kafka:bootstrap-servers><kafka:bootstrap-server value="${kafka.bootstrap}"/></kafka:bootstrap-servers>
+      <kafka:topic-patterns><kafka:topic-pattern value="${kafka.prefix}.forward-retry"/></kafka:topic-patterns>
+    </kafka:consumer-plaintext-connection>
+  </kafka:consumer-config>
+  <flow name="forward-retry-listener">
+    <kafka:message-listener config-ref="forward-retry"/>
+    <set-variable variableName="k" value="#[attributes.key]"/>
+    <set-variable variableName="m" value="#[%dw 2.0 import repeat from dw::core::Strings output application/java --- repeat('x', 600)]"/>
+    <until-successful maxRetries="3" millisBetweenRetries="100">
+      <set-variable variableName="n" value="#[output application/java --- java!com::example::probe::Broker::attempt('forward-retry-out')]"/>
+      <kafka:publish target="done" config-ref="producer" topic="${kafka.prefix}.forward-retry-out" key="#[vars.k]">
+        <kafka:message>#[vars.m]</kafka:message>
+        <kafka:headers>#[output application/java --- {'x-a': 'A'}]</kafka:headers>
+      </kafka:publish>
+    </until-successful>
   </flow>
 </mule>

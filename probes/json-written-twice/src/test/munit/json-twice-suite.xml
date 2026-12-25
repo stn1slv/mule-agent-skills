@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="json-twice-suite"/>
+  <munit:test name="t-http-json-of-json">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-json-of-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-text-output">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-text-output"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;a&quot;: 1}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-java-output">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-java-output"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;a&quot;: 1}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-json-output">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-json-output"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;a&quot;: 1}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-xml">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-xml"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['MULE:EXPRESSION']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-http-java-input">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-java-input"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-file-json-of-json">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="file-json-of-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-vm-json-of-json">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="vm-json-of-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-response-body-json-of-json">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-body-json-of-json"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="response-body-json-of-json"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-file-json-output">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="file-json-output"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;a&quot;: 1}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-vm-json-output">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="vm-json-output"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;a&quot;: 1}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-response-body-json-output">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-body-json-output"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="response-body-json-output"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['{&quot;a&quot;: 1}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-response-payload-plain">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-payload-plain"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="response-payload-plain"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-response-payload-mime">
+    <munit:enable-flow-sources><munit:enable-flow-source value="serve-payload-mime"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="response-payload-mime"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
+</mule>
