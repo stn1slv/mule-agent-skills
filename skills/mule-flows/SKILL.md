@@ -21,16 +21,18 @@ When the task also reaches DataWeave scripts (`mule-dataweave`), MUnit tests (`m
 
 ## Step 1: Load the conventions
 
+Skip this when its output for this project is still in your context, from any skill, and the team file is unchanged.
+
 ```
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The output holds the conventions: the defaults of this skill, changed by what the script reads from the application (`detected`) and by the team file `mule-conventions.yaml` of the project root, or else of its parent folder (`team_file`).
+The output holds the defaults, changed by the application's own patterns (`detected`) and by the team file `mule-conventions.yaml` of the project root, or else of its parent folder (`team_file`).
 
 - **Read the team's documents before you write:** every file in `guides` for the sections you work on. Report `warnings` in your answer.
 - `team_keys` lists what the team file set. It wins over the project's patterns, which win over the defaults.
 - `must` rules are hard limits. `should` rules apply unless the user or the application clearly differs. `disabled_rules` are off.
-- Exit code 3: the team file is invalid. Report the error and stop; do not guess.
+- Exit code 3: the team file is invalid. Report the error and stop.
 
 What the settings mean: [conventions.md](references/conventions.md).
 
@@ -42,8 +44,8 @@ Read `pom.xml` (connector versions, MUnit configuration, system properties for t
 - Keep the names the project uses. Flow names that an APIkit router or a test refers to must not change.
 - The first `doc:name` in a file needs `xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"` on `<mule>`.
 - Change `pom.xml`, `mule-artifact.json`, the API specification and existing tests only when the task asks for it.
-- When `src/test/munit` has tests, run them now with the MUnit check of Step 4, before you change any file and before any `dw_run.py` call. Note which tests pass. A test that passes here and fails later shows a break that your change caused. When some tests fail already, or the run cannot finish, note that, go on, and report it in your answer; fix those failures only when the task asks for it.
-- In an existing application, run the lint of Step 4 now too and note its errors, for the same reason.
+- When `src/test/munit` has tests, run them now with the MUnit check of Step 4, before you change any file and before any `dw_run.py` call. Note which tests pass. A test that passes here and fails later was broken by your change. When some tests fail already, or the run cannot finish, note that, go on, and report it in your answer; fix those failures only when the task asks for it.
+- In an existing application, run the lint of Step 4 now too and note its errors.
 - When the user asks you to record first what a flow does today, load the `mule-munit` skill, if it is installed, read its `references/existing-behaviour.md`, and finish that recording before you change the flow. This also holds when the project has no tests yet. Without such a request, do not record; propose it when you plan a larger rework of a flow that no test covers. After a small change in such a flow, say in your answer that no test covers it.
 
 ## Step 3: Write the change
