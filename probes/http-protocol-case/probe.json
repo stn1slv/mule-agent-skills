@@ -1,0 +1,8 @@
+{
+  "description": "Mule 4.9.22, HTTP connector 1.11.1: protocol=\"${proto}\" with the value http passes the schema and stops the start; munit_run.py must name the value and the type.",
+  "claims": ["skills/mule-flows/references/http-and-apikit.md", "shared/scripts/mule_lint.py", "shared/scripts/munit_run.py"],
+  "check": "munit",
+  "options": ["--check-all-flows"],
+  "status": "failed",
+  "findings": ["Could not transform simple value 'http' to type 'Protocol'"]
+}

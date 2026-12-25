@@ -203,7 +203,7 @@ EE_SCHEMA = re.compile(
     r"Can't resolve (?P<url>http://www\.mulesoft\.org/schema/mule/(?P<module>batch|api-gateway)/\S+?\.xsd)"
 )
 KERNEL_PRODUCT = re.compile(r"Running MULE_CE |Product: MULE_CE,")
-PARAM_ERROR = re.compile(r"Exception thrown for param \S+ @ ")
+PARAM_ERROR = re.compile(r"Exception (?:thrown for param \S+ @|processing component request for) ")
 EXCEPTION_LINE = re.compile(r"^(?:[\w$]+\.)+[\w$]*(?:Exception|Error): (?P<text>\S.*)$")
 DEPLOYER_LOGGER = re.compile(r"org\.mule\.runtime\.module\.deployment\.\S*?DefaultMuleApplication$")
 # Mule lists every configuration problem of a failed start in one exception, one "[file.xml:N]: text" per line.
@@ -548,7 +548,7 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
         lines = [match.group("message").strip(), *output[match.end() :].lstrip("\r\n").splitlines()] if match else None
         if lines and len(lines) > 1 and PARAM_ERROR.match(lines[0]):
             # This record names the place; the exception line below it names the cause (measured with MUnit
-            # 3.7.5 on Mule 4.9.22 for a missing property).
+            # 3.7.5 on Mule 4.9.22 for a missing property and for protocol="${...}" with the value http).
             cause = EXCEPTION_LINE.match(lines[1])
             if cause and cause.group("text") not in lines[0]:
                 lines[0] = f"{lines[0].rstrip('.:')}: {cause.group('text')}"

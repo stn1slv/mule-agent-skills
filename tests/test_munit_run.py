@@ -1175,6 +1175,21 @@ def test_munit_375_startup_error_names_the_cause_for_any_parameter(project, monk
     )
 
 
+def test_munit_375_startup_error_of_a_component_names_the_cause(project, monkeypatch):
+    # The lines that MUnit 3.7.5 on Mule 4.9.22 logged for protocol="${proto}" with the value http.
+    record = (
+        "2026-12-24T21:47:26.659854Z Embedded ERROR Exception processing component request for "
+        "`http:request-connection @ requests/connection\n"
+        "java.lang.IllegalArgumentException: Could not transform simple value 'http' to type 'Protocol' in parameter "
+        "'protocol'\n"
+    )
+    lines = fixture("munit375-property-default.log").splitlines(keepends=True)
+    first = next(i for i, line in enumerate(lines) if "Exception thrown for param" in line)
+    fake_maven(monkeypatch, "".join([*lines[:first], record, *lines[first + 2 :]]), 1)
+    [finding] = run(project)["findings"]
+    assert "requests/connection: Could not transform simple value 'http' to type 'Protocol'" in finding["message"]
+
+
 def test_munit_375_port_in_use_is_an_environment_problem(project, monkeypatch):
     fake_maven(monkeypatch, fixture("munit375-port-eager.log"), 1)
     result = run(project, check_all_flows=True)
