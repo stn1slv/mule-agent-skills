@@ -1298,6 +1298,13 @@ def test_an_old_runtime_that_runs_no_test_is_named(project, monkeypatch, version
     assert ("runs on Java 17 only from 4.6" in finding["message"]) is java
 
 
+def test_an_old_runtime_is_not_blamed_when_another_cause_is_possible(project, monkeypatch):
+    fake_maven(monkeypatch, fixture("ignored.log").replace("4.9.9", "4.6.25"), 1)
+    assert "none found or all ignored" in run(project)["findings"][0]["message"]
+    fake_maven(monkeypatch, fixture("old-runtime.log"), 1)
+    assert "Mule 4.4.0" not in run(project, test="orders-suite.xml#no-such-test")["findings"][0]["message"]
+
+
 def test_no_test_on_a_supported_runtime_blames_no_version(project, monkeypatch):
     fake_maven(monkeypatch, fixture("old-runtime.log").replace("4.4.0-20250530", "4.9.22"), 1)
     [finding] = run(project)["findings"]

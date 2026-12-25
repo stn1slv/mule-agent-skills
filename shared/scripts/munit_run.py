@@ -653,8 +653,8 @@ def _old_runtime(output: str) -> tuple[Finding, str] | None:
     message = f"MUnit ran no test on Mule {match['version']} and named no cause. "
     if runtime < JAVA_17_MULE:
         message += (
-            "Mule runs on Java 17 only from 4.6 on (MuleSoft documentation), and MUnit 3.4.0 needs Java 16 or later: "
-            "measured with Mule 4.4.0, it ran no test on Java 17 and did not start on Java 11. "
+            "Mule runs on Java 17 only from 4.6 on (MuleSoft documentation); measured: Mule 4.4.0 with MUnit 3.4.0 on "
+            "Java 17 ended like this. "
         )
     message += (
         "These skills are made for Mule 4.9 LTS and later. Tell the user that the tests did not run. Do not change the "
@@ -1239,7 +1239,7 @@ def _run_once(
             findings, startup_environment = fallback
             status = "environment" if startup_environment else "failed"
             not_started = True
-        elif NO_TESTS.search(output) and (old := _old_runtime(output)):
+        elif not test and NO_TESTS.search(output) and (old := _old_runtime(output)):
             findings, status = [old[0]], old[1]
         elif completed.returncode != 0:
             kind, _ = classify_failure(output, version)
