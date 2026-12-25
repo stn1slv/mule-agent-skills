@@ -133,9 +133,9 @@ logging:
     - docs/logging-guide.md
 ```
 
-The path is relative to the team file, and the document must be in the same folder or below it. `guides` needs version 0.7.0 or later.
+The path is relative to the team file, and the document must be in the folder of the team file or below it. `guides` needs version 0.7.0 or later.
 
-The document can also be in another repository next to the application. Put the team file in the folder that holds both. The agent then often needs your permission to read the document. If it cannot read it, it says so at the start of its answer.
+The document can also be in another repository next to the application. Then put the team file in the folder that holds both. An agent often needs your permission to read outside the application. If it could not read the document, look for this at the start of its answer.
 
 ## Evaluation
 
