@@ -13,6 +13,7 @@ This file records every evaluation round, with the newest rounds at the top (the
 
 | Date | What was compared | Model | Result |
 |---|---|---|---|
+| 2026-12-25 | [An application with its own conventions: 0.6.26, 0.7.0 before its release, no plugin](#an-application-with-its-own-conventions-2026-12-25) | GPT-6.1 Terra and GPT-6 Luna | 0.6.26 put its own defaults over the application's conventions. 0.7.0 follows them in every run, as the models do without the plugin. The plugin cost two to four times the credits. |
 | 2026-12-17 to 12-18 | [Two harder change tasks, no plugin only](#two-harder-tasks-at-the-ceiling-and-what-the-evaluations-measure-from-now-on-2026-12-17-to-2026-12-18) | Haiku | Haiku without the plugin passed every hidden test once it had enough tokens. From here on, evaluations are a no-harm check. |
 | 2026-12-16 to 12-17 | [Plugin with and without the session-start hook, and no plugin, in Copilot CLI](#the-plugin-in-github-copilot-cli-with-and-without-the-session-start-hook-2026-12-16-to-2026-12-17) | Haiku | Without the hook Haiku seldom loaded the skills; with it, in every run. Scores near the ceiling on D2 and D3. |
 | 2026-12-16 | [Plugin against no plugin, change task D4](#a-second-change-task-main-after-0610-against-no-plugin-2026-12-16) | Haiku | Both at the ceiling: plugin 99.7%, baseline 100% of hidden tests. No harm. |
@@ -31,6 +32,59 @@ This file records every evaluation round, with the newest rounds at the top (the
 | 2026-11-30 | [`mule-dataweave` skill, 3 held-out tasks](#mule-dataweave-2026-11-30) | Sonnet | Skill 9, baseline 8 of 9. Skill 29% fewer tokens. |
 | 2026-11-30 | [`mule-munit` skill, 3 held-out tasks](#mule-munit-2026-11-30) | Sonnet | Skill 9, baseline 6 of 9, all differences on one task. |
 | 2026-11-30 | [`mule-flows` skill, 9 reserved tasks](#reserved-comparison-2026-11-30) | Sonnet | Skill 26, baseline 24 of 27; 2 baseline runs did not build. Skill about 1.8 times the tokens. |
+
+## An application with its own conventions, 2026-12-25
+
+Many existing applications do not use the plugin's default names. This round asked whether the plugin follows the application, and whether an agent reads a longer document of the team. It led to two changes in 0.7.0: `conventions.py` reads more settings from the application, and a team file can list documents under `guides`.
+
+### Setup
+
+- **Agent:** GitHub Copilot CLI with `gpt-6.1-terra` and `gpt-6-luna`, high reasoning effort, no credit cap, 30 minutes per run.
+- **Tasks:** both add the same operation to an application that logs through its own sub-flows, keeps its connector configurations in `globals.xml`, and has a test suite that ends in `-test-suite.xml` and mocks by `doc:id`. The prompt names none of this; it asks to write the operation the way the team does.
+  - `cancel-order` has no team file: 6 hidden tests for the behaviour and 4 for the log calls.
+  - `cancel-order-team` adds a team file and a logging guide. Only the guide holds the text that an audit line needs. 3 more hidden tests check that line.
+- **Two forms of the team file:** a rule whose text names the guide, and the new setting `guides`. The repository holds the second form.
+- **Counted from the files, outside the hidden tests:** the ending of the new suite, and the attribute that its mocks match on.
+- The questions and the rules for a decision were written before each round. A run that left its folder does not count and was repeated.
+
+### Results
+
+The hidden tests for the behaviour and the log calls passed in all 46 valid runs, with and without the plugin.
+
+| Plugin | Runs | Suite ending as in the application | Mocks by `doc:id`, as in the application |
+|---|---|---|---|
+| 0.6.26 | 15 | 4 | 0 |
+| 0.7.0 before its release | 25 | 25 | 25 |
+| None (`cancel-order` only) | 6 | 6 | 5 |
+
+| `cancel-order-team` | Model | Runs | Guide opened | All 3 audit tests passed |
+|---|---|---|---|---|
+| 0.6.26, a rule names the guide | Terra | 3 | 3 | 3 |
+| 0.6.26, a rule names the guide | Luna | 6 | 1 | 1 |
+| 0.7.0, a rule names the guide | Terra | 2 | 2 | 2 |
+| 0.7.0, a rule names the guide | Luna | 6 | 6 | 6 |
+| 0.7.0, `guides` | Terra | 2 | 2 | 2 |
+| 0.7.0, `guides` | Luna | 9 | 9 | 9 |
+
+| `cancel-order`, mean credits per run | Terra | Luna |
+|---|---|---|
+| No plugin | 13.0 | 1.5 |
+| 0.6.26 | 25.8 | 5.8 |
+| 0.7.0 before its release | 30.9 | 5.5 |
+
+### What the results show
+
+- **0.6.26 did harm here.** Without the plugin the models copied the names of the application. With 0.6.26 they mostly used the plugin's defaults, although the skill says that the patterns of the application win. In 0.7.0 the script itself puts the value of the application in place of the default.
+- **The way of logging needed no help.** Every run logged as the application does, also without the plugin.
+- **A rule that names a document is not enough for a smaller model.** In the runs where a rule was enough on 0.7.0, the skill also told the agent to open every document that a rule names. That sentence was taken out before the release, because a rule text can name any file on the machine. The paths under `guides` are checked. The last 3 of the 9 Luna runs used the final text.
+- **The plugin costs more on a small task.** It used two to four times the credits, and the hidden tests show no gain.
+
+### Limits
+
+- One application, two models, and 2 to 9 runs per cell.
+- The author of the plugin wrote the tasks, and the same results led to the changes. This shows that the changes work here, not that they help on other applications.
+- The guide lay inside the project. A team file in the parent folder that names a document of a neighbouring repository was tested only with the script, not with an agent.
+- No run without the plugin was made on `cancel-order-team`.
 
 ## Two harder tasks at the ceiling, and what the evaluations measure from now on, 2026-12-17 to 2026-12-18
 
