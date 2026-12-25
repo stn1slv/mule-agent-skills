@@ -323,6 +323,29 @@ def test_the_projects_own_dependencies_come_before_the_parents(project, tmp_path
     ]
 
 
+def test_the_jars_of_a_scope_can_be_left_out(project, tmp_path, monkeypatch):
+    repository = tmp_path / "repository"
+    monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={repository}")
+    entry = "<dependency><groupId>com.example</groupId><artifactId>{}</artifactId>{}</dependency>"
+    for name in ("own", "managed", "kept"):
+        write(repository, f"com/example/{name}/1.0.0/{name}-1.0.0.jar", "")
+    version = "<version>1.0.0</version>"
+    write(
+        project,
+        "pom.xml",
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><dependencyManagement><dependencies>'
+        + entry.format("managed", version + "<scope>test</scope>")
+        + entry.format("kept", version + "<scope>test</scope>")
+        + "</dependencies></dependencyManagement><dependencies>"
+        + entry.format("own", version + "<scope>test</scope>")
+        + entry.format("managed", "")
+        + entry.format("kept", "<scope>compile</scope>")
+        + "</dependencies></project>",
+    )
+    assert len(project_files.dependency_jars(project)) == 3
+    assert [jar.name for jar in project_files.dependency_jars(project, without=("test",))] == ["kept-1.0.0.jar"]
+
+
 def test_an_import_missing_twice_is_listed_once(project):
     config(project, '<import file="gone.xml"/>\n<flow name="a"><http:request config-ref="one" path="/"/></flow>')
     config(project, '<import file="gone.xml"/>', "b.xml")

@@ -1574,7 +1574,10 @@ def driver_findings(
         '<project xmlns="http://maven.apache.org/POM/4.0.0"><build><plugins><plugin>'
         f"<artifactId>mule-maven-plugin</artifactId><configuration><sharedLibraries>{listed}</sharedLibraries>{more}"
         "</configuration></plugin></plugins></build><dependencies>"
-        + "".join(coordinates("dependency", name, "<version>1.0.0</version>") for name in needs)
+        + "".join(
+            coordinates("dependency", name, f"<version>1.0.0</version><scope>{scope or 'compile'}</scope>")
+            for name, _, scope in (need.partition("@") for need in needs)
+        )
         + "</dependencies></project>"
     )
     config = f'<mule {DB_NS}>\n  <db:config name="d">\n    {connection}\n  </db:config>\n</mule>\n'
@@ -1591,6 +1594,8 @@ def driver_findings(
         (["db-client"], [], "db-tools holds it. Add it as a <dependency>, and list <sharedLibrary>"),
         (["db-client", "db-tools"], ["db-client"], "db-tools holds it. List <sharedLibrary><groupId>org.example.db"),
         (["db-client", "db-tools"], [], "List db-client too: a driver in several jars needs each of them"),
+        (["db-tools@test"], [], "has the scope test, so it is not in the packaged application. "),
+        (["db-tools@test"], ["db-tools"], "Remove that scope from its <dependency>, and list <sharedLibrary>"),
     ],
 )
 def test_a_driver_class_in_no_shared_library_is_an_error(tmp_path, monkeypatch, needs, shared, expected):
@@ -1607,6 +1612,7 @@ def test_a_driver_class_in_no_shared_library_is_an_error(tmp_path, monkeypatch, 
         pytest.param(["db-all"], ["db-all"], "", id="a dependency of a listed library holds it"),
         pytest.param(["db-lost"], ["db-lost"], "", id="a dependency of a listed library is not local"),
         pytest.param(["db-client"], ["db-client", "db-unknown"], "", id="a listed library is not local"),
+        pytest.param(["db-tools@provided"], [], "", id="the runtime gives it"),
         pytest.param(["db-tools"], [], "<additionalPluginDependencies/>", id="given to the connector alone"),
         pytest.param(["db-tools"], [], "<classifier>mule-domain</classifier>", id="a domain"),
     ],
@@ -1631,8 +1637,16 @@ def test_the_driver_of_a_typed_connection_is_checked_and_an_unknown_one_is_not(
     assert [f["message"].split(" loads")[0] for f in found] == (["db:my-sql-connection"] if reported else [])
 
 
-def test_a_listed_jar_of_the_same_driver_is_not_named_again(tmp_path, monkeypatch):
-    [finding] = driver_findings(tmp_path, monkeypatch, needs=["db-client", "db-tools"], shared=["db-client"])
+@pytest.mark.parametrize(
+    ("needs", "shared"),
+    [
+        (["db-client", "db-tools"], ["db-client"]),
+        (["db-client@test", "db-tools"], []),
+        (["db-client@provided", "db-tools"], []),
+    ],
+)
+def test_a_jar_that_is_listed_or_not_packaged_is_not_named_too(tmp_path, monkeypatch, needs, shared):
+    [finding] = driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared)
     assert "too: a driver in several jars" not in finding["message"]
 
 

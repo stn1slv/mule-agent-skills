@@ -1707,16 +1707,22 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
             shared.add(tuple((library.findtext(ns + name) or "").strip() for name in ("groupId", "artifactId")))
     if any("${" in part for library in shared for part in library):
         return []
-    jars = dependency_jars(project)
-    listed = [jar for jar in jars if _coordinates(jar) in shared]
-    if shared - {_coordinates(jar) for jar in listed}:
+    every = dependency_jars(project)
+    if shared - {_coordinates(jar) for jar in every}:
         return []  # a library that is not in the local repository, or comes through another dependency
+    jars = dependency_jars(project, without=("test", "provided", "system"))  # Maven packages only these
+    listed = [jar for jar in jars if _coordinates(jar) in shared]
+    outside = [jar for jar in dependency_jars(project, without=("test",)) if jar not in jars]
     findings = []
     for path, connection, classes in wanted:
         entries = [name.replace(".", "/") + ".class" for name in classes]
         if _holds(listed, entries) or (listed and _may_bring(listed, entries)):
             continue
+        if _holds(outside, entries):  # the POM says that the runtime gives it
+            continue
         holder = _holds(jars, entries)
+        unpackaged = None if holder else _holds(every, entries)
+        holder = holder or unpackaged
         if holder is None:  # a library in several jars, such as the Derby client: look beside those of the project
             beside = {jar.parent.parent.parent for jar in listed or jars if not jar.stem.endswith("-mule-plugin")}
             holder = _holds([jar for folder in sorted(beside) for jar in sorted(folder.glob("*/*/*.jar"))], entries)
@@ -1726,10 +1732,15 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
             if shared
             else ("pom.xml lists no <sharedLibrary>")
         )
+        if unpackaged:
+            where = "its library has the scope test, so it is not in the packaged application"
         if holder:
             group, artifact = _coordinates(holder)
+            step = "Add it as a <dependency>, and list"
+            if holder in every:
+                step = "Remove that scope from its <dependency>, and list" if unpackaged else "List"
             fix = (
-                f"{artifact} holds it. {'List' if holder in jars else 'Add it as a <dependency>, and list'} "
+                f"{artifact} holds it. {step} "
                 f"<sharedLibrary><groupId>{group}</groupId><artifactId>{artifact}</artifactId></sharedLibrary> "
                 "in the configuration of the mule-maven-plugin."
             )
