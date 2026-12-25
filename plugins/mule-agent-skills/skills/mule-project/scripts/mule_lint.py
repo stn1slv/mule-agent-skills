@@ -2163,16 +2163,29 @@ _NOT_INFIX_AFTER = re.compile(r"\s*(?:!=|~=|[<>=:])")
 _Call = tuple[int, str, str, int]  # position of the call, its name, the operator beside it and its position
 
 
+def _tail(text: str, end: int) -> str:
+    """The last characters before a position, without the spaces at their end: enough for one word and its neighbour.
+    A slice from the start of the text would make the time quadratic in a long script."""
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    return text[max(0, end - 40) : end]
+
+
+def _is_infix(with_strings: str, match: re.Match[str]) -> bool:
+    """Whether a name is an infix call: an operand ends before it, and it is no key and no operand itself."""
+    before = _tail(with_strings, match.start())
+    previous = re.search(r"(\w+)$", before)
+    if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
+        return False  # a prefix call such as contains(a, b), or the start of an expression
+    return not _NOT_INFIX_AFTER.match(with_strings, match.end())
+
+
 def _infix_logical(text: str) -> list[_Call]:
     """Each infix call whose right operand runs into an "and" or "or"."""
     masked, with_strings = _mask(text), _mask(text, keep_strings=True)
     found = []
     for match in _INFIX.finditer(masked):
-        before = with_strings[: match.start()].rstrip()
-        previous = re.search(r"(\w+)$", before)
-        if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
-            continue  # a prefix call such as contains(a, b), or the start of an expression
-        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+        if not _is_infix(with_strings, match):
             continue
         depth, index = 0, match.end()
         while index < len(masked):
@@ -2206,25 +2219,26 @@ _BEFORE_MOD = re.compile(r"(?:(?<![+-])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
 _AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|(?<!\+)\+(?!\+)|(?<!\.)\*|/|-(?![->])")
 
 
-def _is_binary(before: str, after: str) -> bool:
-    """Whether a + or - after this text calculates with two operands: it is no sign, no part of ++, -- or 1e-5."""
-    operand = before.rstrip()
+def _is_binary(masked: str, position: int) -> bool:
+    """Whether the + or - at a position calculates with two operands: it is no sign, no part of ++, -- or 1e-5."""
+    operand = _tail(masked, position)
     word = re.search(r"([\w.]+)$", operand)
-    if not operand or not _OPERAND_END.match(operand[-1]) or after in ("+", "-"):
+    if not operand or not _OPERAND_END.match(operand[-1]) or masked[position + 1 : position + 2] in ("+", "-"):
         return False
-    if word and (word.group(1) in _NOT_OPERANDS or (operand == before and re.fullmatch(r"[\d.]+[eE]", word.group(1)))):
+    beside = not masked[position - 1].isspace()
+    if word and (word.group(1) in _NOT_OPERANDS or (beside and re.fullmatch(r"[\d.]+[eE]", word.group(1)))):
         return False
-    return not (operand[-1] == ")" and _CONDITION.search(_without_last_group(operand)))
+    return not (operand[-1] == ")" and _CONDITION.search(_tail(masked, _group_start(masked, position))))
 
 
-def _without_last_group(text: str) -> str:
-    """The text before the parenthesis that its last character closes."""
+def _group_start(masked: str, position: int) -> int:
+    """The position of the bracket that the last closing bracket before a position closes, or 0."""
     depth = 0
-    for index in range(len(text) - 1, -1, -1):
-        depth += (text[index] in ")]}") - (text[index] in "([{")
-        if depth == 0:
-            return text[:index]
-    return ""
+    for index in range(position - 1, -1, -1):
+        depth += (masked[index] in ")]}") - (masked[index] in "([{")
+        if depth == 0 and masked[index] in "([{":
+            return index
+    return 0
 
 
 def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, int] | None:
@@ -2246,8 +2260,8 @@ def _left_operator(masked: str, position: int, calculation: bool) -> tuple[str, 
                 continue  # inside a longer name, or a key
             if logical := _LEFT_LOGICAL.search(before):
                 return logical.group(0), logical.start() + max(0, index - 12)
-            sign = char in "+-" and not _is_binary(masked[:index], after)
-            if calculation and not sign and (operator := _BEFORE_MOD.search(before)) and after != ">":
+            operator = _BEFORE_MOD.search(before) if calculation and after != ">" else None
+            if operator and (char not in "+-" or _is_binary(masked, index)):
                 return operator.group(0), operator.start() + max(0, index - 12)
             if _LEFT_STOPS.search(before) and not (char in "=:" and after == char):
                 return None
@@ -2260,11 +2274,7 @@ def _mod_right(text: str) -> list[_Call]:
     masked, with_strings = _mask(text), _mask(text, keep_strings=True)
     found = []
     for match in _MOD.finditer(masked):
-        before = with_strings[: match.start()].rstrip()
-        previous = re.search(r"(\w+)$", before)
-        if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
-            continue
-        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+        if not _is_infix(with_strings, match):
             continue
         depth, index = 0, match.end()
         while index < len(masked):
@@ -2292,11 +2302,7 @@ def _infix_left(text: str) -> list[_Call]:
     masked, with_strings = _mask(text), _mask(text, keep_strings=True)
     found = []
     for match in sorted([*_INFIX.finditer(masked), *_MOD.finditer(masked)], key=lambda m: m.start()):
-        before = with_strings[: match.start()].rstrip()
-        previous = re.search(r"(\w+)$", before)
-        if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
-            continue
-        if _NOT_INFIX_AFTER.match(with_strings, match.end()):
+        if not _is_infix(with_strings, match):
             continue
         name = match.group(0).strip()
         operator = _left_operator(masked, match.start(), name == "mod")
@@ -2305,13 +2311,19 @@ def _infix_left(text: str) -> list[_Call]:
     return found
 
 
-# The guard of a "case": DataWeave ends it after a condition that starts with a parenthesis.
-_GUARD = re.compile(r"(?<![\w.$@#])case\b(?:(?!->).)*(?<![\w.$@#])if\b(?:(?!->).)*$", re.DOTALL)
+# The guard of a "case", up to a call in it.
+_GUARD = re.compile(
+    r"(?<![\w.$@#])case\b(?!\s*:)(?:(?!->|---).)*(?<![\w.$@#])if\b(?!\s*:)(?P<condition>(?:(?!->|---).)*)$", re.DOTALL
+)
 
 
-def _parentheses(text: str, position: int, form: str) -> str:
-    """The form with parentheses that the message shows for a call at this position."""
-    if _GUARD.search(_mask(text)[max(0, position - 400) : position]):
+def _parentheses(masked: str, position: int, form: str, first: bool) -> str:
+    """The form with parentheses that the message shows for a call at this position. DataWeave ends the guard of a
+    "case" after a parenthesis that starts it: the form starts with one when the call is first in the condition."""
+    guard = _GUARD.search(masked[max(0, position - 400) : position])
+    condition = guard.group("condition").strip() if guard else ""
+    inside = sum(char in "([{" for char in condition) > sum(char in ")]}" for char in condition)
+    if guard and not inside and (first or condition.startswith("(")):
         return f"({form}), here with the outer parentheses too: the guard of a case needs them"
     return form
 
@@ -2321,8 +2333,10 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
     findings = []
     for file, text, first in _dataweave_sources(configs, project):
         right = [*_infix_logical(text), *_mod_right(text)]
+        left = _infix_left(text)
+        masked = _mask(text) if left or right else ""
         reported = {position for position, *_ in right} | {operator for *_, operator in right}
-        for position, name, op, operator in _infix_left(text):
+        for position, name, op, operator in left:
             if position in reported or operator in reported:
                 continue  # one finding for a call, and one for an operator between two calls
             call = f"not (a {name} b)" if op == "not" else f"a {op} (b {name} c)"
@@ -2330,10 +2344,11 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
                 f"'{op} ... {name}': in DataWeave the left operand of {name} starts at the beginning of the "
                 f"expression, so it takes the '{op}' too. Measured on Mule 4.9.22: 'true and \"abc\" matches /a.*/' "
                 "fails (\"Cannot coerce String (abc) to Boolean\"), and '1 + 7 mod 4' is 0. Put parentheses around the "
-                f"call: {_parentheses(text, position, call)}."
+                f"call: {_parentheses(masked, position, call, first=False)}."
             )
             line = first + text.count("\n", 0, position)
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
+        second = {position for position, *_ in left}
         for position, name, op, _ in right:
             measured = (
                 "Measured on Mule 4.9.22: '7 mod 2 == 1' fails (\"You called the function 'mod' with these "
@@ -2342,10 +2357,11 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
                 else 'Measured on Mule 4.9.9: \'["a"] contains "a" and false\' fails ("Cannot coerce String (a) to '
                 'Boolean"), and with a Boolean operand the result is wrong without an error'
             )
+            form = _parentheses(masked, position, f"(a {name} b) {op} c", first=position not in second)
             message = (
                 f"'{name} ... {op}': in DataWeave the right operand of {name} runs to the end of the expression, "
                 f"so it takes the '{op}' and what follows. {measured}. Put parentheses around the call: "
-                f"{_parentheses(text, position, f'(a {name} b) {op} c')}."
+                f"{form}."
             )
             line = first + text.count("\n", 0, position)
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))

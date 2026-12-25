@@ -1743,6 +1743,8 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 step, error = "Add it as a <dependency>, and list", ""
                 if _holds(jars, [entry]):
                     step, error = "List", ' with DB:CONNECTIVITY ("No suitable driver found")'
+                elif _holds(every, [entry]):
+                    step = "Its scope is test, so the packaged application lacks it. Remove that scope, and list"
                 message = (
                     f"db:{connection} loads the driver class {names} from the listed derbytools, but the rest of this "
                     f"driver is in {other}, which is not listed. The application starts, and the first database "
@@ -1776,7 +1778,7 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 f"{_shared_library(group, artifact)} in the configuration of the mule-maven-plugin."
             )
             other, entry = _other_jar(holder, classes)
-            if other and not _holds(listed, [entry]):
+            if other and not _holds([*listed, *outside], [entry]) and not (listed and _may_bring(listed, [entry])):
                 fix += f" This driver needs {other} in the same way: with derbytools alone, the operation still fails."
         else:
             fix = (
