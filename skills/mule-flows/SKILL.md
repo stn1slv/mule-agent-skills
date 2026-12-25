@@ -25,7 +25,7 @@ When the task also reaches DataWeave scripts (`mule-dataweave`), MUnit tests (`m
 python3 <skill-dir>/scripts/conventions.py --project .
 ```
 
-The output holds the effective conventions: the defaults of this skill, changed by the team file `mule-conventions.yaml` if there is one: in the project root, or else in its parent folder. `team_file` names the file used.
+The output holds the effective conventions: the defaults of this skill, changed by what the script reads from the application (`detected`) and by the team file `mule-conventions.yaml` of the project root, or else of its parent folder (`team_file`).
 
 - `team_keys` lists what the team file set. Those choices win over the patterns you see in the project, and the patterns win over the defaults.
 - `rules` in each section are short statements. `must` rules are hard limits. `should` rules apply unless the user or the existing application clearly does it another way. `disabled_rules` are switched off.

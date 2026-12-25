@@ -9,10 +9,15 @@ project root has none, the file in its parent folder counts, so one file can ser
 all applications of a folder that holds several; the search goes no higher. The
 output names the file used and the settings and rules that came from it, because
 the team file wins over patterns found in the project, and those win over the
-default profile. One such pattern is read here: when the team file does not set
-deployment.target, the deployment section of the mule-maven-plugin in pom.xml
-(or in another POM file of the project, such as a deployment POM of a CI
-pipeline) gives it, and "detected" names it with the file.
+default profile. Some of these patterns are read here, for the settings that the
+team file does not set. "detected" names each one with its evidence:
+
+- deployment.target: the deployment section of the mule-maven-plugin in pom.xml,
+  or in another POM file of the project, such as a deployment POM of a CI pipeline;
+- structure.global-config-file: the file with most connector configurations;
+- logging.component: what most log lines of the flows go through, when that is not
+  the core logger;
+- testing.suite-suffix and testing.processor-match: what most suites and mocks use.
 
 Exit codes: 0 success, 2 usage error (including a missing project directory),
 3 invalid conventions file.
@@ -28,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _python_check  # noqa: F401  # isort: skip  # before the other imports: a clear message on Python < 3.9
 
 import argparse
+import collections
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -49,6 +55,14 @@ TARGETS = tuple(DEPLOYMENT_SECTIONS.values())
 # Folders that hold build output or copies, not the project's own POM files.
 NOT_PROJECT_FOLDERS = {"target", ".git", "node_modules", ".mule", ".tooling-project", "bin"}
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "assets" / "conventions-default.yaml"
+SUITE_DIR = "src/test/munit"
+CORE = "{http://www.mulesoft.org/schema/mule/core}"
+MUNIT_TEST = "{http://www.mulesoft.org/schema/mule/munit}test"
+# The end of a suite's file name, with every word that says "test": orders-test-suite.xml ends in -test-suite.xml.
+SUITE_SUFFIX = re.compile(r"(?:[-_.](?:munit|tests?|suite))+\.xml$")
+# The words of a flow name in kebab, snake or camel case: catalog and login do not hold the word log.
+NAME_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+LOG_WORDS = {"log", "logs", "logger", "logging"}
 SEVERITIES = ("must", "should", "may", "off")
 RULE_ID = re.compile(r"[A-Z][A-Z0-9]*-[A-Za-z0-9-]+")
 ERROR_NAMESPACE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
@@ -315,6 +329,125 @@ def deployment_targets(project: Path) -> list[tuple[str, str]]:
     return found
 
 
+def _parse(path: Path) -> ET.Element | None:
+    """The root of an XML file, or None when it cannot be read or parsed: the lint reports such a file."""
+    try:
+        return ET.parse(path).getroot()  # noqa: S314  # a file of the project, read only
+    except (OSError, ET.ParseError, ValueError, LookupError):
+        return None
+
+
+def _documents(folder: Path) -> list[tuple[Path, ET.Element]]:
+    """The XML files below a folder that can be parsed."""
+    return [(path, root) for path in sorted(folder.rglob("*.xml")) if (root := _parse(path)) is not None]
+
+
+def _tags(root: ET.Element) -> list[tuple[ET.Element, str]]:
+    """Each element with its local name, without comments."""
+    return [(e, e.tag.rpartition("}")[2]) for e in root.iter() if isinstance(e.tag, str)]
+
+
+def _most(counts: collections.Counter[str]) -> str:
+    """The value that has more than half of the counts, or an empty text."""
+    value, count = counts.most_common(1)[0] if counts else ("", 0)
+    return value if count * 2 > sum(counts.values()) else ""
+
+
+def _global_config_file(configs: list[tuple[Path, ET.Element]]) -> tuple[str, str] | None:
+    """The file with most connector configurations, unless it holds flows too."""
+    counts: collections.Counter[str] = collections.Counter()
+    with_flows = set()
+    for path, root in configs:
+        for element in root:
+            if not isinstance(element.tag, str):
+                continue
+            if element.tag in (CORE + "flow", CORE + "sub-flow"):
+                with_flows.add(path.name)
+            elif not element.tag.startswith(CORE) and element.tag.endswith("config"):
+                counts[path.name] += 1
+    name = _most(counts)
+    if not name or name in with_flows:
+        return None
+    return name, f"{counts[name]} of {sum(counts.values())} connector configurations"
+
+
+def _logging_component(configs: list[tuple[Path, ET.Element]]) -> tuple[str, str] | None:
+    """How most log lines of the flows are written, when not with the core logger: a flow-ref to a logging sub-flow, or
+    the logger element of a module. A logger inside such a sub-flow is its implementation and does not count."""
+    calls: collections.Counter[str] = collections.Counter()
+    for _, root in configs:
+        for element in root.iter(CORE + "flow-ref"):
+            name = element.get("name", "")
+            if "#[" not in name and LOG_WORDS.intersection(word.lower() for word in NAME_WORD.findall(name)):
+                calls[name] += 1
+    counts = collections.Counter({"flow-ref": sum(calls.values())})
+    for path, root in configs:
+        prefixes = _prefixes(path)
+        for flow in root:
+            if flow.get("name") in calls:
+                continue
+            for element, name in _tags(flow):
+                if name == "logger":
+                    prefix = prefixes.get(element.tag[1:].partition("}")[0], "")
+                    counts[f"{prefix}:logger" if prefix else "core-logger"] += 1
+    component = _most(counts)
+    if component in ("", "core-logger"):
+        return None
+    evidence = f"{counts[component]} of {sum(counts.values())} log calls"
+    if component == "flow-ref":
+        evidence += ", to " + ", ".join(f"{name} ({count})" for name, count in calls.most_common(12))
+        evidence += f" and {len(calls) - 12} more" if len(calls) > 12 else ""
+    return component, evidence
+
+
+def _prefixes(path: Path) -> dict[str, str]:
+    """The prefix of each namespace that the file declares; the default namespace has none."""
+    declared = re.findall(
+        r"""xmlns:([\w.-]+)\s*=\s*["']([^"']+)["']""", path.read_text(encoding="utf-8", errors="replace")
+    )
+    return {uri: prefix for prefix, uri in declared}
+
+
+def _testing(suites: list[tuple[Path, ET.Element]]) -> dict[str, tuple[str, str]]:
+    """The file suffix of most suites, and the attribute that most of their mocks match on."""
+    suffixes: collections.Counter[str] = collections.Counter()
+    attributes: collections.Counter[str] = collections.Counter()
+    for path, root in suites:
+        if next(root.iter(MUNIT_TEST), None) is None:
+            continue
+        match = SUITE_SUFFIX.search(path.name)
+        suffixes[match.group(0) if match else path.name] += 1
+        attributes.update(
+            value
+            for element, name in _tags(root)
+            if name == "with-attribute" and (value := element.get("attributeName", "")) in ("doc:name", "doc:id")
+        )
+    found = {}
+    suffix, attribute = _most(suffixes), _most(attributes)
+    if SUITE_SUFFIX.fullmatch(suffix):
+        found["testing.suite-suffix"] = (suffix, f"{suffixes[suffix]} of {sum(suffixes.values())} suites")
+    if attribute:
+        found["testing.processor-match"] = (
+            attribute,
+            f"{attributes[attribute]} of {sum(attributes.values())} matchers",
+        )
+    return found
+
+
+def patterns(project: Path, suite_dir: str) -> dict[str, tuple[str, str]]:
+    """{setting: (value, evidence)} for each setting that the files of the application show with a clear majority."""
+    found: dict[str, tuple[str, str]] = {}
+    if targets := deployment_targets(project):
+        found["deployment.target"] = targets[0]
+    configs = _documents(project / "src" / "main" / "mule")
+    if file := _global_config_file(configs):
+        found["structure.global-config-file"] = file
+    if component := _logging_component(configs):
+        found["logging.component"] = component
+    found.update(_testing(_documents(project / suite_dir)))
+    return found
+
+
 def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]:
     """Return the effective conventions for a project directory, with their origin."""
     team_path = find_team_file(project)
@@ -323,11 +456,13 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
     default = {"version": 1} if team["extends"] == "none" else load_file(default_file or DEFAULT_FILE, team=False)
     conventions, team_keys, disabled = merge(default, team)
     detected: dict[str, str] = {}
-    if "deployment.target" not in team_keys and "target" not in conventions.get("deployment", {}):
-        targets = deployment_targets(project)
-        if targets:
-            conventions.setdefault("deployment", {})["target"] = targets[0][0]
-            detected["deployment.target"] = targets[0][1]
+    for setting, (value, evidence) in patterns(
+        project, conventions.get("testing", {}).get("suite-dir", SUITE_DIR)
+    ).items():
+        section, _, key = setting.partition(".")
+        if setting not in team_keys:
+            conventions.setdefault(section, {})[key] = value
+            detected[setting] = evidence
     return {
         "team_file": str(team_path) if team_path else None,
         "team_keys": team_keys,

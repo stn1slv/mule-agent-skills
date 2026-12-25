@@ -8,6 +8,8 @@
 2. The patterns of the existing application.
 3. The defaults of this skill.
 
+`conventions.py` reads five patterns from the application itself, for settings that the team file does not set: `deployment.target`, `structure.global-config-file`, `logging.component`, `testing.suite-suffix` and `testing.processor-match`. When more than half of the files or calls show one value, that value replaces the default, and `detected` names the evidence, such as `9 of 9 log calls`. Look for the other patterns yourself when you read the project.
+
 The user's request wins over all three when it asks for something specific. A team can change a setting only to a value the schema accepts, and add its own rules (for example `TEAM-01`) under the `rules` of a section. A rule with `severity: off` is listed in `disabled_rules`; ignore it.
 
 ## Settings
@@ -24,7 +26,7 @@ The user's request wins over all three when it asks for something specific. A te
 | `errors.custom-namespace` | `APP` | Your own error types are `APP:SOMETHING` (or the team's namespace). A team can name one namespace or a list, such as `[APP, BUSINESS]`. When the team file sets it, `mule_lint.py` reports a `raise-error` or an `error-mapping` target in another namespace (`error-namespace`). The default `APP` only names the namespace for new types: the lint does not check it. |
 | `errors.strategy` | `propagate-in-sub-flows` | Sub-flows do not handle errors. Errors go up to the entry flow, which builds the response (rule ERR-01). |
 | `errors.response-body` | `problem-details` | Error responses carry `type`, `title`, `status`, `detail` and `correlationId` (rule ERR-02). |
-| `logging.component` | `core-logger` | Log with the core `<logger>` element ([logging.md](logging.md)). |
+| `logging.component` | `core-logger` | `core-logger`: log with the core `<logger>` element ([logging.md](logging.md)). `flow-ref`: the application logs through sub-flows, and `detected` names them; call the same ones at the same points, and add no `<logger>` to a flow. A name such as `<prefix>:logger`: use the logger element of that module, as the neighbouring flows do. |
 | `logging.correlation-id-outbound` | `always` | Outbound calls pass the correlation ID on. |
 | `resilience.http-timeout` | `from-properties` | Every HTTP request has an explicit response timeout, read from a property (rule RES-01). With `literal` a written value is enough; `default` allows the 10-second default. `mule_lint.py` reports a request that breaks it (`http-timeout`). |
 | `messaging.vm-queues` | `false` | Do not add VM queues. |

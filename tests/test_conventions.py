@@ -288,3 +288,127 @@ def test_no_deployment_section_leaves_the_target_unset(tmp_path):
     result = conventions.effective(tmp_path)
     assert "deployment" not in result["conventions"]
     assert result["detected"] == {}
+
+
+def write_config(project: Path, name: str, body: str, folder: str = "src/main/mule") -> None:
+    path = project / folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    namespaces = " ".join(
+        f'xmlns{prefix}="http://www.mulesoft.org/schema/mule/{uri}"'
+        for prefix, uri in (
+            (":http", "http"),
+            (":munit", "munit"),
+            (":mt", "munit-tools"),
+            (":acme-log", "acme-log"),
+            ("", "core"),
+        )
+    )
+    path.write_text(f"<mule {namespaces}>{body}</mule>", encoding="utf-8")
+
+
+def suite(*attributes: str) -> str:
+    return "<munit:test name='t'/>" + "".join(f'<mt:with-attribute attributeName="{name}"/>' for name in attributes)
+
+
+@pytest.mark.parametrize(
+    ("files", "setting", "value", "evidence"),
+    [
+        (
+            {"globals.xml": "<http:request-config/><http:listener-config/>", "b.xml": "<http:request-config/><flow/>"},
+            "structure.global-config-file",
+            "globals.xml",
+            "2 of 3 connector configurations",
+        ),
+        (
+            {"app.xml": "<http:request-config/><flow name='a'/>"},
+            "structure.global-config-file",
+            "global-config.xml",
+            "",
+        ),
+        (
+            {"a.xml": "<http:config/>", "b.xml": "<http:config/>"},
+            "structure.global-config-file",
+            "global-config.xml",
+            "",
+        ),
+        (
+            {
+                "logs.xml": "<sub-flow name='log-start'><logger/><logger/></sub-flow>",
+                "a.xml": "<flow name='a'><logger/><flow-ref name='log-start'/>"
+                "<try><flow-ref name='writeErrorLog'/></try></flow>",
+            },
+            "logging.component",
+            "flow-ref",
+            "2 of 3 log calls, to log-start (1), writeErrorLog (1)",
+        ),
+        (
+            {"a.xml": "<flow name='a'><acme-log:logger/><acme-log:logger/><logger/></flow>"},
+            "logging.component",
+            "acme-log:logger",
+            "2 of 3 log calls",
+        ),
+        (
+            {
+                "a.xml": "<flow name='a'><flow-ref name='login'/><flow-ref name='readCatalog'/>"
+                "<flow-ref name='#[vars.log]'/></flow>"
+            },
+            "logging.component",
+            "core-logger",
+            "",
+        ),
+        ({"a.xml": "<flow name='a'><logger/><flow-ref name='log-x'/></flow>"}, "logging.component", "core-logger", ""),
+    ],
+)
+def test_a_clear_pattern_of_the_flows_replaces_the_default(tmp_path, files, setting, value, evidence):
+    for name, body in files.items():
+        write_config(tmp_path, name, body)
+    result = conventions.effective(tmp_path)
+    section, key = setting.split(".")
+    assert result["conventions"][section][key] == value
+    assert result["detected"].get(setting, "") == evidence
+    assert result["team_keys"] == []
+
+
+@pytest.mark.parametrize(
+    ("names", "suffix"),
+    [
+        (["orders-test-suite.xml", "items-test-suite.xml", "old-suite.xml"], "-test-suite.xml"),
+        (["orders_test.xml"], "_test.xml"),
+        (["orders-suite.xml", "items-test-suite.xml"], "-suite.xml"),
+        (["orders.xml"], "-suite.xml"),
+    ],
+)
+def test_the_suffix_of_most_suites_replaces_the_default(tmp_path, names, suffix):
+    for name in names:
+        write_config(tmp_path, name, suite(), "src/test/munit")
+    write_config(tmp_path, "stubs-mocks.xml", "<flow name='stub'/>", "src/test/munit")
+    assert conventions.effective(tmp_path)["conventions"]["testing"]["suite-suffix"] == suffix
+
+
+def test_the_attribute_of_most_mocks_replaces_the_default(tmp_path):
+    write_config(tmp_path, "a-suite.xml", suite("doc:id", "doc:id", "doc:name", "config-ref"), "src/test/munit")
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["testing"]["processor-match"] == "doc:id"
+    assert result["detected"]["testing.processor-match"] == "2 of 3 matchers"
+
+
+def test_the_team_file_wins_over_the_patterns_of_the_application(tmp_path):
+    write_config(tmp_path, "globals.xml", "<http:config/>")
+    write_config(tmp_path, "a.test.xml", suite("doc:id"), "tests")
+    write_team_file(
+        tmp_path,
+        "version: 1\nstructure:\n  global-config-file: shared.xml\n"
+        "testing:\n  suite-dir: tests\n  processor-match: doc:name\n",
+    )
+    result = conventions.effective(tmp_path)
+    assert result["conventions"]["structure"]["global-config-file"] == "shared.xml"
+    assert result["conventions"]["testing"]["processor-match"] == "doc:name"
+    assert result["detected"] == {"testing.suite-suffix": "1 of 1 suites"}
+
+
+def test_a_file_that_cannot_be_parsed_does_not_stop_the_script(tmp_path):
+    write_config(tmp_path, "globals.xml", "<http:config/><!-- a comment -->")
+    for name, content in (("broken.xml", b"<mule>"), ("empty.xml", b""), ("bytes.xml", b"\xff\xfe\x00")):
+        (tmp_path / "src" / "main" / "mule" / name).write_bytes(content)
+    (tmp_path / "src" / "main" / "mule" / "encoding.xml").write_text('<?xml version="1.0" encoding="x-none"?><a/>')
+    assert conventions.effective(tmp_path)["conventions"]["structure"]["global-config-file"] == "globals.xml"
