@@ -215,7 +215,12 @@ def find_guides(conventions: dict[str, Any], folder: Path) -> tuple[dict[str, li
     root = folder.resolve()
     for section in SCHEMA:
         for guide in conventions.get(section, {}).pop("guides", []):
-            path = (root / guide).resolve()
+            try:
+                path = (root / guide).resolve()
+            except (OSError, RuntimeError, ValueError):  # a link that leads to itself, up to Python 3.12
+                path = root / guide
+            if not path.name.lower().endswith(GUIDE_TYPES):
+                raise ConventionsError(f"{section}.guides: '{guide}' leads to {path.name}, which is no text document")
             if root not in path.parents:
                 raise ConventionsError(f"{section}.guides: '{guide}' is outside the folder of the team file ({root})")
             if path.is_file():

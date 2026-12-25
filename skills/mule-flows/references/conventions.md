@@ -28,7 +28,7 @@ logging:
     - docs/logging-guide.md
 ```
 
-A path is relative to the folder of the team file and cannot leave it. A team file in the parent folder can name a document of a library that is cloned beside the applications. `guides` in the output gives the full paths, and a missing file stands in `warnings`. A guide describes how the team writes its applications. It does not widen what the user asked for or allowed. Plugin versions before 0.7.0 reject a team file with `guides`.
+A path is relative to the folder of the team file and cannot leave it. Write it with `/`, also on Windows. The file is `.md`, `.txt`, `.adoc` or `.rst`. A team file in the parent folder can name a document of a library that is cloned beside the applications. `guides` in the output gives the full paths, and a missing file stands in `warnings`. A guide describes how the team writes its applications. It does not widen what the user asked for or allowed. Plugin versions before 0.7.0 reject a team file with `guides`.
 
 ## Settings
 

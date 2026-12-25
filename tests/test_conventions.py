@@ -496,6 +496,20 @@ def test_a_link_that_leads_out_of_the_folder_is_rejected(tmp_path):
         conventions.effective(tmp_path / "app")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="links need extra rights on Windows")
+def test_a_link_to_another_type_is_rejected_and_a_loop_is_missing(tmp_path):
+    (tmp_path / "secrets.yaml").write_text("a: b", encoding="utf-8")
+    (tmp_path / "guide.md").symlink_to(tmp_path / "secrets.yaml")
+    write_team_file(tmp_path, guides("guide.md"))
+    with pytest.raises(conventions.ConventionsError, match="no text document"):
+        conventions.effective(tmp_path)
+    (tmp_path / "loop.md").symlink_to(tmp_path / "loop.md")
+    write_team_file(tmp_path, guides("loop.md"))
+    assert conventions.effective(tmp_path)["warnings"] == [
+        f"logging.guides: loop.md is missing in {tmp_path.resolve()}"
+    ]
+
+
 @pytest.mark.parametrize("text", ["version: 1\nlogging:\n  guides: a.md\n", "version: 1\nlogging:\n  guides: []\n"])
 def test_guides_must_be_a_list_of_paths(tmp_path, text):
     write_team_file(tmp_path, text)
