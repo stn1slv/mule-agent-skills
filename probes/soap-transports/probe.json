@@ -1,0 +1,6 @@
+{
+  "description": "Web Service Consumer 2.2.6 on Mule 4.9.22: the error type, reason and detail for a SOAP fault, an HTML page with 200 and 503, an empty 503, a refused connection, a timeout and an address with HTTP://, with the default transport, wsc:default-http-transport-configuration and an own http:request-config.",
+  "claims": ["skills/mule-flows/references/soap.md", "shared/scripts/mule_lint.py"],
+  "check": "munit",
+  "status": "passed"
+}
