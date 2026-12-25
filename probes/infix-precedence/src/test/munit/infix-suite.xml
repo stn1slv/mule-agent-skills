@@ -159,4 +159,28 @@
     <munit:execution><flow-ref name="guard-parenthesis-last"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
   </munit:test>
+  <munit:test name="t-guard-not">
+    <munit:execution><flow-ref name="guard-not"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-guard-call-in-the-middle">
+    <munit:execution><flow-ref name="guard-call-in-the-middle"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-guard-mod-in-the-middle">
+    <munit:execution><flow-ref name="guard-mod-in-the-middle"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-guard-first-operand-in-parentheses">
+    <munit:execution><flow-ref name="guard-first-operand-in-parentheses"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['does not compile']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-guard-first-operand-and-whole-in-parentheses">
+    <munit:execution><flow-ref name="guard-first-operand-and-whole-in-parentheses"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-guard-call-in-a-function">
+    <munit:execution><flow-ref name="guard-call-in-a-function"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
+  </munit:test>
 </mule>

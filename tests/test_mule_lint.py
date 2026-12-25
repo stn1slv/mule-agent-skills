@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -2063,7 +2064,11 @@ def test_an_operator_beside_an_infix_call_is_an_error(project, expression, expec
     [
         ("vars.t match { case s if s contains 'a' and vars.ok -> 1 else -> 0 }", "((a contains b) and c), here"),
         ("vars.n match { case is Number if $ mod 2 == 1 -> 1 else -> 0 }", "((a mod b) == c), here"),
-        ("vars.t match { case s if vars.ok and s contains '->' -> 1 else -> 0 }", "(a and (b contains c)), here"),
+        ("vars.t match { case s if vars.ok and s contains '->' -> 1 else -> 0 }", ": a and (b contains c)."),
+        ("vars.t match { case s if not s contains 'a' -> 1 else -> 0 }", ": not (a contains b)."),
+        ("vars.t match { case s if (vars.ok) and s contains 'a' -> 1 else -> 0 }", "(a and (b contains c)), here"),
+        ("vars.t match { case s if f(s contains 'a' and vars.ok) -> 1 else -> 0 }", ": (a contains b) and c."),
+        ("{case: 'open', v: if (vars.t contains 'a' and vars.ok) 1 else 0}", ": (a contains b) and c."),
         ("vars.t match { case s -> s contains 'a' and vars.ok else -> 0 }", ": (a contains b) and c."),
         ("vars.t match { case s if vars.ok -> if (s contains 'a' and vars.ok) 1 else 2 else -> 0 }", ") and c."),
     ],
@@ -2073,6 +2078,14 @@ def test_the_guard_of_a_case_needs_parentheses_around_the_whole_condition(projec
     [finding] = findings(project, "infix-precedence")
     assert advice in finding["message"]
     assert ("guard of a case" in finding["message"]) == ("here" in advice)
+
+
+def test_many_infix_calls_do_not_make_the_lint_slow(project):
+    calls = ",\n".join(f"  f{i}: (vars.a{i} contains 'x') and (vars.n mod 2 == {i} - 1)" for i in range(1500))
+    config(project, f'<flow name="f">\n<set-payload value="#[{{\n{calls}\n}}]"/>\n</flow>')
+    start = time.process_time()
+    assert len(findings(project, "infix-precedence")) == 1500
+    assert time.process_time() - start < 20  # it took several minutes when each call read the text from its start
 
 
 @pytest.mark.parametrize(

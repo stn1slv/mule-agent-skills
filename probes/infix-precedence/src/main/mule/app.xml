@@ -119,4 +119,22 @@
   <flow name="guard-parenthesis-last">
     <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if true and (s contains 'a') -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
   </flow>
+  <flow name="guard-not">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if not (s contains 'z') -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-call-in-the-middle">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if true and (s contains 'a') and true -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-mod-in-the-middle">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if 1 + (3 mod 2) == 2 -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-first-operand-in-parentheses">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if (true) and (s contains 'a') -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-first-operand-and-whole-in-parentheses">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if ((true) and (s contains 'a')) -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="guard-call-in-a-function">
+    <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if isEmpty((s contains 'a') as String) == false -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
+  </flow>
 </mule>

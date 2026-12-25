@@ -1664,6 +1664,7 @@ def test_a_jar_that_is_listed_or_not_packaged_is_not_named_too(tmp_path, monkeyp
         ("Embedded", ["derby", "derbytools"], ["derbytools"], "the rest of this driver is in derby, which"),
         ("Embedded", ["derbytools"], ["derbytools"], "operation fails; a test"),
         ("Embedded", ["derbytools"], ["derbytools"], "Add it as a <dependency>, and list <sharedLibrary>"),
+        ("Client", ["derbyclient@test", "derbytools"], ["derbytools"], "Remove that scope, and list <sharedLibrary>"),
         ("Client", ["derbyclient", "derbytools"], ["derbyclient"], "derbytools holds it. List"),
         ("Client", ["derbyclient", "derbytools"], [], "This driver needs derbyclient in the same way"),
         ("Client", ["derbyclient", "derbytools"], ["derbyclient", "derbytools"], None),
@@ -1678,6 +1679,17 @@ def test_a_derby_driver_needs_two_jars(tmp_path, monkeypatch, driver, needs, sha
     found = driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared, connection=connection)
     assert len(found) == (expected is not None)
     assert not found or expected in found[0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("needs", "shared"),
+    [(["derbyclient@provided", "derbytools"], []), (["db-derby", "derbytools"], ["db-derby"])],
+)
+def test_a_second_derby_jar_that_is_there_is_not_named(tmp_path, monkeypatch, needs, shared):
+    connection = '<db:generic-connection url="u" driverClassName="org.apache.derby.jdbc.ClientDriver"/>'
+    [finding] = driver_findings(tmp_path, monkeypatch, needs=needs, shared=shared, connection=connection)
+    assert "derbytools holds it" in finding["message"]
+    assert "in the same way" not in finding["message"]
 
 
 @pytest.mark.parametrize("shared", [["db-tools"], ["db-all"]])
