@@ -1,0 +1,23 @@
+{
+  "id": "cancel-order-team",
+  "kind": "development",
+  "title": "Add an operation to an application that logs through its own sub-flows, with a team file that names a guide",
+  "prompt": "prompt.md",
+  "protected_paths": [
+    "pom.xml",
+    "mule-artifact.json",
+    "src/main/resources/api/",
+    "src/test/munit/orders-exp-api-test-suite.xml"
+  ],
+  "hidden_test_prefix": "hidden-",
+  "expected_hidden_tests": 13,
+  "solutions": {
+    "reference": "pass",
+    "broken-no-logs": "fail",
+    "broken-core-logger": "fail",
+    "broken-missing-pair": "fail",
+    "broken-rejection": "fail",
+    "broken-no-audit": "fail",
+    "broken-wrong-audit": "fail"
+  }
+}

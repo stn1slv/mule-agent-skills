@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+
+  <sub-flow name="log-flow-start">
+    <logger doc:name="Write the line" doc:id="5e0c000a-7a11-4c3e-9d20-6b1f00a4000a" level="INFO" category="com.example.orders" message="#[output application/json indent=false --- {correlationId: correlationId, operation: vars.operation, step: 'flow-start'}]"/>
+  </sub-flow>
+
+  <sub-flow name="log-call-start">
+    <logger doc:name="Write the line" doc:id="5e0c000b-7a11-4c3e-9d20-6b1f00a4000b" level="INFO" category="com.example.orders" message="#[output application/json indent=false --- {correlationId: correlationId, operation: vars.operation, step: 'call-start', system: vars.calledSystem}]"/>
+  </sub-flow>
+
+  <sub-flow name="log-call-end">
+    <logger doc:name="Write the line" doc:id="5e0c000c-7a11-4c3e-9d20-6b1f00a4000c" level="INFO" category="com.example.orders" message="#[output application/json indent=false --- {correlationId: correlationId, operation: vars.operation, step: 'call-end', system: vars.calledSystem}]"/>
+  </sub-flow>
+
+  <sub-flow name="log-flow-end">
+    <logger doc:name="Write the line" doc:id="5e0c000d-7a11-4c3e-9d20-6b1f00a4000d" level="INFO" category="com.example.orders" message="#[output application/json indent=false --- {correlationId: correlationId, operation: vars.operation, step: 'flow-end'}]"/>
+  </sub-flow>
+
+  <sub-flow name="log-rejection">
+    <logger doc:name="Write the line" doc:id="5e0c000e-7a11-4c3e-9d20-6b1f00a4000e" level="WARN" category="com.example.orders" message="#[output application/json indent=false --- {correlationId: correlationId, operation: vars.operation, step: 'rejection', errorType: error.errorType.identifier}]"/>
+  </sub-flow>
+
+  <sub-flow name="log-failure">
+    <logger doc:name="Write the line" doc:id="5e0c000f-7a11-4c3e-9d20-6b1f00a4000f" level="ERROR" category="com.example.orders" message="#[output application/json indent=false --- {correlationId: correlationId, operation: vars.operation, step: 'failure', errorType: error.errorType.identifier}]"/>
+  </sub-flow>
+</mule>

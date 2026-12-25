@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+ xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <!-- Hidden grading suite: the behaviour of the cancellation (6 tests) and its logging calls. -->
+  <munit:config name="hidden-cancel-order-suite.xml"/>
+
+  <http:request-config name="hidden-client">
+    <http:request-connection host="localhost" port="${http.port}"/>
+  </http:request-config>
+
+  <munit:test name="hidden-cancelled">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[payload.id]" is="#[MunitTools::equalTo('A1')]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('cancelled')]"/>
+      <munit-tools:verify-call processor="http:request" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-shipped-is-409">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "SHIPPED", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(409)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Order cannot be cancelled')]"/>
+      <munit-tools:verify-call processor="http:request" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-delivered-is-409">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "DELIVERED", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(409)]"/>
+      <munit-tools:verify-call processor="http:request" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-unknown-is-404">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:error typeId="HTTP:NOT_FOUND"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(404)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Order not found')]"/>
+      <munit-tools:verify-call processor="http:request" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-warehouse-down-is-502">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:error typeId="HTTP:CONNECTIVITY"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(502)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Warehouse error')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-get-order-still-works">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="GET" path="/api/orders/A1">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('open')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-log-start-and-end">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="flow-ref" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-flow-start"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-flow-end"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-failure"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-rejection"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-log-both-calls">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="flow-ref" times="2"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-call-start"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="2"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-call-end"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-log-rejection">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "SHIPPED", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {released: true}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="flow-ref" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-flow-start"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-rejection"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-failure"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="hidden-log-failure">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+      <munit:enable-flow-source value="post:\orders\(orderId)\cancellation:orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="config-ref" whereValue="warehouse-sys-api-config"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:error typeId="HTTP:CONNECTIVITY"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="hidden-client" method="POST" path="/api/orders/A1/cancellation">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:verify-call processor="flow-ref" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-flow-start"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-failure"/></munit-tools:with-attributes></munit-tools:verify-call>
+      <munit-tools:verify-call processor="flow-ref" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="log-rejection"/></munit-tools:with-attributes></munit-tools:verify-call>
+    </munit:validation>
+  </munit:test>
+</mule>

@@ -1,0 +1,12 @@
+# Conventions of the orders team.
+version: 1
+extends: default
+logging:
+  component: flow-ref to the sub-flows of logging.xml
+  rules:
+    - id: LOG-01
+      severity: must
+      text: Log only through the sub-flows of src/main/mule/logging.xml. Never add a logger element to a flow.
+    - id: LOG-02
+      severity: must
+      text: Follow the logging guide of the team in docs/logging-guide.md.

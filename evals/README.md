@@ -6,7 +6,7 @@ Results are in [RESULTS.md](RESULTS.md).
 
 ## How a comparison works
 
-1. A task is a synthetic Mule 4.9 application (the starter), a prompt and hidden MUnit tests. Tasks follow the default conventions and hold no client code, names or values.
+1. A task is a synthetic Mule 4.9 application (the starter), a prompt and hidden MUnit tests. Tasks follow the default conventions, except `cancel-order` and `cancel-order-team`: their application logs through sub-flows and has other file names. No task holds client code, names or values.
 2. The agent runs twice on a fresh copy of the starter: once without the plugin (`baseline`) and once with it (`skill`). Both runs get the same prompt and environment.
 3. The grader adds the hidden tests and runs them. A run is checked for validity, for example that it did not read or write outside its folder.
 4. A batch repeats this in a fixed order, and `eval_results.py` compares the two conditions.
