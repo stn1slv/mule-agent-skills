@@ -36,7 +36,7 @@ copilot plugin install mule-agent-skills@mule-agent-skills
 
 The skills were tested mainly with Claude Code. In Copilot CLI the check scripts run from the plugin folder outside the project, so Copilot asks for access the first time. Add `--add-dir ~/.copilot/installed-plugins/mule-agent-skills/mule-agent-skills` to skip the question. With `copilot -p` nobody can answer questions. The scripts then also need `--allow-tool='shell(python3:*)'`, or Copilot refuses to run them.
 
-The plugin includes a session-start hook. When the folder holds a Mule 4 project, or one in a direct subfolder, it tells the agent to load the matching skill; in other folders it does nothing. We added it because Haiku in Copilot CLI often did not load the skills on its own. The hook needs [Python](#installing-python).
+The plugin includes a session-start hook. When the folder holds a Mule 4 project, or one in a direct subfolder, it tells the agent to load the matching skill; in other folders it does nothing. We added it because Haiku in Copilot CLI often did not load the skills on its own. When Claude Code compacts a long conversation, the text of the reference files is lost, so the hook then tells the agent to open the ones it needs again. The hook needs [Python](#installing-python).
 
 A second hook checks each edit. After the agent changes a file of a Mule 4 application, the hook runs `mule_lint.py` and shows the agent the findings that were not there before, also in files the agent did not touch. Renaming a configuration in one file, for example, can break references in another.
 
