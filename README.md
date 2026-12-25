@@ -122,6 +122,19 @@ With `test-properties`, MUnit reads plain test values from the test property fil
 
 The skills come with [default naming and implementation conventions](shared/assets/conventions-default.yaml). A `mule-conventions.yaml` in the project root replaces or extends them. If the project has none, a file in the parent folder is used, so one file can serve several applications. A project file replaces the parent file; the two are not merged.
 
+Some conventions come from your application. If most of its test suites end in `-test-suite.xml`, new suites get the same ending. The team file wins over these patterns.
+
+Rules in the team file are one line each. For a longer document, such as a logging guide, list its path under `guides`. The agent reads it before it writes:
+
+```yaml
+version: 1
+logging:
+  guides:
+    - docs/logging-guide.md
+```
+
+The path is relative to the team file, and the document must be in the same folder or below it. `guides` needs version 0.7.0 or later.
+
 ## Evaluation
 
 We compare the plugin with the same agent without it, on held-out tasks. On small tasks both score about the same, and the plugin usually costs more tokens. On harder tasks the plugin scored as high or higher in most rounds and often used fewer tokens, but the samples are small and no gain is proven. On the two hardest change tasks, Haiku without the plugin passed every hidden test once it had enough tokens, so pass rates can no longer show a gain on tasks of this size. Since then the evaluations only check that a release does no harm, and the checks are measured, read-only, on about 200 real Mule 4 applications. See [evals/RESULTS.md](evals/RESULTS.md) for the numbers, the method and the limits.

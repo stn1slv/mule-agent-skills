@@ -1,6 +1,11 @@
 # Logging with the core logger and log4j2
 
-This page covers the core `<logger>` element and log4j2. A team that uses another logger module names it in `mule-conventions.yaml` (`logging.component`); follow the team's own rules for it.
+This page covers the core `<logger>` element and log4j2. Many applications log in another way. `logging.component` in the output of `conventions.py` names it, from the team file or from the application (`detected`):
+
+- **`flow-ref`:** the flows call logging sub-flows, their own or those of a shared library. Read these sub-flows, or a flow that calls them, before you write: which variables they need, and which one belongs to which point (start, before and after a call, end, error). Call them at the same points in the new flow. Do not add a core `<logger>` beside them.
+- **`<prefix>:logger`:** the flows use the logger element of a module. Copy its attributes from a neighbouring flow, and keep the same configuration.
+
+The rules and guides of the team file (`logging.rules`, `guides`) win over what you see in the flows. "What not to log" below holds for every way of logging.
 
 "Measured" below means Mule 4.9.22 with HTTP connector 1.11.1 and MUnit 3.7.5. The probe `logging` repeats it.
 

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+ xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+ http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+  <flow name="orders-exp-api-main">
+    <http:listener config-ref="orders-exp-api-httpListenerConfig" path="/api/*">
+      <http:response statusCode="#[vars.httpStatus default 200]"><http:headers>#[vars.outboundHeaders default {}]</http:headers></http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"><http:body>#[payload]</http:body><http:headers>#[vars.outboundHeaders default {}]</http:headers></http:error-response>
+    </http:listener>
+    <apikit:router config-ref="orders-exp-api-config"/>
+    <error-handler ref="global-error-handler"/>
+  </flow>
+
+  <flow name="get:\orders\(orderId):orders-exp-api-config">
+    <set-variable doc:name="operation" doc:id="5e0c0001-7a11-4c3e-9d20-6b1f00a40001" variableName="operation" value="get-order"/>
+    <set-variable doc:name="orderId" doc:id="5e0c0002-7a11-4c3e-9d20-6b1f00a40002" variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+    <flow-ref doc:name="log-flow-start" doc:id="5e0c0003-7a11-4c3e-9d20-6b1f00a40003" name="log-flow-start"/>
+    <set-variable doc:name="calledSystem" doc:id="5e0c0004-7a11-4c3e-9d20-6b1f00a40004" variableName="calledSystem" value="orders-sys-api"/>
+    <flow-ref doc:name="log-call-start" doc:id="5e0c0005-7a11-4c3e-9d20-6b1f00a40005" name="log-call-start"/>
+    <http:request doc:name="GET /orders/{orderId}" doc:id="5e0c0006-7a11-4c3e-9d20-6b1f00a40006" config-ref="orders-sys-api-config" method="GET" path="/orders/{orderId}">
+      <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
+      <http:headers>#[{'x-correlation-id': correlationId}]</http:headers>
+      <http:uri-params>#[{orderId: vars.orderId}]</http:uri-params>
+    </http:request>
+    <flow-ref doc:name="log-call-end" doc:id="5e0c0007-7a11-4c3e-9d20-6b1f00a40007" name="log-call-end"/>
+    <ee:transform doc:name="Map" doc:id="5e0c0008-7a11-4c3e-9d20-6b1f00a40008"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{id: payload.orderId, status: lower(payload.state), currency: payload.currency}]]></ee:set-payload></ee:message></ee:transform>
+    <flow-ref doc:name="log-flow-end" doc:id="5e0c0009-7a11-4c3e-9d20-6b1f00a40009" name="log-flow-end"/>
+  </flow>
+
+  <flow name="post:\orders\(orderId)\cancellation:orders-exp-api-config">
+    <set-variable doc:name="operation" doc:id="5e0c0204-7a11-4c3e-9d20-6b1f00a40204" variableName="operation" value="cancel-order"/>
+    <set-variable doc:name="orderId" doc:id="5e0c0205-7a11-4c3e-9d20-6b1f00a40205" variableName="orderId" value="#[attributes.uriParams.orderId]"/>
+    <flow-ref doc:name="log-flow-start" doc:id="5e0c0206-7a11-4c3e-9d20-6b1f00a40206" name="log-flow-start"/>
+    <set-variable doc:name="calledSystem" doc:id="5e0c0207-7a11-4c3e-9d20-6b1f00a40207" variableName="calledSystem" value="orders-sys-api"/>
+    <flow-ref doc:name="log-call-start" doc:id="5e0c0208-7a11-4c3e-9d20-6b1f00a40208" name="log-call-start"/>
+    <http:request doc:name="GET /orders/{orderId}" doc:id="5e0c0209-7a11-4c3e-9d20-6b1f00a40209" config-ref="orders-sys-api-config" method="GET" path="/orders/{orderId}">
+      <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:ORDER_NOT_FOUND"/>
+      <http:headers>#[{'x-correlation-id': correlationId}]</http:headers>
+      <http:uri-params>#[{orderId: vars.orderId}]</http:uri-params>
+    </http:request>
+    <choice doc:name="Can it be cancelled?" doc:id="5e0c020a-7a11-4c3e-9d20-6b1f00a4020a">
+      <when expression="#[['SHIPPED', 'DELIVERED'] contains payload.state]">
+        <raise-error doc:name="Not cancellable" doc:id="5e0c020b-7a11-4c3e-9d20-6b1f00a4020b" type="APP:ORDER_NOT_CANCELLABLE" description="The order is already on its way."/>
+      </when>
+    </choice>
+    <set-variable doc:name="calledSystem" doc:id="5e0c020c-7a11-4c3e-9d20-6b1f00a4020c" variableName="calledSystem" value="warehouse-sys-api"/>
+    <flow-ref doc:name="log-call-start" doc:id="5e0c020d-7a11-4c3e-9d20-6b1f00a4020d" name="log-call-start"/>
+    <http:request doc:name="POST /reservations/{orderId}/release" doc:id="5e0c020e-7a11-4c3e-9d20-6b1f00a4020e" config-ref="warehouse-sys-api-config" method="POST" path="/reservations/{orderId}/release">
+      <error-mapping sourceType="ANY" targetType="APP:WAREHOUSE_ERROR"/>
+      <http:headers>#[{'x-correlation-id': correlationId}]</http:headers>
+      <http:uri-params>#[{orderId: vars.orderId}]</http:uri-params>
+    </http:request>
+    <flow-ref doc:name="log-call-end" doc:id="5e0c020f-7a11-4c3e-9d20-6b1f00a4020f" name="log-call-end"/>
+    <set-variable doc:name="auditAction" doc:id="5e0c0201-7a11-4c3e-9d20-6b1f00a40201" variableName="auditAction" value="ORDER_CANCELLED"/>
+    <set-variable doc:name="auditKey" doc:id="5e0c0202-7a11-4c3e-9d20-6b1f00a40202" variableName="auditKey" value="#[vars.orderId]"/>
+    <flow-ref doc:name="log-audit" doc:id="5e0c0203-7a11-4c3e-9d20-6b1f00a40203" name="log-audit"/>
+    <ee:transform doc:name="Map" doc:id="5e0c0210-7a11-4c3e-9d20-6b1f00a40210"><ee:message><ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{id: vars.orderId, status: 'cancelled'}]]></ee:set-payload></ee:message></ee:transform>
+    <flow-ref doc:name="log-flow-end" doc:id="5e0c0211-7a11-4c3e-9d20-6b1f00a40211" name="log-flow-end"/>
+  </flow>
+</mule>

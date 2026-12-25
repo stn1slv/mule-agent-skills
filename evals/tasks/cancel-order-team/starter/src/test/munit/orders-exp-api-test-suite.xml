@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+ xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+ xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+ xmlns:http="http://www.mulesoft.org/schema/mule/http"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+ http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <munit:config name="orders-exp-api-test-suite.xml"/>
+
+  <http:request-config name="orders-exp-api-test-client">
+    <http:request-connection host="localhost" port="${http.port}"/>
+  </http:request-config>
+
+  <munit:test name="orders-exp-api-test-suite-found-order-returns-200">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="5e0c0006-7a11-4c3e-9d20-6b1f00a40006"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:payload mediaType="application/json" value='#[output application/json --- {orderId: "A1", state: "OPEN", currency: "EUR"}]'/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="orders-exp-api-test-client" method="GET" path="/api/orders/A1">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/>
+      <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('open')]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="orders-exp-api-test-suite-unknown-order-returns-404">
+    <munit:enable-flow-sources>
+      <munit:enable-flow-source value="orders-exp-api-main"/>
+      <munit:enable-flow-source value="get:\orders\(orderId):orders-exp-api-config"/>
+    </munit:enable-flow-sources>
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="5e0c0006-7a11-4c3e-9d20-6b1f00a40006"/></munit-tools:with-attributes>
+        <munit-tools:then-return><munit-tools:error typeId="HTTP:NOT_FOUND"/></munit-tools:then-return>
+      </munit-tools:mock-when>
+    </munit:behavior>
+    <munit:execution>
+      <http:request config-ref="orders-exp-api-test-client" method="GET" path="/api/orders/A1">
+        <http:response-validator><http:success-status-code-validator values="100..599"/></http:response-validator>
+      </http:request>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(404)]"/>
+      <munit-tools:assert-that expression="#[payload.title]" is="#[MunitTools::equalTo('Order not found')]"/>
+    </munit:validation>
+  </munit:test>
+</mule>
