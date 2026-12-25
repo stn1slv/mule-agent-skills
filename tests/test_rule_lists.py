@@ -10,7 +10,7 @@ from pathlib import Path
 from mule_lint import RULE_REFERENCES
 
 ROOT = Path(__file__).resolve().parent.parent
-LINT = ROOT / "shared" / "scripts" / "mule_lint.py"
+LINT = [ROOT / "shared" / "scripts" / name for name in ("mule_lint.py", "mule_config.py")]
 PROJECT = ROOT / "skills" / "mule-project"
 CHECK = PROJECT / "scripts" / "project_check.py"
 LADDER = ROOT / "skills" / "mule-flows" / "references" / "check-ladder.md"
@@ -27,7 +27,7 @@ def findings(script: Path) -> list[ast.Call]:
 def lint_rules() -> dict[str, set[str]]:
     """Every rule of the lint with its severities; a severity that the code computes counts as both."""
     rules: dict[str, set[str]] = defaultdict(set)
-    for call in findings(LINT):
+    for call in [call for script in LINT for call in findings(script)]:
         named = [k.value for k in call.keywords if k.arg == "rule"] or call.args[6:7]
         assert named, f"line {call.lineno}: a finding without a rule"
         rule, severity = named[0], call.args[1]
