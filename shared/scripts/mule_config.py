@@ -268,6 +268,7 @@ class ConfigFile:
     unbounded_parallel: list[int] = field(default_factory=list)  # lines of parallel-foreach to report
     overlapping_schedulers: list[int] = field(default_factory=list)  # lines of scheduler to report
     flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
+    flow_references: list[tuple[str, int]] = field(default_factory=list)  # (name, line) per flow-ref
     # (flowRef, line) per api-gateway:autodiscovery
     autodiscoveries: list[tuple[str, int]] = field(default_factory=list)
     # Kafka consumer configuration name -> (maximumPollingInterval, maximumPollingIntervalTimeUnit) of its connection
@@ -694,6 +695,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             )
         if flow and depth > 2 and uri == CORE and local == "flow-ref" and "name" in attributes:
             config.flow_calls.setdefault(flow[0], []).append((attributes["name"], in_async > 0))
+        if uri == CORE and local == "flow-ref" and "name" in attributes:
+            config.flow_references.append((attributes["name"], line))
         if uri == CORE and local == "async":
             in_async += 1
         config.elements.append((local, _plain_attributes(uri, attributes)))

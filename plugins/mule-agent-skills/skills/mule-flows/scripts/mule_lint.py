@@ -30,6 +30,12 @@ cheap to find before Maven runs:
   one warning lists every missing name instead of one per reference.
   mule_validate.py checks the same thing with certainty after a clean Maven
   build.
+- ``flow-ref``: a literal name in a ``flow-ref`` of the application names no
+  flow, sub-flow or other global element in the project's configuration files
+  or the files they import, as for ``config-ref``. Error: the build stops, also
+  for a name in another case or with a space around it (measured with
+  mule-maven-plugin 4.10.3). A placeholder or an expression is not judged, and
+  nothing is reported when an imported file cannot be read.
 - ``property``: a ``${key}`` placeholder in a configuration file is not defined
   in any property file that the configuration loads, in a global-property or
   as a built-in property. Every file that matches a file name with a
@@ -367,6 +373,7 @@ import _python_check  # noqa: F401  # isort: skip  # before the other imports: a
 
 import argparse
 import contextlib
+import difflib
 import json
 import re
 import tempfile
@@ -586,6 +593,28 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
         )
         for target, uri, file, line in missing
     ]
+
+
+def check_flow_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[Finding]:
+    """A flow-ref to a name that nothing defines. configs include the files imported from dependency jars."""
+    if unreadable:
+        return []  # the flow can come from one of these files
+    names = {name for config in configs for name in config.globals}
+    flows = sorted({name for config in configs for name in config.flows})
+    findings = []
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies names
+        for target, line in config.flow_references:
+            if "${" in target or "#[" in target or target in names:
+                continue
+            similar = ", ".join(f"'{name}'" for name in difflib.get_close_matches(target, flows))
+            message = (
+                f"flow-ref '{target}' names no flow or sub-flow in the project files, so the build stops "
+                "(measured with mule-maven-plugin 4.10.3)." + (f" Similar names: {similar}." if similar else "")
+            )
+            findings.append(Finding(CHECK, "error", message, config.path, line, rule="flow-ref", subject=target))
+    return findings
 
 
 def _count(items: list[str], one: str, many: str) -> str:
@@ -2484,6 +2513,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
         if complete:
             # A configuration file that could not be read can define globals and properties: skip these checks then.
             findings += check_config_refs(configs + library_configs, external)
+            findings += check_flow_refs(configs + library_configs, external)
             findings += check_autodiscovery(configs + library_configs, external)
             findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)

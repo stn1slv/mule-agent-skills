@@ -263,6 +263,18 @@ def test_findings_that_could_not_be_seen_before_the_repair_are_not_new(app):
     assert "old-missing" not in text  # in another file: older than the session
 
 
+def test_a_flow_ref_that_a_broken_file_hid_is_not_new_after_the_repair(app):
+    write(app, "orders.xml", '<flow name="orders"><flow-ref name="gone"/></flow>')
+    file = app / "src/main/mule/global.xml"
+    good = file.read_text(encoding="utf-8")
+    file.write_text(good.replace("</mule>", ""), encoding="utf-8")
+    before(file)
+    file.write_text(good, encoding="utf-8")
+    assert "gone" not in after(file)
+    file.write_text(good.replace("</mule>", '<flow name="g"><flow-ref name="new"/></flow></mule>'), "utf-8")
+    assert "[flow-ref] flow-ref 'new' names no flow" in after(file)
+
+
 def test_an_old_finding_that_a_broken_reference_hides_is_not_new_after_the_repair(app):
     write(app, "orders.xml", '<flow name="a"><http:request config-ref="billing" path="/" method="GET"/></flow>')
     file = app / "src/main/mule/global.xml"

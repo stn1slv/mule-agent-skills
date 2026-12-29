@@ -2378,6 +2378,39 @@ def test_parallel_and_scheduler_edges(project):
     assert findings(project, "scheduler-overlap") == []
 
 
+def test_a_flow_ref_must_name_a_flow(project):
+    config(
+        project,
+        '<flow name="main">\n<flow-ref name="store-ordr"/>\n<flow-ref name="Store-order"/>\n'
+        '<try><flow-ref name="gone"/></try>\n</flow>\n'
+        '<error-handler name="shared">\n<on-error-continue><flow-ref name="gone"/></on-error-continue>\n'
+        "</error-handler>",
+    )
+    config(project, '<sub-flow name="store-order"><logger/></sub-flow>', "orders.xml")
+    result = findings(project, "flow-ref")
+    assert [(finding["severity"], finding["line"]) for finding in result] == [("error", line) for line in (3, 4, 5, 8)]
+    assert "flow-ref 'store-ordr' names no flow or sub-flow" in result[0]["message"]
+    assert "Similar names: 'store-order'." in result[0]["message"]
+    assert "Similar" not in result[2]["message"]
+
+
+def test_a_flow_ref_to_a_known_or_a_dynamic_name_is_accepted(project):
+    write(project, "src/main/resources/shared.xml", f'<mule {NAMESPACES}><flow name="imported"/></mule>')
+    config(project, '<sub-flow name="other-file"/>', "orders.xml")
+    names = ["main", "other-file", "imported", "handler", "${target}", "#[vars.flow]"]
+    config(
+        project,
+        '<import file="shared.xml"/>\n<error-handler name="handler"/>\n<global-property name="target" value="main"/>\n'
+        f'<flow name="main">{"".join(f"""<flow-ref name="{name}"/>""" for name in names)}</flow>',
+    )
+    assert findings(project, "flow-ref") == []
+
+
+def test_a_flow_ref_is_not_judged_when_a_file_cannot_be_read(project):
+    config(project, '<import file="gone.xml"/>\n<flow name="main"><flow-ref name="from-gone"/></flow>')
+    assert findings(project, "flow-ref") == []
+
+
 API_FLOW = '<flow name="api-main">\n<http:listener config-ref="listener" path="/api/*"/>\n<logger/>\n</flow>'
 
 
