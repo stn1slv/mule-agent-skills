@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -216,7 +217,7 @@ def test_the_files_are_named_as_they_were_given(project, monkeypatch):
 
 @needs_java
 def test_a_file_outside_the_project_is_named_with_its_full_path(project, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(mule_schema, "prepare", lambda _: None)
+    monkeypatch.setattr(mule_schema, "prepare", lambda *_: None)
     other = tmp_path / "other" / "b.xml"
     other.parent.mkdir()
     other.write_text(f'{HEAD}\n<flow name="a"><mail:send/></flow>\n</mule>\n', encoding="utf-8")
@@ -272,7 +273,45 @@ def test_a_file_that_is_not_well_formed_or_has_a_doctype_does_not_stop_the_other
         '<!DOCTYPE mule [<!ENTITY x SYSTEM "file:///etc/passwd">]><mule>&x;</mule>', encoding="utf-8"
     )
     write(project, '<flow name="a"><mail:send/></flow>')
-    assert {line for line, _ in texts(project)} == {2}
+    found = mule_schema.check(project, mule_schema.configuration_files(project))
+    of = {name: [text for file, _, text in found if file.name == name] for name in ("0.xml", "1.xml", "a.xml")}
+    assert of["0.xml"][-1].startswith("The file is not well-formed XML, so the rest was not checked: XML document")
+    assert of["1.xml"][-1].startswith("The file has a DOCTYPE, so it was not checked.")
+    assert of["a.xml"]
+
+
+@needs_java
+@pytest.mark.parametrize(
+    ("content", "line"),
+    [
+        (b"<mule>\n<flow>\n</mule>\n", 3),
+        (b'<mule>\n<flow a="1" a="2"/>\n</mule>\n', 2),
+        (b"<mule>\n<!-- \xff -->\n</mule>\n", 2),
+        (b"", 1),
+    ],
+)
+def test_a_broken_file_is_not_clean(project, capsys, monkeypatch, content, line):
+    monkeypatch.setattr(mule_schema, "prepare", lambda *_: None)
+    (project / "src/main/mule/a.xml").write_bytes(content)
+    assert mule_schema.main(["check", "--project", str(project)]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "errors"
+    broken = [f for f in result["findings"] if f["message"].startswith("The file is not well-formed XML")]
+    assert [(f["file"], f["line"]) for f in broken] == [("src/main/mule/a.xml", line)]
+
+
+def test_a_file_that_does_not_exist_is_a_usage_error(project, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        mule_schema.main(["check", "nofile.xml", "--project", str(project)])
+    assert stopped.value.code == 2
+    assert "not a file: nofile.xml" in capsys.readouterr().err
+
+
+@needs_java
+def test_the_messages_are_english_in_another_locale(project, monkeypatch):
+    monkeypatch.setenv("JAVA_TOOL_OPTIONS", "-Duser.language=de")
+    write(project, '<flow name="a"><mail:send to="a" wrong="b"/></flow>')
+    assert any(text.startswith("<mail:send> has no attribute wrong.") for _, text in texts(project))
 
 
 def test_plugins_with_an_unknown_version_are_not_judged(project, tmp_path):
@@ -371,6 +410,90 @@ def test_maven_takes_the_plugin_from_any_repository(project, tmp_path, monkeypat
     with pytest.raises(mule_schema.SchemaError):
         mule_schema._class_path(tmp_path, "4.10.3", tmp_path)
     assert any(word.startswith("-Daether.enhancedLocalRepository.trackingFilename=") for word in commands[0])
+    assert "-o" in commands[0]  # never a download
+
+
+def test_the_chosen_maven_is_used_and_offline_is_accepted(project, tmp_path, monkeypatch, capsys):
+    chosen = []
+
+    def select(_folder, maven):
+        chosen.append(maven)
+        raise mule_validate.MavenEnvironmentError("not here")
+
+    monkeypatch.setattr(mule_validate, "select_maven", select)
+    monkeypatch.setattr(
+        mule_schema, "prepare", lambda _, maven: mule_schema._class_path(tmp_path, "4", tmp_path, maven)
+    )
+    assert mule_schema.main(["describe", "logger", "--project", str(project), "--maven", "own-mvn", "--offline"]) == 0
+    assert chosen == ["own-mvn"]
+
+
+@needs_java
+@pytest.mark.parametrize(
+    ("right", "wrong", "expected"),
+    [
+        ("mail/current/mule-mail.xsd", "mail/current/mule-mial.xsd", "Write {}mail/current/mule-mail.xsd"),
+        ("core/current/mule.xsd", "core/current/mul.xsd", "Write {}core/current/mule.xsd"),
+        ("core/current/mule.xsd", "core/current/mule-core.xsd", ""),
+        ("mail/current/mule-mail.xsd", "mail/1.0/mule-mail.xsd", ""),
+        ("gone/current/mule-gone.xsd", "gone/current/mule-gnoe.xsd", ""),
+    ],
+)
+def test_an_address_that_no_schema_has_is_an_error(project, right, wrong, expected):
+    write(project, '<flow name="f"><mail:send to="x"><note/></mail:send></flow>', HEAD.replace(right, wrong))
+    found = texts(project)
+    assert [line for line, _ in found] == [1] * bool(expected)
+    assert all(text.endswith(expected.format(NS)) and wrong in text for _, text in found)
+
+
+@needs_java
+def test_a_connector_without_a_schema_is_named(project, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mule_schema, "prepare", lambda *_: None)
+    write(project, '<flow name="f"/>')
+    assert mule_schema.main(["check", "--project", str(project)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert (result["complete"], result["unchecked"]) == (True, [])
+    mail = ("com.example", "mail-connector", "1.0.0")
+    add_plugin(project, tmp_path / "repository", mail, ("com.example", "new-connector", "2.0.0"))
+    assert mule_schema.main(["check", "--project", str(project)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert (result["status"], result["complete"]) == ("clean", False)
+    assert result["unchecked"] == ["com.example:new-connector:2.0.0"]
+
+
+def test_no_java_is_an_environment_problem_also_when_the_schemas_are_there(project, monkeypatch, capsys):
+    monkeypatch.setattr(mule_schema, "prepare", lambda *_: None)
+    monkeypatch.setenv("PATH", str(project))
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    write(project, '<flow name="f"/>')
+    assert mule_schema.main(["check", "--project", str(project)]) == 3
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "environment"
+    assert "no JDK was found" in result["findings"][0]["message"]
+
+
+@needs_java
+@pytest.mark.parametrize("name", ["SchemaCheck.class", "SchemaCheck$Handler.class"])
+def test_a_deleted_class_is_compiled_again(project, name):
+    write(project, '<flow name="f"/>')
+    assert texts(project) == []
+    (mule_schema._classes(mule_schema._tools()) / name).unlink()
+    assert texts(project) == []
+
+
+def test_a_deleted_or_cut_file_is_unpacked_again(tmp_path):
+    archive = tmp_path / "framework.zip"
+    with zipfile.ZipFile(archive, "w") as file:
+        file.writestr("top/lib/a.jar", "a")
+        file.writestr("top/lib/b.jar", "bb")
+    folder = mule_schema._unpack(archive, tmp_path / "framework")
+    assert folder.name == "top"
+    (folder / "lib" / "a.jar").unlink()
+    mule_schema._unpack(archive, tmp_path / "framework")
+    assert (folder / "lib" / "a.jar").read_text() == "a"
+    (folder / "lib" / "b.jar").write_text("b")
+    mule_schema._unpack(archive, tmp_path / "framework")
+    assert (folder / "lib" / "b.jar").read_text() == "bb"
 
 
 def test_describe_shows_what_an_operation_returns(project):
@@ -428,3 +551,21 @@ def test_another_error_gets_no_second_try(fake_framework, tmp_path, monkeypatch)
     mule_schema.prepare(fake_framework)
     assert len(calls) == 1
     assert "Java 17" in mule_schema._failed(fake_framework)["com.example:old-connector:1.0.0"]
+
+
+def test_a_repository_that_the_project_names_gives_no_classes_to_java(tmp_path, monkeypatch):
+    """Java runs classes of the connector jars, and .mvn/maven.config comes with the project."""
+    app, own = tmp_path / "app", tmp_path / "own"
+    (app / ".mvn").mkdir(parents=True)
+    (app / ".mvn" / "maven.config").write_text(f"-Dmaven.repo.local={own}\n", encoding="utf-8")
+    (app / "pom.xml").write_text(
+        "<project><dependencies><dependency><groupId>org.example</groupId><artifactId>shop</artifactId>"
+        "<version>1.0.0</version><classifier>mule-plugin</classifier></dependency></dependencies></project>",
+        encoding="utf-8",
+    )
+    for repository in (own, tmp_path / "user"):
+        jar = repository / "org/example/shop/1.0.0/shop-1.0.0-mule-plugin.jar"
+        jar.parent.mkdir(parents=True)
+        jar.write_bytes(b"")
+        monkeypatch.setenv("MAVEN_OPTS", f"-Dmaven.repo.local={tmp_path / 'user'}")
+        assert len(mule_schema.plugins(app)) == (repository != own)
