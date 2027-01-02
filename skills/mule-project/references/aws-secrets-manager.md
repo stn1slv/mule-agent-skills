@@ -56,12 +56,12 @@ orders:
   credentials: "${aws-secrets::orders-json}"
 ```
 
-The flows read the application's own keys: `${orders.api.key}`, or for a field of a JSON secret, `#[${orders.credentials}.apiKey]`. The test environment's file holds plain values for the same keys (see Tests).
+The flows read the application's own keys: `${orders.api.key}`, or for a field of a JSON secret, `#[read(p('orders.credentials'), 'application/json').apiKey]`. Do not write `#[${orders.credentials}.apiKey]`: the placeholder is replaced before the script is parsed, so the whole secret becomes the text of the script, and an error in that expression writes it to the log and to `error.description` (measured on Mule Kernel 4.9.22 with a plain property instead of the provider; with `read(p(...))` the error showed only the expression). The test environment's file holds plain values for the same keys (see Tests).
 
 | Written as | Result |
 |---|---|
 | `${aws-secrets::orders-api-key}` | the secret's text (measured). AWS also accepts the secret's ARN and names with `/` (AWS documentation; not measured here). |
-| `#[${aws-secrets::orders-json}.apiKey]` | a field of a JSON secret: the provider returns the JSON text, and DataWeave reads the field (measured). A key with dots: `#[${aws-secrets::orders-json}.'my.key']` (measured). Through an environment file, `#[${orders.credentials}.apiKey]` works the same way (measured). |
+| `#[${aws-secrets::orders-json}.apiKey]` | a field of a JSON secret: the provider returns the JSON text, and DataWeave reads the field (measured). A key with dots: `#[${aws-secrets::orders-json}.'my.key']` (measured). It works, but an error in the expression shows the whole secret: use `read(p(...), 'application/json')` as above. |
 | `${aws-secrets::secret::orders-api-key}` | reads the secret named `secret`: the provider ignores everything from the second `::` on (measured), and AWS secret names never contain `::`. `project_check.py` warns (`asm-key-extra`). A read without a name is an error (`asm-key`). |
 | `p('aws-secrets::orders-api-key')` in DataWeave | measured: reads the secret when the expression runs. Prefer the YAML form above. |
 
@@ -92,7 +92,7 @@ The conventions setting `testing.secrets` says how tests get secret values.
   </systemPropertyVariables>
   ```
 
-  Measured with exactly this setup (`region="${aws.region}"`, no endpoint, no credentials, a JSON test value read with `#[${orders.credentials}.apiKey]`): the suite passes without AWS. A flow that reads `${aws-secrets::...}` directly fails without AWS: move the read into the environment files.
+  Measured with exactly this setup (`region="${aws.region}"`, no endpoint, no credentials, a JSON test value read with `#[${orders.credentials}.apiKey]`, which works but can write the secret to the log, see above): the suite passes without AWS. A flow that reads `${aws-secrets::...}` directly fails without AWS: move the read into the environment files.
 - `provider`: the tests read a development or test account, or a local emulator through `endpoint`. CI passes the credentials as system properties or environment variables from its own secret store; never write them in `pom.xml`. Tests then fail on a machine without access, which is a limit of the machine, not of the application.
 
 ## Checks

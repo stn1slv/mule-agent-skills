@@ -59,6 +59,7 @@ The last row passes the tests unless a test checks the value that is sent. `proj
 - A key written in the configuration (`key="shipments-dev-16"`) works in the environments encrypted with that key and fails in every environment whose values were encrypted with another key, such as `prod`. `project_check.py` reports it (`secure-key`).
 - For the tests, the MUnit plugin can pass the key of the test environment: `<systemPropertyVariables><mule.env>test</mule.env><mule.key>...</mule.key></systemPropertyVariables>`. Put only a key meant for local work and tests there, never a production key.
 - A value that is not inside `![...]` is read as plain text, without an error. A secret stored that way is not protected; `project_check.py` warns (`secure-plain`).
+- With `fileLevelEncryption="true"` on `secure-properties:config` the whole file is encrypted text, not single values (MuleSoft documentation; not measured). `project_check.py` cannot see the keys of such a file and says so (`secure-file`).
 
 ## Encrypting a value
 

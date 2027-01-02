@@ -10,7 +10,7 @@ from pathlib import Path
 from mule_lint import RULE_REFERENCES
 
 ROOT = Path(__file__).resolve().parent.parent
-LINT = [ROOT / "shared" / "scripts" / name for name in ("mule_lint.py", "mule_config.py")]
+LINT = [ROOT / "shared" / "scripts" / name for name in ("mule_lint.py", "mule_config.py", "mule_rules.py")]
 PROJECT = ROOT / "skills" / "mule-project"
 CHECK = PROJECT / "scripts" / "project_check.py"
 LADDER = ROOT / "skills" / "mule-flows" / "references" / "check-ladder.md"
@@ -51,12 +51,14 @@ def names(pattern: str, path: Path) -> set[str]:
     return {name for name in re.findall(r"`([^`]+)`", part) if CODE.fullmatch(name)}
 
 
-def test_the_flows_skill_lists_every_lint_rule_under_its_severities():
+def test_the_flows_skill_lists_every_error_rule_and_the_frequent_warnings():
+    """The rare warnings stand only in check-ladder.md, because the skill has a limit of characters."""
     rules = {rule: severities for rule, severities in lint_rules().items() if rule != "xml"}
     errors = names(r"breaks an error rule \(([^)]*)\)", FLOWS) | {"schema"}
-    warnings = names(r"Warnings \(([^)]*)\)", FLOWS) | {"property"}
+    warnings = names(r"Warnings \(such as ([^)]*)\)", FLOWS)
     assert errors == {rule for rule, severities in rules.items() if "error" in severities}
-    assert warnings == {rule for rule, severities in rules.items() if "warning" in severities}
+    assert warnings
+    assert warnings <= {rule for rule, severities in rules.items() if "warning" in severities}
 
 
 def test_every_lint_rule_with_a_reference_exists_and_its_file_too():

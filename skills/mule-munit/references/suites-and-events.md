@@ -49,7 +49,7 @@ A suite is a Mule configuration file in `src/test/munit` whose name ends with th
 
 Add the namespace and schema location of every other prefix the suite uses, for example `http` for HTTP entry tests.
 
-Give the global elements of a suite, such as an HTTP request configuration for tests, names that no other suite and no application file uses. Measured: two suites that both declared `orders-api-client` failed with "Two (or more) configuration elements have been defined with the same global name. Global name 'orders-api-client' must be unique". It appeared only when a test used the configuration: two suites that declared it without using it passed. When the clashing name was in a parameterized suite, the error did not appear.
+Give the global elements of a suite, such as an HTTP request configuration for tests, names that no other suite and no application file uses. The name of a `munit:test` counts too: a test with the name of a flow stopped the start with "Global name ... must be unique" (measured on Mule Kernel 4.9.22), so do not give a test the bare name of its flow. Measured: two suites that both declared `orders-api-client` failed with "Two (or more) configuration elements have been defined with the same global name. Global name 'orders-api-client' must be unique". It appeared only when a test used the configuration: two suites that declared it without using it passed. When the clashing name was in a parameterized suite, the error did not appear.
 
 ## Parameterized suites
 
@@ -128,9 +128,19 @@ A test that runs only with the default of a property also passes when the flow i
 </munit:set-event>
 ```
 
-JSON inside an expression needs plain quotes, `&quot;` in an XML attribute: `#['{&quot;id&quot;: &quot;A1&quot;}']`. Do not escape them: in a DataWeave string in single quotes, `\"` keeps its backslash, so `'{\"id\": \"A1\"}'` is not JSON (measured on Mule 4.9.22 with MUnit 3.7.5, in an attribute and in CDATA). A test that a message without an `id` is refused then passes only because the message cannot be read. `write({id: 'A1'}, 'application/json')` needs no quotes at all.
+JSON inside an expression needs plain quotes, `&quot;` in an XML attribute: `#['{&quot;id&quot;: &quot;A1&quot;}']`. Do not escape them: in a DataWeave string in single quotes, `\"` keeps its backslash, so `'{\"id\": \"A1\"}'` is not JSON (measured on Mule 4.9.22 with MUnit 3.7.5, in an attribute and in CDATA). A test that a message without an `id` is refused then passes only because the message cannot be read. `#[output application/json --- {id: 'A1'}]` needs no quotes at all. Do not use `write({id: 'A1'}, 'application/json')` there: it gives the flow a string, and `payload.id` failed with `MULE:EXPRESSION`, also with `mediaType="application/json"` (measured on Mule Kernel 4.9.22).
 
-Write every `value` as an expression (`#[...]`). Use realistic values: a flow that parses an ID or a path breaks on a placeholder such as `{orderId}`. Set the variables the flow reads but does not set itself, such as values a caller or the listener flow normally provides.
+Write every `value` as an expression (`#[...]`). Use realistic values: a flow that parses an ID or a path breaks on a placeholder such as `{orderId}`. Set the variables the flow reads but does not set itself, such as values a caller or the listener flow normally provides. Set them in `munit:variables`: `munit:set-event` replaces the whole event, so a variable from `munit:behavior` was null in the flow. With `cloneOriginalEvent="true"` it stayed (measured on Mule Kernel 4.9.22 with MUnit 3.7.5).
+
+## State between tests
+
+An Object Store keeps its entries from one test to the next. Measured on Mule Kernel 4.9.22 with MUnit 3.7.5 and Object Store connector 1.3.4: a key stored in one test was there in the next test of the same suite, for every store. With `persistent="true"` and in the default store it was also there in the next suite of the same run. So a test of a counter, a watermark or a duplicate check can pass or fail depending on the order, and MUnit does not use the order of the file: two copies of one project in different folders ran the same tests in a different order. Clear the store before each test:
+
+```xml
+<munit:before-test name="orders-suite-clear-store">
+  <os:clear objectStore="processed-orders"/>
+</munit:before-test>
+```
 
 ## Test data files
 

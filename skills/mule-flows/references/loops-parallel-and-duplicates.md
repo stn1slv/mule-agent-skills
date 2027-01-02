@@ -29,9 +29,20 @@ To process every item and report the failed ones, put a `try` inside the loop an
 </foreach>
 ```
 
-Measured: all three items ran, the failed list held `{index: 2, error: "item 2 failed"}` (`vars.counter` is the position, counted from 1, not the item), and after the loop `payload` was the original collection `[1, 2, 3]`, whatever the items had set. Without the first `set-variable`, the handler failed with `MULE:EXPRESSION` (`null ++ [...]`) and the loop stopped at item 2.
+Measured: all three items ran, the failed list held `{index: 2, error: "item 2 failed"}` (`vars.counter` is the position, counted from 1, not the item), and after the loop `payload` was the original collection `[1, 2, 3]`, whatever the items had set. Without the first `set-variable`, the handler failed with `MULE:EXPRESSION` (`null ++ [...]`) and the loop stopped at item 2. A sync with a watermark needs one more step for the failed items: see [object-store-and-batch.md](object-store-and-batch.md).
 
 On Mule 4.9.9 to 4.9.11, a `foreach` can hang on the second item that fails, without an error: the flow never ends, and a scheduler with `disallowConcurrentExecution="true"` does not start it again. Measured when the loop calls a `sub-flow` whose `try` uses `<error-handler ref="..."/>`, and the error comes from an `ee:transform` in that `try` or from an `http:request` in another sub-flow that the `try` calls. On Mule 4.9.22 and 4.9.24 the same loops ended. The release notes of 4.9.12 list a similar hang as fixed, for batch jobs with `try` scopes and global error handlers (W-17738563), but the versions 4.9.12 to 4.9.21 were not measured. When the application can run on a version before 4.9.22, use one of the forms that worked on 4.9.9: write the `on-error-continue` in the `try` itself, put the `try` directly in the `foreach` (its handler can still use `ref`), or replace the sub-flow and its `try` with a `flow` that has `<error-handler ref="..."/>`.
+
+**An error in a `map` of the collection skips the error handlers of its flow.** The loop evaluates the collection item by item, outside of the steps that a handler watches. Measured on Mule 4.9.22, Kernel and Enterprise Edition, with MUnit 3.7.5 (probe `foreach-collection-errors`): with `collection="#[payload.items map ($.q as Number)]"` and one `q` that is not a number, neither the `try` around the loop nor the handler of the flow ran, also with the loop in a sub-flow that the `try` calls. Nothing was logged, and the HTTP client got a 500. `output application/java` and `batchSize` changed nothing. An `until-successful` or a `scatter-gather` around the loop got the error, and so did a `try` around a `flow-ref` to a flow with the loop. An error in `filter`, `flatMap` or `orderBy`, and one inside the loop, reached the handler, as did the same script in a `parallel-foreach`. So put the script into a variable first:
+
+```xml
+<set-variable variableName="amounts" value="#[payload.items map ($.q as Number)]"/>
+<foreach collection="#[vars.amounts]">
+  <flow-ref name="process-amount"/>
+</foreach>
+```
+
+**Give the collection an `output` directive when the payload is XML.** Without one, Mule writes each item as XML: `#[payload.batch.*invoice]` failed in the same silent way with "Trying to output second root" as soon as an item had two child elements, and with a single child it worked. With `#[output application/java --- payload.batch.*invoice default []]` all items ran. A child that an item repeats keeps only its last value in Java, so map it: `(payload.batch.*invoice default []) map {number: $.number, lines: $.lines.*line default []}`. `mule_lint.py` reports both forms (`foreach-collection`).
 
 The collection decides whether the loop runs at all. Measured with `collection="#[vars.items]"`:
 
@@ -48,7 +59,13 @@ When the input may be missing, a single object or an array, turn it into an arra
 #[if (payload.items is Array) payload.items else if (payload.items == null) [] else [payload.items]]
 ```
 
-For XML, do not use this expression. `payload.root.item` is always one element, the first, also when the element repeats: measured with two `<item>` elements, it was the first one, and the expression returned only that one. Use `payload.root.*item default []`: `.*item` gave an array of one for one element, of two for two, and `null` for none, which `foreach` refuses.
+For XML, do not use this expression. `payload.root.item` is always one element, the first, also when the element repeats: measured with two `<item>` elements, it was the first one, and the expression returned only that one. `.*item` gave an array of one for one element, of two for two, and `null` for none, which `foreach` refuses. Name the fields that the loop needs, in Java:
+
+```
+#[output application/java --- (payload.root.*item default []) map {id: $.id, lines: $.lines.*line default []}]
+```
+
+Without `output`, `payload.root.*item default []` worked for flat items only. With a nested element in each item it failed with "Trying to output second root", in the silent way described above. With `output application/java` but without the `map`, a repeated child kept only its last element (measured on Mule Kernel 4.9.22).
 
 ### A list of messages
 
@@ -59,6 +76,8 @@ Some operations return a list of messages, not of values: `email:list-imap`, `em
 | inside `foreach` or `parallel-foreach`, also with a `filter` in `collection` | `payload` | `attributes.fileName`; `payload.attributes` does not exist |
 | in DataWeave over the list | `item.payload` | `item.attributes.fileName` |
 | inside `foreach` over `payload map {payload: $.payload, attributes: $.attributes}` | `payload.payload` | `payload.attributes.fileName`; `attributes.fileName` is null, because the items are plain objects now |
+
+Inside a loop over plain values `attributes` is null, also the ones of the listener; they are back after a `foreach` (measured). Save what you need in a variable before the loop.
 
 A mock that returns plain objects behaves like the last row, so a test with it passes while the flow fails on the real list. The mocking reference of the `mule-munit` skill shows a mock that returns messages.
 
@@ -85,13 +104,21 @@ To keep each failure inside its item instead, put a `try` inside the scope and l
 
 `scatter-gather` runs its routes at the same time and returns an object, not an array: one key per route (`"0"`, `"1"`, ...), each value a message. Measured: `payload["0"].payload` was the payload of the first route. The documentation gives this script for all payloads as an array: `flatten(valuesOf(payload) map ((item, index) -> item.*payload))`; measured, it gave `["a", "b"]`.
 
-Unlike `parallel-foreach`, variables set in a route are visible after the scope. Measured: a variable changed in one route had the new value after the scope; the same variable set in two routes became an array of both values.
+Unlike `parallel-foreach`, variables set in a route are visible after the scope, but not when the `scatter-gather` has a `target` (measured on Mule 4.9.22). Measured: a variable changed in one route had the new value after the scope; the same variable set in two routes became an array of both values.
 
 A failed route raises `MULE:COMPOSITE_ROUTING` with the same `failures` and `results` as above (measured: `failures` had `"1"`, `results` had `"0"`).
 
 ## Duplicate messages: `idempotent-message-validator`
 
 The validator lets a message through once per ID and raises `MULE:DUPLICATE_MESSAGE` for the same ID again. Measured with `idExpression="#[vars.id]"`: the first call was processed, the second call with the same ID got `MULE:DUPLICATE_MESSAGE`, and a call with another ID was processed.
+
+Three uses go wrong without a clear error (measured on Mule Kernel 4.9.22):
+
+- **In a loop without `idExpression`,** only the first item passed. The default ID is the correlation ID, which all items share.
+- **Inside `until-successful`,** the second attempt was refused as a duplicate, so the work was not repeated, and a handler for the first error did not run. Put the validator before the scope.
+- **An ID that is null** raised `MULE:UNKNOWN`, not `MULE:DUPLICATE_MESSAGE`. Check the ID first.
+
+This holds inside one runtime. Object Store v2 has no lock between replicas (documentation), so two equal messages at the same moment can both pass there. When a duplicate does harm, let the target refuse it too, for example with a unique key in the database.
 
 The validator stores the ID when the message passes it, not when the flow ends. Measured: when the flow failed after the validator, a retry with the same ID got `MULE:DUPLICATE_MESSAGE`, so the message is not processed while the ID is in the store. When a failed message must be retried, give the validator an object store, and remove the ID only when a step after the validator fails:
 
