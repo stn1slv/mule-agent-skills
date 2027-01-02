@@ -13,7 +13,8 @@ Measured on Mule 4.9.9 with MUnit 3.4.0, and again with MUnit 3.7.5 on Mule 4.9.
 <munit-tools:assert-that expression="#[sizeOf(payload)]" is="#[MunitTools::equalTo(2)]"/>
 ```
 
-- **An empty response body has size -1, not 0.** Measured: `sizeOf(payload)` of an empty HTTP response (a 204, and a 200 with an empty body) was -1. Assert `isEmpty(payload)` instead.
+- `everyItem(...)` passes on an empty list, so check the size of the list too.
+- **An empty response body has size -1, not 0.** Measured: `sizeOf(payload)` of an empty HTTP response (a 204, and a 200 with an empty body) was -1. Assert `#[output application/java --- isEmpty(payload.^raw)]`: it passed for an empty response with every `Content-Type`. `isEmpty(payload)` failed for an empty response with `Content-Type: application/json`, which a 204 can have too ("Unable to parse empty input", measured on Mule Kernel 4.9.22 with MUnit 3.7.5).
 - **Compare structured payloads with a DataWeave value, not with a string.** A JSON payload compared with the object `{id: 'A1', total: 10}` passes. Compared with the string `'{"id": "A1", "total": 10}'`, it fails, because the payload is read as an object.
 - **With an XML or CSV payload, start an expression that selects a value or calls a function with `output application/java ---`.** Without it, `#[payload.order.sku]`, `#[sizeOf(payload)]` or `#[payload.^raw as String]` fails with an error from the payload's writer: "CSV Structure should be either an `Array<Object>` or an `Object` but got String" or "Trying to output non-whitespace characters outside main element tree". `#[output application/java --- payload.order.sku]` passes.
 - **Compare a whole payload with `#[payload]`, without the directive.** An XML payload compared with `MunitTools::equalTo(readUrl('classpath://expected.xml', 'application/xml'))` passes, and fails when an attribute differs. With `#[output application/java --- payload]`, the same comparison fails even on identical XML ("Expected: Attributes { id: "1" }"), because the Java output drops the attributes. On a CSV payload, `#[payload]` compared with an array of objects passes.
@@ -21,6 +22,8 @@ Measured on Mule 4.9.9 with MUnit 3.4.0, and again with MUnit 3.7.5 on Mule 4.9.
 - To compare with a file, read it as a value: `MunitTools::equalTo(readUrl('classpath://testdata/get-order/response.json', 'application/json'))`.
 - Leave out fields that change on every run (IDs, timestamps) before you compare: `expression="#[payload - 'createdAt']"`.
 - A variable set with `value="409"` holds the string `'409'`: `vars.httpStatus` then needs `MunitTools::equalTo('409')`. With `value="#[409]"` it is a number.
+
+**Give `not(...)` a Java value.** `containsString`, `hasItem`, `hasSize` and `hasKey` are never met by a JSON or XML payload, so `is="#[MunitTools::not(MunitTools::containsString('secret'))]"` on `#[payload]` passed although the text was there (measured on Mule Kernel 4.9.22 with MUnit 3.7.5, probe `munit-green-by-mistake`). With `expression="#[output application/java --- payload.^raw as String]"`, or `#[output application/java --- payload.lines]` for `hasItem`, the check failed as it should. `mule_lint.py` reports it as `assert-never-fails`.
 
 ## assert with dw::test::Asserts
 
@@ -60,7 +63,9 @@ When the flow under test ends with an error, set `expectedErrorType` on the test
 ```
 
 - Leave out `munit:validation` when it has nothing to check. An empty `<munit:validation/>` is a schema error that stops the whole run (`The content of element 'munit:validation' is not complete`).
-- `expectedErrorDescription` also checks the error's description.
+- Name the exact type, never `ANY`: with `expectedErrorType="ANY"` a failed assertion in `munit:execution` counts as the expected error, and the test passes (measured on Mule Kernel 4.9.22 with MUnit 3.7.5; with the exact type it failed). `MULE:ANY` is the same, and a parent type matches its children: `MULE:CONNECTIVITY` passed for `HTTP:CONNECTIVITY`.
+- **The error can come from any part of the test.** With `expectedErrorType`, an error of that type in `munit:behavior`, `munit:set-event` or `munit:validation` also made the test pass, although the flow raised nothing (measured on Mule Kernel 4.9.22 with MUnit 3.7.5). Leave out the validation, and for `MULE:EXPRESSION` also set `expectedErrorDescription`.
+- `expectedErrorDescription` also checks the error's description. It passes when the description contains the text (measured with MUnit 3.7.5: `te` matched `text`), so write a long part of it.
 
 ### Checking what the error handler produced
 

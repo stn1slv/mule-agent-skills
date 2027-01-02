@@ -3,12 +3,14 @@
 Usage:
     python3 mule_schema.py describe NAME... [--project DIR]
     python3 mule_schema.py check [FILE...] [--project DIR]
+    Both take --maven PATH, and --offline, which changes nothing: this script never downloads.
 
 ``describe email:send`` prints the attributes of an element (required ones, allowed values, defaults) and its
 children in their order, and for an operation or a source what it returns: the payload, and the fields of
 ``attributes``. ``describe email:`` lists the elements of a namespace. A name without a prefix is a core element, such
 as ``flow``. ``check`` validates configuration files and MUnit suites (default: all of them) as the
 Mule Maven plugin does, by the schemaLocation of each file, and names what is allowed.
+A file that is not well-formed is an error too.
 
 The schemas are those of the connector versions in pom.xml. Most connector jars hold none: the Mule Maven plugin
 generates them, so the script runs the same classes. It needs in the local Maven repository a mule-maven-plugin 4.10
@@ -19,7 +21,9 @@ target/mule-agent-skills/schemas. Maven runs only on a pom.xml of this script, n
 Not judged: a connector whose schema cannot be generated or whose version pom.xml does not tell, and everything
 that no schema says, such as a config-ref without a target. mule_validate.py checks more.
 
-Output of check: {"check", "status", "findings"}. status: "clean", "errors" or "environment" (no schemas).
+Output of check: {"check", "status", "complete", "unchecked", "findings"}. status: "clean", "errors" or "environment"
+(no schemas). "unchecked" names the connectors without a schema: "complete" is then false, and their elements were
+not checked.
 Exit codes: 0 done, 1 errors found or a name that no schema has, 2 usage error, 3 no schemas.
 """
 
@@ -53,6 +57,7 @@ import project_files
 
 CHECK = "mule-schema"
 HERE = Path(__file__).resolve().parent
+ENGLISH = "-Duser.language=en"  # the messages of Java are read as English text
 OUTPUT = "returns.tsv"  # what the operations and sources of a connector return
 MESSAGES = (
     "inside foreach or parallel-foreach read payload and attributes, not payload.attributes; "
@@ -87,9 +92,11 @@ def _version(text: str) -> tuple[int, ...]:
 
 def plugins(project: Path) -> list[Coordinates]:
     """The Mule plugins (connectors, modules, MUnit) of pom.xml that the local repository holds in one version."""
+    # Not the repository that .mvn/maven.config of the project names: Java runs classes of these jars, and the project
+    # may be untrusted.
     repository = project_files.local_repository()
     found: dict[tuple[str, str], set[str]] = {}
-    for jar in project_files.dependency_jars(project):
+    for jar in project_files.dependency_jars(project, repository=repository):
         if jar.name.endswith("-mule-plugin.jar"):
             *group, artifact, version, _ = jar.relative_to(repository).parts
             found.setdefault((".".join(group), artifact), set()).add(version)
@@ -170,10 +177,20 @@ def _run(command: list[str], folder: Path) -> str:
 
 
 def _unpack(archive: Path, target: Path) -> Path:
-    if not target.is_dir():
-        with _part(target) as part, zipfile.ZipFile(archive) as file:
-            file.extractall(part)  # from the local Maven repository; extractall refuses paths outside
+    with zipfile.ZipFile(archive) as file:
+        if target.is_dir() and not all(_there(target, entry) for entry in file.infolist()):
+            shutil.rmtree(target)  # a cleaner of the temporary folder deleted some of it
+        if not target.is_dir():
+            with _part(target) as part:
+                file.extractall(part)  # from the local Maven repository; extractall refuses paths outside
     return next((lib.parent for lib in target.glob("*/lib")), target)  # the archive has one folder at its top
+
+
+def _there(target: Path, entry: zipfile.ZipInfo) -> bool:
+    try:
+        return entry.is_dir() or (target / entry.filename).stat().st_size == entry.file_size
+    except OSError:
+        return False
 
 
 @contextlib.contextmanager
@@ -222,7 +239,7 @@ def _framework(repository: Path) -> _Framework:
     )
 
 
-def _class_path(tools: Path, plugin: str, repository: Path) -> list[str]:
+def _class_path(tools: Path, plugin: str, repository: Path, chosen: str | None = None) -> list[str]:
     """The jars of the Mule Maven plugin, as Maven lists them for a project that has only this plugin."""
     saved = tools / f"class-path-{plugin}.json"
     with contextlib.suppress(OSError, ValueError):
@@ -239,7 +256,7 @@ def _class_path(tools: Path, plugin: str, repository: Path) -> list[str]:
         encoding="utf-8",
     )
     try:
-        maven = mule_validate.select_maven(folder, None)
+        maven = mule_validate.select_maven(folder, chosen)
     except mule_validate.MavenEnvironmentError as err:
         raise SchemaError(str(err)) from err
     # Maven notes for each file from which repository it came, and offline it refuses a file from one that this pom.xml
@@ -310,7 +327,7 @@ def _generate(
     repository, tools = project_files.local_repository(), _tools()
     arguments = tools / f"arguments-{os.getpid()}"
     with tempfile.TemporaryDirectory(prefix="part-", dir=out) as part:
-        words = [*options, str(HERE / "MuleSchemas.java"), part, *map(str, unpacked)]
+        words = [ENGLISH, *options, str(HERE / "MuleSchemas.java"), part, *map(str, unpacked)]
         words += [framework.version, str(repository), *(":".join(p) for p in needed)]
         quoted = ('"' + word.replace("\\", "\\\\").replace('"', '\\"') + '"' for word in words)
         try:
@@ -331,7 +348,7 @@ def _generate(
     return dict(line.split(" ", 2)[1:] for line in log.splitlines() if line.startswith("failed "))
 
 
-def prepare(project: Path) -> None:
+def prepare(project: Path, maven: str | None = None) -> None:
     """Generate the schemas that are missing. Raises SchemaError when that is not possible here."""
     out = _output(project)
     if not (project / "pom.xml").is_file():
@@ -348,7 +365,7 @@ def prepare(project: Path) -> None:
         repository, tools = project_files.local_repository(), _tools()
         framework = _framework(repository)
         with _lock(tools):  # sessions of other projects use the same folder
-            jars = _class_path(tools, framework.plugin, repository)
+            jars = _class_path(tools, framework.plugin, repository, maven)
             runtime = _unpack(framework.runtime, tools / framework.runtime.stem)
             implementation = _unpack(framework.implementation, tools / framework.implementation.stem)
         java = ["-cp", os.pathsep.join(jars)]
@@ -364,10 +381,12 @@ def prepare(project: Path) -> None:
 def _classes(tools: Path) -> Path:
     """The compiled SchemaCheck."""
     source = HERE / "SchemaCheck.java"
-    target = tools / f"classes-{hash_of(source)}"
-    if not target.is_dir():
+    # For Java 11, so that classes that a newer JDK compiled also run on an older one.
+    target = tools / f"classes-11-{hash_of(source)}"
+    if not (target / "SchemaCheck.class").is_file() or not (target / "SchemaCheck$Handler.class").is_file():
+        shutil.rmtree(target, ignore_errors=True)  # a cleaner of the temporary folder deleted some of it
         with _part(target) as part:
-            _run([_java("javac"), "-d", str(part), str(source)], tools)
+            _run([_java("javac"), "-J" + ENGLISH, "--release", "11", "-d", str(part), str(source)], tools)
     return target
 
 
@@ -731,6 +750,7 @@ def _prefix(space: str) -> str:
 
 # ---------------------------------------------------------------- check
 
+_NOT_WELL_FORMED = "not well-formed: "  # SchemaCheck.java writes this in front of the parser's message
 _NAME = re.compile(r'"([^"]*)":([\w.-]+)')  # an element in a message: "namespace":name
 _NO_ATTRIBUTE = re.compile(r"cvc-complex-type\.3\.2\.2: Attribute '([^']+)' is not allowed .* element '([^']+)'")
 _NEEDS_ATTRIBUTE = re.compile(r"cvc-complex-type\.4: Attribute '([^']+)' must appear on element '([^']+)'")
@@ -751,12 +771,14 @@ def configuration_files(project: Path) -> list[Path]:
 def check(project: Path, files: list[Path]) -> list[tuple[Path, int, str]]:
     """(file, line, message) of what the schemas refuse. The schemas must be there already."""
     found = folders(project)
+    result = _wrong_addresses(files, found)
     tools = _tools()
     given = {str(file.resolve()): file for file in files}  # Java starts in another folder
     output = _run(
         [
             _java("java"),
             "-XX:TieredStopAtLevel=1",
+            ENGLISH,
             "-Dfile.encoding=UTF-8",
             "-cp",
             str(_classes(tools)),
@@ -768,10 +790,11 @@ def check(project: Path, files: list[Path]) -> list[tuple[Path, int, str]]:
         tools,
     )
     rows = [line.split("\t", 2) for line in output.splitlines() if line.count("\t") >= 2]
+    wrong = {str(file.resolve()) for file, _, _ in result}  # the element mule is then unknown too: not a second problem
+    rows = [row for row in rows if not (row[0] in wrong and row[2].startswith("cvc-elt.1"))]
     if not rows:
-        return []
+        return result
     schemas = Schemas(found)
-    result = []
     for file in dict.fromkeys(row[0] for row in rows):
         unlocated = _missing_locations(given[file], schemas)
         if unlocated:
@@ -783,6 +806,41 @@ def check(project: Path, files: list[Path]) -> list[tuple[Path, int, str]]:
         for line, message in own:
             if not (line in values and _VALUE_ALONE.match(message)):
                 result.append((given[file], line, explain(message, schemas)))
+    return result
+
+
+# Files of the core namespace in the jars of Mule 4.9.22, beside the mule.xsd that Mule itself writes.
+CORE_FILES = {"mule.xsd", "mule-core.xsd", "mule-core-common.xsd"}
+
+
+def _blank(comment: re.Match[str]) -> str:
+    return "\n" * comment[0].count("\n")
+
+
+def _wrong_addresses(files: list[Path], found: list[Path]) -> list[tuple[Path, int, str]]:
+    """Each address in xsi:schemaLocation with a file name that its namespace does not have: the Mule Maven plugin
+    stops there with "A dependency or plugin might be missing"."""
+    names: dict[str, set[str]] = {}
+    for path in (path for folder in found for path in folder.glob("*.xsd")):
+        with contextlib.suppress(OSError), path.open(encoding="utf-8", errors="replace") as schema:
+            space = re.search(r"targetNamespace\s*=\s*[\"']([^\"']+)", schema.read(8192))
+            if space:
+                names.setdefault(space[1], set()).add(path.name)
+    result = []
+    for file in files:
+        text = file.read_text(encoding="utf-8", errors="replace")
+        text = re.sub(r"<!--.*?-->", _blank, text, flags=re.DOTALL)
+        for value in re.finditer(r"schemaLocation\s*=\s*[\"']([^\"']*)", text):
+            words = list(re.finditer(r"\S+", value[1]))
+            for space, address in zip(words[::2], words[1::2]):
+                known = names.get(space[0], set()) | (CORE_FILES if space[0] == CORE else set())
+                name = address[0].rsplit("/", 1)[-1]
+                if space[0] not in names or name in known or not address[0].startswith(space[0] + "/"):
+                    continue
+                line = text.count("\n", 0, value.start(1) + address.start()) + 1
+                right = "mule.xsd" if space[0] == CORE else min(known)
+                message = f"No schema has the address {address[0]}. Write {space[0]}/current/{right}"
+                result.append((file, line, message))
     return result
 
 
@@ -802,6 +860,10 @@ def _missing_locations(file: Path, schemas: Schemas) -> dict[str, str]:
 
 def explain(message: str, schemas: Schemas) -> str:
     """The message of the validator, shorter and with what is allowed."""
+    if message.startswith(_NOT_WELL_FORMED):
+        if "DOCTYPE" in message:
+            return "The file has a DOCTYPE, so it was not checked. A Mule configuration file needs none: remove it."
+        return f"The file is not well-formed XML, so the rest was not checked: {message[len(_NOT_WELL_FORMED) :]}"
     if match := _NO_ATTRIBUTE.match(message):
         return _no_attribute(match[1], match[2], schemas)
     if match := _NEEDS_ATTRIBUTE.match(message):
@@ -863,13 +925,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("describe", "check"))
     parser.add_argument("names", nargs="*", help="describe: elements, such as email:send; check: files")
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project root (default: current directory)")
+    parser.add_argument(
+        "--maven",
+        help="Maven 3.9 executable for the first use (default: mvn on PATH, or a Maven 3.9 that is installed)",
+    )
+    parser.add_argument("--offline", action="store_true", help="no effect: this script never downloads anything")
     args = parser.parse_args(argv)
     project: Path = args.project.resolve()
+    missing = [name for name in args.names if args.command == "check" and not Path(name).is_file()]
+    if missing:
+        parser.error(f"not a file: {', '.join(missing)}")
     if args.command == "describe" and not args.names:
         parser.error("describe needs the name of an element, such as email:send")
     problem = ""
     try:
-        prepare(project)
+        prepare(project, args.maven)
     except (SchemaError, OSError) as err:
         problem = str(err)
     if not folders(project):
@@ -881,13 +951,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "describe":
         return _describe(project, args.names)
     files = [Path(name).resolve() for name in args.names] or configuration_files(project)
-    found = check(project, files)
+    try:
+        found = check(project, files)
+    except SchemaError as err:  # such as no JDK, when the schemas are from an earlier call
+        result = {"check": CHECK, "status": "environment", "findings": [{"message": str(err)}]}
+        sys.stdout.write(json.dumps(result) + "\n")
+        return 3
     findings = [
         {"file": (f.relative_to(project) if project in f.parents else f).as_posix(), "line": line, "message": text}
         for f, line, text in found
     ]
-    result = {"check": CHECK, "status": "errors" if findings else "clean", "findings": findings}
-    sys.stdout.write(json.dumps(result, indent=2) + "\n")
+    there = {folder.name for folder in folders(project)}
+    unchecked = [":".join(plugin) for plugin in plugins(project) if f"{plugin[1]}-{plugin[2]}" not in there]
+    answer: dict[str, Any] = {
+        "check": CHECK,
+        "status": "errors" if findings else "clean",
+        "complete": not unchecked,
+        "unchecked": unchecked,
+        "findings": findings,
+    }
+    sys.stdout.write(json.dumps(answer, indent=2) + "\n")
     return 1 if findings else 0
 
 

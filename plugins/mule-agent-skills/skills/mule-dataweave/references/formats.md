@@ -34,11 +34,21 @@ The media type of the input decides how DataWeave reads it; the `output` directi
 
 An empty element is `null` too: for `<order id="1"/>`, `payload.order != null` is `false` although the element is there and has an attribute. To ask whether the element is there, test the key: `payload.order?` is `true` for it, and `false` when it is missing (measured on Mule 4.9.9 and 4.9.22).
 
-Use `*` whenever an element can repeat, also when the sample has only one: with one element, `payload.orders.*order` is still an array. With no matching element it is `null`, so write `payload.orders.*order default []` before `map` or `filter`.
+For repeated elements at two levels, repeat the `*`: `*order.*line`. `payload.orders.*order.@id` leaves out an order without the attribute; when positions count, write `payload.orders.*order map $.@id`. On a JSON list, `payload.*lines` is a list in a list, so use `payload.lines` there.
+
+Use `*` whenever an XML element can repeat, also when the sample has only one: with one element, `payload.orders.*order` is still an array. With no matching element it is `null`, so write `payload.orders.*order default []` before `map` or `filter`.
 
 ## XML output
 
 XML has exactly one root element, so the body must be an object with exactly one key. `output application/xml` with `{a: 1, b: 2}` fails: "Trying to output second root, <b>, while writing Xml". Wrap the content: `{order: {a: 1, b: 2}}`. Attributes are written with `@`: `{order @(id: "1"): {sku: "A"}}`.
+
+Write a list with parentheses, `{items: {(list map {item: $})}}` (measured on Mule Kernel 4.9.22):
+
+| Script | Two values | Empty list |
+|---|---|---|
+| `{items: {(list map {item: $})}}` | `<items><item>1</item><item>2</item></items>` | `<items/>` |
+| `{items: list map {item: $}}` | `<items>` twice, with one item in each | `<items/>` |
+| `{item: list map $}` | `<item>1</item><item>2</item>` | `<item/>`: the receiver reads one empty item |
 
 ## CSV input and output
 
@@ -50,7 +60,7 @@ B,3
 
 - With a header row (the default), each row becomes an object, and every value is a string: `payload[0]` is `{"sku": "A", "qty": "2"}`.
 - Arithmetic converts numeric strings (`sum(payload.qty)` is `5`), but a value copied to the output stays a string: `{qty: payload[0].qty}` writes `"qty": "2"`. Convert each field that must be a number: `$.qty as Number`.
-- For a file without a header row, use `application/csv; header=false`; the columns are then `column_0`, `column_1` and so on.
+- For a file without a header row, use `application/csv; header=false`; the columns are then `column_0`, `column_1` and so on. When a title line stands above the header, set `headerLineNumber=2`: the lines count from 1.
 - `output application/csv` takes an array of flat objects. The keys of the first object become the header, and every later row is written by position, not by key. Measured: `[{a: 1, b: 2}, {b: 3, a: 4}]` wrote `3,4` under `a,b`, and a row without `a` put `b` under `a`, both without an error. Build every row with the same keys in the same order, with an empty text for a missing value.
 
 ## Java output

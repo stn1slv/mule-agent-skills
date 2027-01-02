@@ -83,7 +83,7 @@ Compare each output with what the task asks for, field by field: names, types (`
 
 ## Step 4: Check the application
 
-When the script is part of a flow, run the checks of the project after the change, each as a separate call:
+When the script is part of a flow, run the checks of the project after the change, each as a separate call. Fix every finding on code you add or change; leave the other findings, and list them in your answer:
 
 ```
 python3 <skill-dir>/scripts/mule_lint.py --project .

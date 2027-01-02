@@ -9,8 +9,9 @@ Measured on Mule 4.9.9 with MUnit 3.4.0 and on Mule 4.9.22 with MUnit 3.7.5, wit
 | `os:retrieve` of a key that is not there, without `os:default-value` | `OS:KEY_NOT_FOUND` |
 | `os:retrieve` with `<os:default-value>` | the default value; it is not stored (`os:contains` was `false` after it) |
 | `os:retrieve` with a default of `#[null]` (Mule 4.9.22 and 4.9.24) | `OS:KEY_NOT_FOUND`, as without a default |
-| `os:store` of a `null` value | `OS:NULL_VALUE` |
-| `os:store` of a `null` value with `failOnNullValue="false"` | nothing is stored; the old value stays |
+| `os:store` of a Java `null` value | `OS:NULL_VALUE` |
+| `os:store` of a Java `null` value with `failOnNullValue="false"` | nothing is stored; the old value stays |
+| `os:store` of a JSON `null`, with or without `failOnNullValue="false"` | `null` is stored in place of the old value, without an error |
 | `os:store` with `failIfPresent="true"` on a key that is there | `OS:KEY_ALREADY_EXISTS` |
 
 Read a value that may be missing with `os:default-value`, not with `os:contains` first. The default must not be `null`: to see that a key is missing, give `#['']` or `#[output application/java --- {}]` and test it with `isEmpty`. `mule_lint.py` reports a null default (`store-default-null`). Use `target` on `os:retrieve` when the payload must stay.
@@ -45,7 +46,7 @@ A sync that reads only the records changed since the last run keeps that point (
   </os:retrieve>
   <!-- read the records changed after vars.watermark into the payload, then process them in a foreach -->
   <os:store key="orders-watermark" objectStore="watermarkStore" failOnNullValue="false">
-    <os:value>#[max(payload map $.updated)]</os:value>
+    <os:value>#[output application/java --- max(payload map $.updated)]</os:value>
   </os:store>
 </flow>
 ```
@@ -53,12 +54,15 @@ A sync that reads only the records changed since the last run keeps that point (
 Measured with records whose `updated` field is a text timestamp:
 
 - With records, the watermark became the newest `updated` value.
-- With no records, `max(...)` is `null`; with `failOnNullValue="false"` the watermark stayed as it was. Without it, the run fails with `OS:NULL_VALUE`.
+- With no records, `max(...)` is `null`; with `failOnNullValue="false"` the watermark stayed as it was. Without it, the run fails with `OS:NULL_VALUE`. Both need `output application/java` in the expression: without it the value takes the format of the payload, and with an empty JSON list from an HTTP response, a JSON `null` replaced the watermark without an error (measured on Mule Kernel 4.9.22 with Object Store connector 1.3.4). The next run then got `null` and not the default value, because the key exists.
 - When processing failed on the second of two records, the watermark stayed as it was, so the next run reads both records again and processes the first one twice. Make the processing of a record safe to repeat (for example an upsert, or a check for an ID the target already has), or process the records in the order of `updated` and store the watermark after each one, but only when no two records can have the same `updated`: a query with `>` never reads the second one again when it fails after the first one was stored. When timestamps can repeat, read with `>=` and make the processing safe to repeat.
+- When the loop goes on after a failed record (`on-error-continue` in a `try`, see [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md)), the run ends normally and the watermark passes that record, so no later run reads it: with a failure on the second of three records, the watermark became the value of the third (measured on Mule Kernel 4.9.22). Before `os:store`, write each failed record to a place that is processed again (a table, a dead-letter queue), or skip `os:store` when a record failed.
+
+When the source gives its records in pages, take the start time of the run first and ask for records up to it. Otherwise a record that changes during the run moves to another page, and a record can be missed. Sort by the change time and the ID (reasoning, not measured).
 
 Store the watermark after the processing, never before it: a watermark stored first would skip the records of a run that then fails. At `os:store` the payload must still be the records. In the measurement they were processed in a `foreach`, which gives the payload back afterwards. Processing that replaces the payload, such as a `flow-ref` or a transform, would make `max(...)` read the wrong list, and with `failOnNullValue="false"` a `null` keeps the old watermark without an error, so every run would read the same records. Keep the records or the new watermark in a variable when the processing changes the payload. `max(...)` compares text timestamps as text, so keep them in one format and time zone.
 
-The scheduler itself, per the documentation (not measured): it uses the time zone of the machine, and UTC on CloudHub; in a cluster or with several CloudHub workers it runs only on the primary node. CloudHub 2.0 differs: with two or more replicas and clustering not enabled, "Application schedules are executed on all replicas independently" and "Object Stores are not shared between replicas" (CloudHub 2.0 clustering documentation), so each replica runs the sync with its own watermark, unless the store is Object Store v2. Make such a flow safe to run several times at once, or enable clustering; when back-pressure leaves no resources at the time of a trigger, that run is skipped. `disallowConcurrentExecution` is in [flows-and-properties.md](flows-and-properties.md). In MUnit the scheduler does not start: call the flow with `flow-ref` (see the mule-munit skill).
+The scheduler itself, per the documentation (not measured): it uses the time zone of the machine, and UTC on CloudHub; in a cluster or with several CloudHub workers it runs only on the primary node. CloudHub 2.0 differs: with two or more replicas and clustering not enabled, "Application schedules are executed on all replicas independently" and "Object Stores are not shared between replicas" (CloudHub 2.0 clustering documentation), so each replica runs the sync with its own watermark, unless the store is Object Store v2. Runtime Fabric also runs the job on all replicas (its documentation). Make such a flow safe to run several times at once, or enable clustering; when back-pressure leaves no resources at the time of a trigger, that run is skipped. `disallowConcurrentExecution` is in [flows-and-properties.md](flows-and-properties.md). In MUnit the scheduler does not start: call the flow with `flow-ref` (see the mule-munit skill).
 
 ## Batch jobs
 
@@ -83,7 +87,7 @@ When the job must go on after failed records, set `maxFailedRecords="-1"` (no li
 
 `on-complete` then reported `processedRecords` 5, `successfulRecords` 4 and `failedRecords` 1. Use an `ONLY_FAILURES` step to report or park the failed records.
 
-**Aggregator.** `<batch:aggregator size="2">` inside a step got arrays of 2, 2 and 1 records for 5 records. Use it to send records in groups, for example a bulk insert.
+**Aggregator.** `<batch:aggregator size="2">` inside a step got arrays of 2, 2 and 1 records for 5 records. Use it to send records in groups, for example a bulk insert. For records that come from JSON, XML or another text format, set `preserveMimeTypes="true"`: without it they arrive in the aggregator as binary without their format (MuleSoft documentation, not measured).
 
 ### Testing a batch job
 

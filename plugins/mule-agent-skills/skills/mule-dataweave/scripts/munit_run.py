@@ -2,7 +2,7 @@
 
 Usage:
     python3 munit_run.py [--project DIR] [--maven PATH] [--offline] [--check-all-flows]
-                         [--test SUITE_OR_TEST] [--property KEY=VALUE ...]
+                         [--test SUITE_OR_TEST] [--property KEY=VALUE ...] [--timeout SECONDS]
 
 Runs ``mvn test`` in the project, without changing any of its source files. MUnit needs
 the MuleSoft Enterprise repository credentials in Maven's settings.xml.
@@ -14,7 +14,7 @@ the MuleSoft Enterprise repository credentials in Maven's settings.xml.
   DataWeave module or function is still found only by a test that runs it. It
   also starts unused HTTP listeners and TLS contexts, so a port in use or a
   missing test keystore stops the run too; those are reported as "environment".
-  MUnit 3.4 cannot start every flow when more than one suite runs (measured on
+  MUnit 3.4.0 and 3.7.5 cannot start every flow when more than one suite runs (measured on
   Mule 4.9.9: "expected single matching bean" for MunitModule). So with two or
   more active suites and no ``--test``, the script first starts every flow with
   the first suite only; if the application starts, a normal run of all suites
@@ -28,6 +28,9 @@ the MuleSoft Enterprise repository credentials in Maven's settings.xml.
   need, such as the environment name. Values are masked in the Maven command
   of the output, and in messages when they are 4 or more characters long.
 
+- ``--timeout`` stops Maven, and the Java process that runs the tests, after this
+  time (default: 900 seconds). The output so far stays in the log file.
+
 The script switches off what skips tests silently (``skipTests``,
 ``skipMunitTests``, ``maven.test.skip``) and makes MUnit fail when no test
 runs. A project can still skip MUnit with a literal setting in pom.xml; the
@@ -37,7 +40,7 @@ exit code 0 and an MUnit summary from this run with at least one test.
 Output: {"check", "status", "check_all_flows", "tests", "coverage", "maven", "log", "findings"},
 and "startup_check" after a start check with one suite. "log" names the file with
 Maven's full output of the run whose results are shown, target/munit-run.log, with
-the --property values masked; it is null when Maven made no target folder. Search
+the --property values masked; it is null when it could not be written. Search
 it for the application's own log lines.
 status: "passed", "failed" (a test failed, the application could not start or
 Maven failed for a reason in the project, such as a MUnit version that cannot
@@ -46,7 +49,8 @@ missing TLS material or a runtime missing from the local repository in an
 offline run: not a defect of the application). "tests" holds the MUnit counts,
 or null when MUnit did not run.
 Findings point at the test suite or the configuration file when Mule reports a
-location; otherwise file and line are null. A "warning" finding does not change
+location; otherwise file and line are null. More than three tests that failed with
+the same message are one finding, which names them. A "warning" finding does not change
 the status: it names a test whose ``munit:validation`` never runs because the
 test also sets ``expectedErrorType``, or a ``mock-when``, ``spy`` or
 ``verify-call`` (only one that passes with zero calls, such as ``times="0"``)
@@ -55,7 +59,8 @@ suites and the files they import: MUnit ignores such a matcher without an
 error (measured with MUnit 3.7.5; matching is exact). When an import cannot be
 read, matchers of a flow are not judged and the message names the import. It
 also names a test switched off with ``ignore="true"`` and a test that checks
-nothing: no assertion, ``verify-call``, ``spy``, ``fail`` or expected error.
+nothing: no assertion that can fail, ``verify-call``, ``fail`` or expected error, in
+the test or in a flow of the test files that it calls.
 
 When all tests pass but the project's coverage limit fails the build, the
 finding says so. "coverage" is null unless the project's pom.xml switches MUnit
@@ -70,6 +75,9 @@ numbers count only the selected tests. Known limits: one Maven module per run (n
 builds); with ``redirectTestOutputToFile`` the startup cause is not in Maven's
 output, so the finding is less precise; MUnit itself writes the -D values into
 its reports under the build directory, which this script never prints.
+
+Two runs at the same time in one project would mix their reports, so the second one
+stops with "environment" while the first one runs.
 
 Exit codes: 0 passed, 1 failed, 2 usage error, 3 environment problem.
 """
@@ -89,12 +97,14 @@ import json
 import re
 import xml.etree.ElementTree as ET
 import xml.parsers.expat
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import mule_lint
 import project_files
+from mule_config import fixed_text
 from mule_validate import (
     FORCED_PROPERTIES,
     MESSAGE_LIMIT,
@@ -103,6 +113,7 @@ from mule_validate import (
     MavenEnvironmentError,
     _cap,
     _run,
+    add_timeout,
     classify_failure,
     maven_version,
     parse_output,
@@ -130,13 +141,14 @@ MASK = "****"
 MASK_MIN_LENGTH = 4
 REPORT_GLOB = "*/surefire-reports/TEST-munit.*.xml"
 GOAL_RAN = re.compile(r"--- (?:munit|munit-maven-plugin):\S+:test ")
+# A parameterization follows the file name, and its name can hold spaces: "orders-suite.xml[new order]".
 SUITE_RESULT = re.compile(
-    r"^\[INFO\]\s+>> (?P<suite>\S+) test result: Tests: (?P<tests>\d+), Errors: (?P<errors>\d+), "
+    r"^\[INFO\]\s+>> (?P<suite>\S.*?) test result: Tests: (?P<tests>\d+), Errors: (?P<errors>\d+), "
     r"Failures: (?P<failures>\d+), Skipped: (?P<skipped>\d+)",
     re.MULTILINE,
 )
 # "(No tests run) <<< ERROR": the application did not start; without the error mark every test was ignored.
-SUITE_NOT_RUN = re.compile(r"^\[INFO\]\s+>> (?P<suite>\S+) \(No tests run\)(?P<error> <<< ERROR)?", re.MULTILINE)
+SUITE_NOT_RUN = re.compile(r"^\[INFO\]\s+>> (?P<suite>\S.*?) \(No tests run\)(?P<error> <<< ERROR)?", re.MULTILINE)
 # MUnit found no suite for -Dmunit.test (measured: a bare file name for a suite in a subfolder).
 NO_TESTS = re.compile(r"No tests were executed!")
 MUNIT_RUNTIME = re.compile(r"^\[INFO\] Running MULE\w* with version (?P<version>\S+)", re.MULTILINE)
@@ -158,11 +170,14 @@ COVERAGE_SKIPPED_MESSAGE = (
     "references/coverage.md of the mule-munit skill."
 )
 MAX_UNCOVERED_FLOWS = 25
+SAME_PROBLEM = 3  # more tests than this with the same message give one finding
+MAX_NAMES = 10
+MAX_PROBLEMS = 30  # different messages of failed tests in one result
 MAX_UNCOVERED_LINES = 20
 TEST_FAILED = re.compile(r"^\[INFO\]\s+--- (?P<test>.+?) <<< (?:FAILED|ERROR)\s*$", re.MULTILINE)
 # Printed when the application could not be deployed, also when each suite then reports its tests as errors.
 RUN_NOT_STARTED = re.compile(r"^\[ERROR\] Run failed to start:", re.MULTILINE)
-# MUnit 3.4 cannot start every flow with more than one suite in the same run.
+# MUnit 3.4.0 and 3.7.5 cannot start every flow with more than one suite in the same run.
 SEVERAL_SUITES_EAGER = re.compile(
     r"No qualifying bean of type '[\w.]*MunitModule' available: expected single matching bean"
 )
@@ -235,6 +250,12 @@ PLAIN_CONFIG_ERROR = re.compile(
     r"^(?:Caused by: )?(?:[\w.$]+: )*?(?P<message>(?:[\w.$]+\.)?ConfigurationException: \[" + _PLACES + r"\]: .+)$",
     re.MULTILINE,
 )
+# The same for a problem without a place, such as a missing property, with a project's log pattern that holds only the
+# message (measured with MUnit 3.7.5 on Mule 4.9.22).
+PLAIN_DEPLOYMENT_ERROR = re.compile(
+    r"^(?:[\w$]+\.)+DeploymentInitException: (?:(?:[\w$]+\.)*[A-Z][\w$]*(?:Exception|Error): )?(?P<message>\S.*)$",
+    re.MULTILINE,
+)
 # The first place of a problem: its file and line.
 CONFIG_LOCATION = re.compile(r"\[(?P<file>[^\]\s:;]+\.xml):(?P<line>\d+)(?:; [^\]\s:;]+\.xml:\d+)*\]")
 TEST_LOCATION = re.compile(r"at file: \[(?P<file>[^\]]+)\], line: \[(?P<line>\d+)\]")
@@ -247,6 +268,9 @@ LOGGED_WRITER_ERROR = re.compile(
     rf'^Message +: "?(?P<error>{WRITER_ERROR.pattern})[^\n]*\n(?:(?!Element ).*\n){{0,8}}'
     r"Element +: \S+ @ [^:\s]+:(?P<place>\S+:\d+)",
     re.MULTILINE,
+)
+FAILED_TEST = re.compile(
+    r"Test '(?P<name>.*?)' in \S+?\.xml(?:\[[^\n]*?\])? (?P<problem>(?:failed|ended with an error): .*)", re.DOTALL
 )
 NO_CALL = re.compile(r"On (?P<processor>[\w:.-]+)\. Expected \d+ but got 0 calls")
 # Attributes of a matcher that are text, so their type is right (measured with MUnit 3.7.5)
@@ -294,7 +318,7 @@ def _test_location(project: Path, suite: str | None, message: str) -> tuple[str 
     source = _source_file(project, config.group("file")) if config else None
     if config and source:  # a configuration file or a suite, also in a subfolder
         return source, int(config.group("line"))
-    name = located.group("file") if located else suite
+    name = (located.group("file") if located else suite or "").partition("[")[0]
     if not name:
         return None, None
     tests = project / "src" / "test" / "munit"
@@ -304,17 +328,19 @@ def _test_location(project: Path, suite: str | None, message: str) -> tuple[str 
 
 
 def _suite_file(classname: str) -> str:
-    """Turn a report class name such as MULE_EE.4.9.9.app-suite into the suite file name app-suite.xml."""
-    match = re.match(r"^[A-Z_]+\.\d+(?:\.\d+)*\.(.+)$", classname)
-    return (match.group(1) if match else classname) + ".xml"
+    """Turn a report class name such as MULE_EE.4.9.9.app-suite into the suite file name app-suite.xml. The name of a
+    parameterization stays behind it, as in MUnit's own output: app-suite.xml[new order]."""
+    match = re.match(r"^[A-Z_]+\.\d+(?:\.\d+)*\.(.+)$", classname, re.DOTALL)
+    name, bracket, parameterization = (match.group(1) if match else classname).partition("[")
+    return f"{name}.xml{bracket}{parameterization}"
 
 
 def _suite(project: Path, name: str) -> ET.Element | None:
     """The suite with this file name, when there is exactly one that can be read."""
-    paths = list((project / "src" / "test" / "munit").rglob(name))
+    paths = list((project / "src" / "test" / "munit").rglob(name.partition("[")[0]))
     try:
         return ET.parse(paths[0]).getroot() if len(paths) == 1 else None  # noqa: S314  # a suite of this project
-    except (OSError, ET.ParseError):
+    except project_files.XML_ERRORS:
         return None
 
 
@@ -393,7 +419,7 @@ def _report_root(report: Path, before: dict[Path, float]) -> ET.Element | None:
         if report in before and report.stat().st_mtime <= before[report]:
             return None  # a report from an earlier run
         return ET.parse(report).getroot()  # noqa: S314  # written by MUnit for this project
-    except (OSError, ET.ParseError):
+    except project_files.XML_ERRORS:
         return None
 
 
@@ -467,6 +493,34 @@ def _count_cause(text: str, suite: ET.Element | None, test: str | None) -> str:
         "connector needs #[7 as Number {class: 'java.lang.Long'}], and the key and the message of kafka:publish never "
         "match. See references/mocking.md of the mule-munit skill."
     )
+
+
+def _grouped(findings: list[Finding], log: str | None) -> list[Finding]:
+    """One finding for many tests that failed with the same message, and at most MAX_PROBLEMS findings: one broken
+    connection can fail every test."""
+    groups: dict[str, list[tuple[str, Finding]]] = {}
+    for finding in findings:
+        match = FAILED_TEST.match(finding.message)
+        # The line of the test is part of the text of a failed assertion.
+        key = TEST_LOCATION.sub("", match["problem"]) if match else finding.message
+        groups.setdefault(key, []).append((match["name"] if match else "", finding))
+    found = []
+    for group in groups.values():
+        if len(group) <= SAME_PROBLEM or not group[0][0]:
+            found += [finding for _, finding in group]
+            continue
+        first, others = group[0][1], [name for name, _ in group[1:]]
+        more = f" and {len(others) - MAX_NAMES} more" if len(others) > MAX_NAMES else ""
+        first.message += f"\n{len(others)} more tests have the same problem: {', '.join(others[:MAX_NAMES])}{more}."
+        found.append(first)
+    if len(found) > MAX_PROBLEMS:
+        rest = len(found) - MAX_PROBLEMS
+        where = f"; {log} has all of them" if log else ""
+        found = [
+            *found[:MAX_PROBLEMS],
+            Finding(CHECK, "error", f"{rest} more problems of failed tests are not shown{where}. Fix these first."),
+        ]
+    return found
 
 
 def read_reports(
@@ -561,6 +615,9 @@ def _startup_problems(output: str, *, fallback: bool = False) -> tuple[str, list
         plain = PLAIN_CONFIG_ERROR.search(output)
         if plain:
             lines = [plain.group("message").strip(), *output[plain.end() :].lstrip("\r\n").splitlines()]
+    if lines is None and fallback:
+        plain = PLAIN_DEPLOYMENT_ERROR.search(output)
+        lines = [plain.group("message").strip()] if plain else None
     if not lines:
         return None
     first = lines[0]
@@ -838,7 +895,7 @@ def active_suites(project: Path) -> list[Path]:
     for path in sorted(tests.rglob("*.xml")) if tests.is_dir() else []:
         try:
             root = ET.parse(path).getroot()  # noqa: S314  # a test suite of this project
-        except (OSError, ET.ParseError):
+        except project_files.XML_ERRORS:
             continue
         if any(config.get("ignore") == "true" for config in root.iter(f"{MUNIT_NS}config")):
             continue  # the whole suite is switched off
@@ -847,28 +904,48 @@ def active_suites(project: Path) -> list[Path]:
     return found
 
 
-def _dead_in_suite(path: Path) -> list[tuple[str, int]]:
-    """(test name, line of munit:validation) for each test with expectedErrorType and a validation in one suite."""
+CAN_FAIL_ONLY = {"assert", "assert-equals", "assert-that", "verify-call"}  # MUnit tools that do nothing else
+
+
+def _dead_in_suite(path: Path) -> list[tuple[str, int, str]]:
+    """(test name, line, "validation" or "assertion") for what never counts in a test with expectedErrorType: its
+    munit:validation, and assertions at the end of munit:execution."""
     munit = MUNIT_NS.strip("{}")
+    tools = TOOLS_NS.strip("{}")
     depth = 0
     current: tuple[str, int] | None = None  # name and depth of a test with expectedErrorType
-    found: list[tuple[str, int]] = []
+    in_execution = calls = False  # calls: the execution started something of the application
+    last: int | None = None  # line of the first assertion after which nothing else runs
+    found: list[tuple[str, int, str]] = []
     parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
 
     def start(name: str, attrs: dict[str, str]) -> None:
-        nonlocal depth, current
+        nonlocal depth, current, in_execution, calls, last
         if name == f"{munit} config" and attrs.get("ignore") == "true":
-            found.append(("", -1))  # the whole suite is switched off; dropped below
+            found.append(("", -1, ""))  # the whole suite is switched off; dropped below
         if name == f"{munit} test":
             expected = attrs.get("expectedErrorType", "").strip()
             current = (attrs.get("name", "?"), depth) if expected and attrs.get("ignore") != "true" else None
         elif name == f"{munit} validation" and current and depth == current[1] + 1:
-            found.append((current[0], parser.CurrentLineNumber))
+            found.append((current[0], parser.CurrentLineNumber, "validation"))
+        elif name == f"{munit} execution" and current and depth == current[1] + 1:
+            in_execution, calls, last = True, False, None
+        elif in_execution and current and depth == current[1] + 2:
+            space, _, local = name.rpartition(" ")
+            if space == tools and local in CAN_FAIL_ONLY:
+                last = last or parser.CurrentLineNumber
+            elif local != "logger":
+                last = None
+                calls = calls or space not in (tools, munit)
         depth += 1
 
-    def end(_name: str) -> None:
-        nonlocal depth, current
+    def end(name: str) -> None:
+        nonlocal depth, current, in_execution
         depth -= 1
+        if in_execution and current and name == f"{munit} execution":
+            in_execution = False
+            if calls and last:
+                found.append((current[0], last, "assertion"))
         if current and depth == current[1]:
             current = None
 
@@ -877,26 +954,63 @@ def _dead_in_suite(path: Path) -> list[tuple[str, int]]:
     try:
         with path.open("rb") as handle:
             parser.ParseFile(handle)
-    except (OSError, xml.parsers.expat.ExpatError):
+    except project_files.XML_ERRORS:
         return []  # MUnit itself reports a suite that cannot be parsed
-    return [] if ("", -1) in found else found
+    return [] if ("", -1, "") in found else found
 
 
 def dead_validations(project: Path) -> list[Finding]:
-    """Tests with expectedErrorType and a munit:validation: the test ends at the error, so the validation never runs."""
+    """Checks that never count in a test with expectedErrorType: the test ends at the error, so they do not run. When
+    no error came before them, the test fails without them, and with the type ANY the error of a failed assertion lets
+    the test pass (measured with MUnit 3.7.5)."""
     tests_dir = project / "src" / "test" / "munit"
+    what = {
+        "validation": "so its munit:validation never runs: the test ends at the error",
+        "assertion": "so the assertion after the call checks nothing: the test ends at the error, before the assertion",
+    }
     return [
         Finding(
             CHECK,
             "warning",
-            f"Test '{name}' sets expectedErrorType, so its munit:validation never runs: the test ends at the "
-            "error. To check what the error handler produced, catch the error inside the test instead.",
+            f"Test '{name}' sets expectedErrorType, {what[kind]}. To check what the error handler produced, catch the "
+            "error inside the test instead.",
             path.relative_to(project).as_posix(),
             line,
         )
         for path in (sorted(tests_dir.rglob("*.xml")) if tests_dir.is_dir() else [])
-        for name, line in _dead_in_suite(path)
+        for name, line, kind in _dead_in_suite(path)
     ]
+
+
+@contextlib.contextmanager
+def _only_run(project: Path) -> Iterator[None]:
+    """Hold a lock while Maven runs. The system frees it when this process ends, however it ends."""
+    path = project / "target" / "munit-run.lock"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        handle = path.open("a+b")
+    except OSError:  # Maven cannot write there either, and says so
+        yield
+        return
+    with handle:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError):
+            raise MavenEnvironmentError(
+                "Another munit_run.py is running in this project, and two runs would mix their reports. Wait until it "
+                "ends, then run the command again."
+            ) from None
+        except OSError:
+            pass  # a file system without locks
+        yield
 
 
 def run_tests(
@@ -919,7 +1033,7 @@ def run_tests(
     reserved = sorted(RESERVED_PROPERTIES & set(properties))
     if reserved:
         raise ValueError(f"these properties are set by this script and cannot be passed: {', '.join(reserved)}")
-    version = maven_version(maven, project)
+    version = maven_version(maven, project, timeout, from_option=True)
     suites = active_suites(project) if check_all_flows and test is None else []
     if len(suites) < 2:
         result, _ = _run_once(project, maven, version, offline, check_all_flows, test, properties, timeout)
@@ -939,27 +1053,68 @@ def run_tests(
     return _with_warnings(result, project)
 
 
-# munit-tools elements that check something: an assertion, a call count, a spy (its assertions run inside), a fail.
+# munit-tools elements that check something: an assertion, a call count, a fail. A spy only checks with one of them
+# inside.
 CHECKING_TOOLS = (
     "assert-that",
     "assert-equals",
     "assert-expression",
     "assert",
     "verify-call",
-    "spy",
     "fail",
     "run-custom",
 )
 EXPECTED_ERROR = ("expectedErrorType", "expectedException", "expectedErrorDescription")
 
 
-def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
-    """(problem, test name, line) for each test that is switched off ("ignored") or checks nothing ("empty"), or
-    ("suite", "", line) once when the whole suite is switched off. A flow-ref in munit:validation counts as a check:
-    it usually calls shared assertions."""
+FLOW_REF = "http://www.mulesoft.org/schema/mule/core flow-ref"
+
+
+def _always_equal(element: str, attrs: dict[str, str]) -> bool:
+    """An assert-equals of a value with itself, such as #[1] and #[1], or #[payload] twice. A function call can give
+    another value each time."""
+    actual, expected = (fixed_text(attrs.get(name, "")).strip() for name in ("actual", "expected"))
+    return element == "assert-equals" and bool(actual) and actual == expected and "(" not in actual
+
+
+def _checking_flows(project: Path) -> set[str]:
+    """The flows of the test files that check something, also through another one: a test can call them."""
+    tools = TOOLS_NS
+    core = "{" + FLOW_REF.split()[0] + "}"
+    calls: dict[str, set[str]] = {}
+    checking: set[str] = set()
+    folder = project / "src" / "test"
+    for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
+        try:
+            root = ET.parse(path).getroot()  # noqa: S314  # a test file of this project
+        except project_files.XML_ERRORS:
+            continue
+        for flow in root:
+            if flow.tag not in (core + "flow", core + "sub-flow"):
+                continue
+            name = flow.get("name", "")
+            calls.setdefault(name, set()).update(ref.get("name", "") for ref in flow.iter(core + "flow-ref"))
+            if any(
+                element.tag == tools + tool and not _always_equal(tool, dict(element.attrib))
+                for tool in CHECKING_TOOLS
+                for element in flow.iter(tools + tool)
+            ):
+                checking.add(name)
+    while more := {name for name, called in calls.items() if name not in checking and called & checking}:
+        checking |= more
+    return checking
+
+
+def _weak_tests_in_suite(path: Path, checking_flows: set[str]) -> list[tuple[str, str, int]]:
+    """(problem, test name, line) for each test that is switched off ("ignored") or checks nothing ("empty", or "weak"
+    when it holds an assertion that cannot fail or a spy without one), or
+    ("suite", "", line) once when the whole suite is switched off. A flow-ref in munit:validation or in a spy counts
+    as a check: it usually calls shared assertions. Elsewhere it counts when the flow is one of checking_flows."""
     munit, tools = MUNIT_NS.strip("{}"), TOOLS_NS.strip("{}")
     found: list[tuple[str, str, int]] = []
-    current: list[Any] = []  # [name, line, depth, checks] of the open test
+    # The open test: [name, line, depth, checks, ignored, number of open munit:validation and spy elements, holds a spy
+    # or an assertion that cannot fail]
+    current: list[Any] = []
     depth = 0
     parser = xml.parsers.expat.ParserCreate(namespace_separator=" ")
 
@@ -973,22 +1128,26 @@ def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
             if attrs.get("ignore") == "true":
                 found.append(("ignored", attrs.get("name", "?"), line))
             checks = any(attrs.get(key, "").strip() for key in EXPECTED_ERROR)
-            current[:] = [attrs.get("name", "?"), line, depth, checks, attrs.get("ignore") == "true", False]
+            current[:] = [attrs.get("name", "?"), line, depth, checks, attrs.get("ignore") == "true", 0, False]
         elif current and name.startswith(tools + " ") and name.rpartition(" ")[2] in CHECKING_TOOLS:
-            current[3] = True
-        elif current and name == f"{munit} validation":
-            current[5] = True
-        elif current and current[5] and name == "http://www.mulesoft.org/schema/mule/core flow-ref":
-            current[3] = True
+            same = _always_equal(name.rpartition(" ")[2], attrs)
+            current[3], current[6] = current[3] or not same, current[6] or same
+        elif current and name in (f"{munit} validation", f"{tools} spy"):
+            current[5] += 1
+            current[6] = current[6] or name.endswith(" spy")
+        elif current and name == FLOW_REF:
+            called = attrs.get("name", "")
+            dynamic = "#[" in called or "${" in called
+            current[3] = current[3] or bool(current[5] or called in checking_flows or (dynamic and checking_flows))
 
     def end(name: str) -> None:
         nonlocal depth
-        if current and name == f"{munit} validation":
-            current[5] = False
+        if current and name in (f"{munit} validation", f"{tools} spy"):
+            current[5] -= 1
         if current and depth == current[2] and name == f"{munit} test":
-            test, line, _, checks, ignored, _ = current
+            test, line, _, checks, ignored, _, weak = current
             if not checks and not ignored:
-                found.append(("empty", test, line))
+                found.append(("weak" if weak else "empty", test, line))
             current.clear()
         depth -= 1
 
@@ -997,18 +1156,19 @@ def _weak_tests_in_suite(path: Path) -> list[tuple[str, str, int]]:
     try:
         with path.open("rb") as handle:
             parser.ParseFile(handle)
-    except (OSError, xml.parsers.expat.ExpatError):
+    except project_files.XML_ERRORS:
         return []
     suite = [entry for entry in found if entry[0] == "suite"]
     return suite or found  # a switched-off suite: one warning for the suite, none for its tests
 
 
 def weak_tests(project: Path) -> list[Finding]:
-    """Tests that are switched off, and tests with no assertion, verify-call, spy or expected error."""
+    """Tests that are switched off, and tests with nothing that can fail."""
     tests_dir = project / "src" / "test" / "munit"
     findings = []
+    checking_flows = _checking_flows(project)
     for path in sorted(tests_dir.rglob("*.xml")) if tests_dir.is_dir() else []:
-        for problem, test, line in _weak_tests_in_suite(path):
+        for problem, test, line in _weak_tests_in_suite(path, checking_flows):
             if problem == "suite":
                 message = (
                     'The suite is switched off with ignore="true" on munit:config, so none of its tests run. Fix the '
@@ -1020,8 +1180,14 @@ def weak_tests(project: Path) -> list[Finding]:
                     "would find. Fix the test or the flow instead (team rule TST-01 by default)."
                 )
             else:
+                missing = (
+                    "no assertion, verify-call, spy or expected error"
+                    if problem == "empty"
+                    else "no check that can fail (a spy without an assertion inside, and an assert-equals of a value "
+                    "with itself, check nothing)"
+                )
                 message = (
-                    f"Test '{test}' checks nothing: it has no assertion, verify-call, spy or expected error, so it "
+                    f"Test '{test}' checks nothing: it has {missing}, so it "
                     "passes whenever the flow ends without an error. Assert the result the test is about."
                 )
             findings.append(Finding(CHECK, "warning", message, path.relative_to(project).as_posix(), line))
@@ -1060,8 +1226,8 @@ def _matchers_in_suite(path: Path) -> list[tuple[str, str, dict[str, str], int]]
                 ]
             )
         elif name == f"{tools} with-attribute" and open_matchers:
-            key, value = attrs.get("attributeName", ""), attrs.get("whereValue")
-            if not key or value is None or "#[" in value or "${" in value or ":" in key.replace("doc:", "", 1):
+            key, value = attrs.get("attributeName", ""), fixed_text(attrs.get("whereValue", "#[]"))
+            if not key or "#[" in value or "${" in value or ":" in key.replace("doc:", "", 1):
                 open_matchers[-1][4] = False  # an expression, a placeholder or another namespace: not compared here
             else:
                 open_matchers[-1][2][key] = value
@@ -1081,7 +1247,7 @@ def _matchers_in_suite(path: Path) -> list[tuple[str, str, dict[str, str], int]]
     try:
         with path.open("rb") as handle:
             parser.ParseFile(handle)
-    except (OSError, xml.parsers.expat.ExpatError):
+    except project_files.XML_ERRORS:
         return []
     return [] if off else found
 
@@ -1125,7 +1291,7 @@ def stale_matchers(project: Path) -> list[Finding]:
         shown = ", ".join(f'{k}="{v}"' for k, v in attributes.items())
         effect = {
             "mock-when": "the real processor runs instead of the mock",
-            "spy": "its assertions never run",
+            "spy": "its processors never run",
             "verify-call": "it counts no call and passes without checking anything",
         }[element]
         findings.append(
@@ -1143,7 +1309,8 @@ def stale_matchers(project: Path) -> list[Finding]:
 
 
 def mock_and_event_problems(project: Path) -> list[Finding]:
-    """The rules event-before-spy and mock-target of mule_lint.py: they explain a null value in a failed test."""
+    """The rules event-before-spy, mock-target, mock-scope and test-variable of mule_lint.py: they explain a null value
+    in a failed test, or a test that calls something else than it says."""
     elements, _ = mule_lint.application_elements(project)
     found = mule_lint.check_mocks_and_events(project, elements)
     mule_lint.point_to_references(found)
@@ -1162,15 +1329,25 @@ LOG_FILE = "target/munit-run.log"
 BEAN_ERROR = "org.springframework.beans.factory.BeanCreationException"
 
 
-def _write_log(project: Path, masked: str) -> str | None:
-    """Keep Maven's masked output in the build folder, so the application's log lines can be searched."""
-    if not (project / "target").is_dir():
-        return None
+def start_problem(output: str, project: Path, properties: dict[str, str], *, offline: bool) -> tuple[list[str], bool]:
+    """Why the runtime or the application did not start, for dw_run.py: the messages, and whether the machine is the
+    cause. No message when Maven's output names no reason."""
+    container = _container_problem(output, offline)
+    if container:
+        return [container[0].message], container[1]
+    findings, environment = _startup_findings(output, project, properties, fallback=bool(GOAL_RAN.search(output)))
+    return [_masked(f.message, properties) for f in findings if f.severity == "error"], environment
+
+
+def _write_log(project: Path, masked: str, name: str = LOG_FILE) -> str | None:
+    """Keep Maven's masked output in the build folder, so the application's log lines can be searched. Maven can stop
+    before it makes that folder, for example at an error in pom.xml."""
     try:
-        (project / LOG_FILE).write_text(masked, encoding="utf-8")
+        (project / name).parent.mkdir(exist_ok=True)
+        (project / name).write_text(masked, encoding="utf-8")
     except OSError:
         return None
-    return LOG_FILE
+    return name
 
 
 def _run_once(
@@ -1193,7 +1370,10 @@ def _run_once(
     try:
         completed = _run(command, project, timeout)
     except MavenEnvironmentError as err:
-        raise MavenEnvironmentError(_masked(str(err), properties)) from err
+        stopped = MavenEnvironmentError(_masked(str(err), properties))
+        if err.output:
+            stopped.log = _write_log(project, _masked(err.output, properties))
+        raise stopped from err
     # Read the structure from Maven's own text: a value such as "test" would break its markers once masked.
     # Every message is masked before it is cut, so that a cut never keeps part of a value.
     output = completed.stdout + completed.stderr
@@ -1257,7 +1437,7 @@ def _run_once(
             findings = [Finding(CHECK, "error", f"No MUnit test ran, so nothing was checked: {reason}.")]
     else:
         reported = read_reports(project, before, properties, masked)
-        findings = [finding for finding, _ in reported]
+        findings = _grouped([finding for finding, _ in reported], log)
         container = _container_problem(output, offline)
         ran = counts["tests"] - counts["skipped"]
         if container and ran > 0 and not counts["failures"] and counts["errors"] == ran:
@@ -1381,6 +1561,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
+    add_timeout(parser)
     parser.add_argument("--check-all-flows", action="store_true", help="initialise every flow, not only tested ones")
     parser.add_argument("--test", help="run only matching suites, or one test after # (munit.test)")
     parser.add_argument("--property", action="append", type=_property, default=[], metavar="KEY=VALUE")
@@ -1389,14 +1570,16 @@ def main(argv: list[str] | None = None) -> int:
     if not (project / "pom.xml").is_file():
         parser.error(f"--project: no pom.xml in {project}")
     try:
-        result = run_tests(
-            project,
-            select_maven(project, args.maven),
-            offline=args.offline,
-            check_all_flows=args.check_all_flows,
-            test=args.test,
-            properties=dict(args.property),
-        )
+        with _only_run(project):
+            result = run_tests(
+                project,
+                select_maven(project, args.maven),
+                offline=args.offline,
+                check_all_flows=args.check_all_flows,
+                test=args.test,
+                properties=dict(args.property),
+                timeout=args.timeout,
+            )
     except MavenEnvironmentError as err:
         result = {
             "check": CHECK,
@@ -1405,7 +1588,7 @@ def main(argv: list[str] | None = None) -> int:
             "tests": None,
             "coverage": None,
             "maven": None,
-            "log": None,
+            "log": err.log,
             "findings": [asdict(Finding(CHECK, "error", _cap(str(err))))],
         }
     sys.stdout.write(json.dumps(result, indent=2) + "\n")

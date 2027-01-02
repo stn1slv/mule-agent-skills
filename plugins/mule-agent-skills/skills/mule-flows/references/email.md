@@ -18,7 +18,7 @@ Measured with Email connector 1.8.0 on Mule 4.9.22 and 4.9.24 against a local Gr
     <email:move-to-folder config-ref="imap" sourceFolder="INBOX" targetFolder="Done" emailId="#[vars.mailId]"/>
     <error-handler>
       <on-error-continue>
-        <logger level="ERROR" message="#['Mail ' ++ vars.mailId ++ ' stays in the inbox: ' ++ (error.description default '')]"/>
+        <logger level="ERROR" message="#['Mail ' ++ vars.mailId ++ ' stays in the inbox: ' ++ error.errorType.identifier]"/>
       </on-error-continue>
     </error-handler>
   </try>

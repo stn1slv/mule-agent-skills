@@ -39,14 +39,18 @@ class SchemaCheck {
     factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
     for (i++; i < args.length; i++) {
       var parser = factory.newSAXParser();
+      Handler handler = new Handler(schemas, namespaces(Path.of(args[i])));
+      String broken = null;
       parser.setProperty("http://java.sun.com/xml/jaxp/properties/schemaLanguage", "http://www.w3.org/2001/XMLSchema");
       try {
-        Handler handler = new Handler(schemas, namespaces(Path.of(args[i])));
         parser.parse(new File(args[i]), handler);
-        for (String found : handler.found) System.out.println(args[i] + "\t" + found);
-      } catch (SAXException e) {
-        // not well-formed or with a DOCTYPE: mule_lint reports it
+      } catch (SAXParseException e) {
+        broken = e.getLineNumber() + "\tnot well-formed: " + e.getMessage();
+      } catch (SAXException | java.io.IOException e) { // such as bytes that are not UTF-8
+        broken = "1\tnot well-formed: " + e.getMessage();
       }
+      if (broken != null) handler.found.add(broken.replaceAll("[\\r\\n]+", " "));
+      for (String found : handler.found) System.out.println(args[i] + "\t" + found);
     }
   }
 

@@ -23,7 +23,7 @@ Per the documentation, Mule 4 has two transaction types: local (single resource,
 | Inside a `try transactionalAction="ALWAYS_BEGIN"` | Result, measured |
 |---|---|
 | An error, and the try's handler is `on-error-propagate` | rolled back |
-| An error, and the try has no error handler | rolled back (the default handler propagates) |
+| An error, and the try has no error handler | rolled back (the default handler propagates, and logs the error with its description: [logging.md](logging.md)) |
 | An error, and the try's handler is `on-error-continue` | **committed**: the work before the error stays |
 | A real SQL error (duplicate key) caught by `on-error-continue` in the try | `DB:QUERY_EXECUTION` caught, the insert before it **committed** |
 | A nested `try transactionalAction="ALWAYS_BEGIN"` in a local transaction | `MULE:TRANSACTION`; everything rolled back |
@@ -38,7 +38,7 @@ Per the documentation, Mule 4 has two transaction types: local (single resource,
 | An operation with `transactionalAction="NOT_SUPPORTED"`, then an error | that operation's work stays after the rollback |
 | An `http:request`, then an error | no transaction error; the call was made and is not undone |
 | A `vm:publish` (default action), then an error | not delivered (`vm:consume` then raises `VM:EMPTY_QUEUE`); delivered when the transaction commits |
-| A one-row `db:select` whose result is read after the try ends | readable (the default repeatable streaming keeps it). A large result was not measured: read what you need inside the try |
+| A one-row `db:select` whose result is read after the try ends | readable (the default repeatable streaming keeps it). On H2, 9 rows were readable, and a result of 10 rows failed with `MULE:EXPRESSION` ("Internal execution exception while executing the script"): read what you need inside the try |
 
 Also measured, with three items or routes that each wait 400 ms and insert a row: inside a transaction, `parallel-foreach` and `scatter-gather` ran one after the other (about 1.2 seconds), without one in parallel (about 0.4 seconds). An `async` scope inside a transaction ran outside it: its insert, made while the transaction was still open, stayed after the transaction rolled back, and an error in it neither rolled the transaction back nor reached the caller. Per the documentation, not measured: a batch job is not part of the transaction, and `until-successful` holds the thread while it waits between retries. The measurements were made on Derby only.
 
@@ -88,7 +88,7 @@ A test cannot restart the application, so this part comes from the documentation
 |---|---|
 | Object store, `persistent="true"` (the default), on premises or in Studio | kept on the local disk |
 | Object store on CloudHub 1 without Object Store v2 | lost on a restart or redeploy, even with `persistent="true"`; Object Store v2 keeps a key for 30 days, and longer while the application keeps reading it (rolling time to live, the default from Mule 4.2.1) |
-| Object store on CloudHub 2.0 | lost on a restart or redeploy, even with `persistent="true"`, unless Object Store v2 is enabled for the application (it is not by default); Object Store v2 is rate limited |
+| Object store on CloudHub 2.0 | lost on a restart or redeploy, even with `persistent="true"`, unless Object Store v2 is enabled for the application (it is not by default); the base subscription of Object Store v2 allows 10 calls per second, also counting a miss and the calls of validators, cache scopes and policies, and answers 429 above that; the limit counts for the application, whose stores share it |
 | Object store on Runtime Fabric | kept, and shared by the replicas, only when Persistence Gateway is configured and the deployment uses persistent object storage (up to 30 days) |
 | Object store on a hybrid (customer-hosted) runtime | as on premises; Object Store v2 is reachable only through its REST API |
 | VM queue, `TRANSIENT` (the default) | messages lost if the runtime stops |
@@ -99,4 +99,6 @@ A test cannot restart the application, so this part comes from the documentation
 
 Object store expiry and Object Store v2's own time-to-live rules are in [object-store-and-batch.md](object-store-and-batch.md); the default store of `idempotent-message-validator` is in [loops-parallel-and-duplicates.md](loops-parallel-and-duplicates.md).
 
-For a scheduled sync, keep the watermark in a persistent object store (Object Store v2 on CloudHub), as in [object-store-and-batch.md](object-store-and-batch.md). Per the documentation, a scheduler runs only on the primary node of a cluster or a multi-worker CloudHub app. On CloudHub 2.0 with two or more replicas and clustering not enabled, it runs on every replica, and the replicas do not share an object store unless it is Object Store v2. The Database, File, FTP and SFTP listeners have their own watermark settings; the documentation does not say where they keep it. In the runtime's code (4.9.22) it is a persistent object store, so expect the rows above to apply to it (not measured).
+A redeploy, an update or a stop gives running flows 5 seconds by default, then CloudHub 2.0 stops them. A restart by the platform itself, such as for maintenance, gives them up to 12 hours (documentation, not measured). For longer flows set `<configuration shutdownTimeout="60000"/>` (milliseconds) to the longest normal run, and make the work safe to repeat.
+
+For a scheduled sync, keep the watermark in a persistent object store (Object Store v2 on CloudHub), as in [object-store-and-batch.md](object-store-and-batch.md). Per the documentation, a scheduler runs only on the primary node of a cluster or a multi-worker CloudHub app. On CloudHub 2.0 with two or more replicas and clustering not enabled, it runs on every replica, and the replicas do not share an object store unless it is Object Store v2. Runtime Fabric also runs it on every replica. The Database, File, FTP and SFTP listeners have their own watermark settings; the documentation does not say where they keep it. In the runtime's code (4.9.22) it is a persistent object store, so expect the rows above to apply to it (not measured).

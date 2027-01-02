@@ -1,7 +1,7 @@
 """Validate a Mule application with the Mule Maven plugin and print the findings as JSON.
 
 Usage:
-    python3 mule_validate.py [--project DIR] [--maven PATH] [--offline]
+    python3 mule_validate.py [--project DIR] [--maven PATH] [--offline] [--timeout SECONDS]
 
 Runs ``process-classes``. In that phase the Mule Maven plugin validates the
 configuration files against the schemas of the connector versions in pom.xml
@@ -71,6 +71,7 @@ import difflib
 import json
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -80,7 +81,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from project_files import local_repository
+from project_files import XML_ERRORS, local_repository
 
 CHECK = "mule-validate"
 # Where select_maven() looks for a Maven 3.9 when mvn on PATH is missing or too new.
@@ -89,17 +90,21 @@ MODEL_FILE = Path("target", "META-INF", "mule-artifact", "artifact.ast")
 # The build directory can be renamed (<build><directory>), so look in every first-level folder.
 MODEL_GLOB = "*/META-INF/mule-artifact/artifact.ast"
 PACKAGING_BANNER = re.compile(r"^\[INFO\] -+\[ ([\w.-]+) \]-+\s*$", re.MULTILINE)
-# Passed to every Maven command, so profiles activated by these properties match in all of them. The last one: with a
-# time in front of each line (MAVEN_OPTS), the scripts recognised no line and said that no test ran.
+# Passed to every Maven command, so profiles activated by these properties match in all of them. The last three: with
+# a time in front of each line (MAVEN_OPTS) or with -q in .mvn/maven.config, which hides the lines at INFO, the scripts
+# recognised no line and said that no test ran (measured with Maven 3.9.11).
 FORCED_PROPERTIES = (
     "-DskipAST=false",
     "-DskipASTValidation=false",
     "-DskipValidation=false",
     "-Dorg.slf4j.simpleLogger.showDateTime=false",
+    "-Dorg.slf4j.simpleLogger.log.org.apache.maven=info",
+    "-Dorg.slf4j.simpleLogger.log.org.mule=info",
 )
 REFUSED = "this check validates Mule applications; the plugin does not validate the model of a mule-plugin"
 TIMEOUT_SECONDS = 900
 MESSAGE_LIMIT = 1000
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")  # -Dstyle.color=always or --color always in .mvn/maven.config
 MODEL_HEADER = b"JSON#1.0#UTF-8#"
 KNOWN_NAMES_LIMIT = 20
 MAVEN_VERSION = re.compile(r"Apache Maven (\d+)\.(\d+)\.(\d+)")
@@ -118,7 +123,8 @@ DOC_NAMESPACE = "http://www.mulesoft.org/schema/mule/documentation"
 MISSING_SHARED = re.compile(r"The mule application does not contain the following shared libraries: \[([^\]]*)\]")
 NO_MODEL = re.compile(r"^\[WARNING\] .*artifact AST for it cannot be generated", re.MULTILINE)
 UNRESOLVED_ARTIFACT = re.compile(
-    r"(?:Could not find artifact|could not be resolved:) ([\w.-]+:[\w.-]+:[\w.:-]+?)(?: |,|$)"
+    r"(?:Could not find artifact|could not be resolved:|Failure to (?:find|transfer)) ([\w.-]+:[\w.-]+:[\w.:-]+?)"
+    r"(?: |,|$)"
 )
 ERROR_LINE = re.compile(r"^\[ERROR\] (.*)$")
 MAVEN_NOISE = re.compile(
@@ -193,12 +199,22 @@ ENVIRONMENT_PATTERNS = (
         "authentication",
         re.compile(r"status code: 40[13]|reason phrase: (?:Unauthorized|Forbidden)|Not authorized"),
     ),
+    # The two texts of the check for an earlier failure in maven-resolver-impl 1.9.24, the resolver of Maven 3.9.11.
+    (
+        "cached-failure",
+        re.compile(
+            r"^\[ERROR\] [^\n]*(?:during a previous attempt\. This failure was cached in the local repository"
+            r"|Failure to (?:find|transfer) \S+ (?:in|from) )",
+            re.MULTILINE,
+        ),
+    ),
+    ("too-many-requests", re.compile(r"^\[ERROR\] [^\n]*(?:status code: 429|Too Many Requests)", re.MULTILINE)),
     ("offline", re.compile(r"Cannot access .* in offline mode|offline mode and the artifact")),
     (
         "dependency-resolution",
         re.compile(
             r"Could not resolve dependencies|Could not collect dependencies|Could not transfer artifact"
-            r"|Could not find artifact|Failed to read artifact descriptor|Non-resolvable"
+            r"|Could not find artifact|Failed to read artifact descriptor|Non-resolvable|Unresolveable build extension"
         ),
     ),
 )
@@ -226,6 +242,16 @@ ENVIRONMENT_ADVICE = {
         "Without --maven or ./mvnw, the scripts also use a Maven 3.9 from ~/.m2/wrapper/dists or SDKMAN."
     ),
     "authentication": "A repository refused the credentials; check the servers in Maven's settings.xml.",
+    "cached-failure": (
+        "An earlier try to get this artifact failed, and Maven keeps that answer, by default for a day, so it did not "
+        "ask again. If the names and versions in pom.xml are right, run Maven once with -U (for example mvn -U "
+        "process-classes): it asks again and shows the real reason. Unresolved: {artifacts}."
+    ),
+    "too-many-requests": (
+        "A repository answered 429, too many requests: it limits the downloads from this address. The application is "
+        "not the cause. Wait and run the same command again, or use a mirror in Maven's settings.xml; do not change "
+        "a version for this. Unresolved: {artifacts}."
+    ),
     "offline": "Run once without --offline so Maven can download the missing artifacts.",
     "dependency-resolution": (
         "Either a version or name in pom.xml is wrong, or the repositories or credentials in Maven's "
@@ -247,7 +273,11 @@ class Finding:
 
 
 class MavenEnvironmentError(Exception):
-    """Raised when Maven cannot run the check, independent of the application."""
+    """Raised when Maven cannot run the check, independent of the application. output: what Maven printed before it
+    was stopped. log: the file that keeps it."""
+
+    output: str = ""
+    log: str | None = None
 
 
 def installed_maven_39() -> str | None:
@@ -306,27 +336,128 @@ def select_maven(project: Path, explicit: str | None) -> list[str]:
     return [found]
 
 
-def _run(command: list[str], project: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+def _parents() -> list[tuple[int, int]]:
+    """(process, its parent) for every process, on POSIX: from /proc on Linux, because a slim container has no ps, and
+    from ps elsewhere, because macOS has no /proc."""
+    pairs = []
+    with contextlib.suppress(OSError):
+        for name in filter(str.isdigit, os.listdir("/proc")):
+            with contextlib.suppress(OSError, IndexError, ValueError):  # the process has just ended
+                fields = Path("/proc", name, "stat").read_text(errors="replace").rpartition(")")[2].split()
+                pairs.append((int(name), int(fields[1])))
+    if pairs:
+        return pairs
     try:
-        return subprocess.run(  # noqa: S603  # the command is Maven, chosen by select_maven()
-            command,
-            cwd=project,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-            check=False,
+        ps = ["ps", "-A", "-o", "pid=", "-o", "ppid="]
+        listed = subprocess.run(ps, capture_output=True, text=True, check=False).stdout  # noqa: S603  # a fixed command
+    except OSError:
+        return []  # only Maven itself is stopped
+    return [(int(child), int(parent)) for child, parent in re.findall(r"(\d+)\s+(\d+)", listed)]
+
+
+def _descendants(pid: int) -> list[int]:
+    """The child processes of a process and their children, on POSIX."""
+    pairs = _parents()
+    found = [pid]
+    for known in found:  # grows while it is read
+        found += [child for child, parent in pairs if parent == known and child not in found]
+    return found[1:]
+
+
+def _stop(process: subprocess.Popen[str]) -> None:
+    """Stop Maven and every process that it started: MUnit runs the application in a second Java, which went on after
+    Maven alone was stopped (measured with MUnit 3.7.5). They stay in the process group of this script, so whoever
+    stops that group stops them too."""
+    if os.name == "nt":
+        kill = ["taskkill", "/F", "/T", "/PID", str(process.pid)]
+        with contextlib.suppress(OSError):
+            subprocess.run(kill, capture_output=True, check=False)  # noqa: S603  # a fixed command of Windows
+        process.kill()
+    else:
+        children = _descendants(process.pid)
+        process.kill()  # first: a shell in between would write to the log that its child was stopped
+        for pid in children:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+    process.wait()
+
+
+def positive_seconds(text: str) -> int:
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError("expected a whole number of seconds, 1 or more")
+    return int(text)
+
+
+def add_timeout(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--timeout",
+        type=positive_seconds,
+        default=TIMEOUT_SECONDS,
+        metavar="SECONDS",
+        help=f"stop Maven after this time (default: {TIMEOUT_SECONDS})",
+    )
+
+
+TIMEOUT_ADVICE = " The option --timeout SECONDS gives it more time."
+
+
+def _run(command: list[str], project: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+    """Run Maven; its output comes without colour codes, in which the scripts recognise no line. The output goes to
+    files, so what Maven printed before a timeout is kept."""
+    with (
+        tempfile.TemporaryFile("w+", errors="replace") as out,
+        tempfile.TemporaryFile("w+", errors="replace") as errors,
+    ):
+
+        def printed() -> tuple[str, str]:
+            for stream in (out, errors):
+                stream.seek(0)
+            return COLOUR.sub("", out.read()), COLOUR.sub("", errors.read())
+
+        try:
+            process = subprocess.Popen(  # noqa: S603  # the command is Maven, chosen by select_maven()
+                command, cwd=project, stdout=out, stderr=errors, text=True
+            )
+        except OSError as err:
+            raise MavenEnvironmentError(f"cannot start {command[0]}: {err.strerror or err}") from err
+        try:
+            process.wait(timeout)
+        except subprocess.TimeoutExpired as err:
+            _stop(process)
+            step = " This first step only asks Maven for its version: nothing was built or tested." * (
+                command[-1:] == ["-v"]
+            )
+            failure = MavenEnvironmentError(
+                f"{' '.join(command)} did not finish within {timeout} seconds, so it was stopped together with the "
+                f"processes that it started.{step}" + ("" if step else TIMEOUT_ADVICE)
+                # Not every limit for mvn -v comes from the option: maven_version adds the sentence.
+            )
+            failure.output = "".join(printed())
+            raise failure from err
+        except BaseException:  # such as Ctrl+C
+            _stop(process)
+            raise
+        return subprocess.CompletedProcess(command, process.returncode, *printed())
+
+
+def maven_version(maven: list[str], project: Path, timeout: int, *, from_option: bool = False) -> str | None:
+    """Return the version of the selected Maven, or None when it cannot be read. from_option: --timeout sets the
+    limit, so the message names it."""
+    try:
+        completed = _run([*maven, "-v"], project, timeout)
+    except MavenEnvironmentError as err:
+        if from_option and isinstance(err.__cause__, subprocess.TimeoutExpired):
+            raise MavenEnvironmentError(f"{err}{TIMEOUT_ADVICE}") from err
+        raise
+    output = completed.stdout + completed.stderr
+    match = MAVEN_VERSION.search(output)
+    if completed.returncode and not match:  # such as a Maven wrapper that cannot download Maven
+        advice = ENVIRONMENT_ADVICE["java"] + " " if dict(ENVIRONMENT_PATTERNS)["java"].search(output) else ""
+        said = " | ".join([line.strip() for line in output.splitlines() if line.strip()][-5:]) or "no output"
+        raise MavenEnvironmentError(
+            f"Maven did not start: '{' '.join([*maven, '-v'])}' ended with exit code {completed.returncode}. {advice}"
+            f"It said: {said}"
         )
-    except OSError as err:
-        raise MavenEnvironmentError(f"cannot start {command[0]}: {err.strerror or err}") from err
-    except subprocess.TimeoutExpired as err:
-        raise MavenEnvironmentError(f"{' '.join(command)} did not finish within {timeout} seconds") from err
-
-
-def maven_version(maven: list[str], project: Path, timeout: int = 120) -> str | None:
-    """Return the version of the selected Maven, or None when it cannot be read."""
-    completed = _run([*maven, "-v"], project, timeout=timeout)
-    match = MAVEN_VERSION.search(completed.stdout + completed.stderr)
     return ".".join(match.groups()) if match else None
 
 
@@ -472,6 +603,14 @@ def classify_failure(output: str, version: str | None, project: Path | None = No
         )
         return "errors", [Finding(CHECK, "error", _cap(message), "pom.xml")]
     extension = EXTENSION_JAVA.search(output)
+    if extension and extension["java"] != "17" and "17" in re.split(r"[\s,]+", extension["supported"]):
+        message = (
+            f"Maven runs on Java {extension['java']}, and the '{extension['name']}' connector or module in pom.xml "
+            f"supports only Java {extension['supported']}, so the build failed. Set JAVA_HOME to a JDK 17 and run "
+            "again; pom.xml needs no change (measured with JDK 21 and 17 and Mule 4.9.22). Raise the dependency only "
+            f"when the application must run on Java {extension['java']}."
+        )
+        return "environment", [Finding(CHECK, "error", _cap(message))]
     if extension:
         message = (
             f"The '{extension['name']}' connector or module in pom.xml supports Java {extension['supported']}, not "
@@ -502,7 +641,7 @@ def classify_failure(output: str, version: str | None, project: Path | None = No
         artifacts = ", ".join(dict.fromkeys(UNRESOLVED_ARTIFACT.findall(output))) or "see the Maven output"
         advice = ENVIRONMENT_ADVICE[kind].format(version=version or "(unknown version)", artifacts=artifacts)
         if kind == "offline":
-            advice += _local_versions_hint(output)
+            advice += _local_versions_hint(output, project)
         if kind == "authentication":
             advice += _repository_hint(output)
         if kind == "local-repository" and (marker := BLOCKED_MARKER.search(output)):
@@ -535,7 +674,9 @@ def _repository_hint(output: str) -> str:
     return "".join(hints)
 
 
-def _local_versions(group: str, artifact: str, extension: str, classifier: str | None) -> list[str]:
+def _local_versions(
+    group: str, artifact: str, extension: str, classifier: str | None, project: Path | None = None
+) -> list[str]:
     """The versions of an artifact whose exact file (same type and classifier) is in the local repository.
 
     A failed download leaves a version folder with only .lastUpdated files, and a folder may hold only the
@@ -543,7 +684,7 @@ def _local_versions(group: str, artifact: str, extension: str, classifier: str |
     """
     if ".." in group.split(".") or artifact in (".", ".."):
         return []
-    folder = local_repository().joinpath(*group.split("."), artifact)
+    folder = local_repository(project).joinpath(*group.split("."), artifact)
     suffix = f"-{classifier}.{extension}" if classifier else f".{extension}"
     found: list[str] = []
     with contextlib.suppress(OSError):
@@ -558,10 +699,12 @@ def _version_key(version: str) -> tuple[tuple[int, ...], int, str]:
     return numbers, 0 if qualifier else 1, qualifier
 
 
-def _recorded_repositories(group: str, artifact: str, version: str, file: str) -> list[str]:
+def _recorded_repositories(
+    group: str, artifact: str, version: str, file: str, project: Path | None = None
+) -> list[str]:
     """The repository ids that Maven recorded for a file in _remote.repositories ("file>id=" lines)."""
     return _recorded_ids(
-        local_repository().joinpath(*group.split("."), artifact, version, "_remote.repositories"), file
+        local_repository(project).joinpath(*group.split("."), artifact, version, "_remote.repositories"), file
     )
 
 
@@ -585,26 +728,28 @@ MULE_GROUPS = (
 )
 
 
-def _other_groups(group: str, artifact: str, extension: str, classifier: str | None) -> list[tuple[str, list[str]]]:
+def _other_groups(
+    group: str, artifact: str, extension: str, classifier: str | None, project: Path | None = None
+) -> list[tuple[str, list[str]]]:
     """Other Mule groups whose folder in the local repository has this artifact, with their versions."""
     return [
         (other, versions)
         for other in MULE_GROUPS
-        if other != group and (versions := _local_versions(other, artifact, extension, classifier))
+        if other != group and (versions := _local_versions(other, artifact, extension, classifier, project))
     ]
 
 
-def _local_versions_hint(output: str) -> str:
+def _local_versions_hint(output: str, project: Path | None = None) -> str:
     """Name the versions the local repository has of each artifact that offline Maven could not find."""
     hints = []
     for coordinates in dict.fromkeys(NOT_DOWNLOADED.findall(output)):
         parts = coordinates.split(":")
         group, artifact, extension, wanted = parts[0], parts[1], parts[2], parts[-1]
         classifier = parts[3] if len(parts) == 5 else None
-        local = _local_versions(group, artifact, extension, classifier)
+        local = _local_versions(group, artifact, extension, classifier, project)
         if wanted in local:
             file = f"{artifact}-{wanted}" + (f"-{classifier}" if classifier else "") + f".{extension}"
-            ids = _recorded_repositories(group, artifact, wanted, file)
+            ids = _recorded_repositories(group, artifact, wanted, file, project)
             source = (
                 f"through the repository {', '.join(repr(i) for i in ids)}" if ids else "through another repository"
             )
@@ -620,7 +765,7 @@ def _local_versions_hint(output: str) -> str:
                 f" The local repository has {group}:{artifact} in versions {', '.join(versions[:10])}, "
                 f"not {wanted}: use one of them."
             )
-        elif others := _other_groups(group, artifact, extension, classifier):
+        elif others := _other_groups(group, artifact, extension, classifier, project):
             found = "; ".join(f"{other}:{artifact} in versions {', '.join(found[:5])}" for other, found in others)
             hints.append(
                 f" The local repository has no version of {group}:{artifact}, but it has {found}: the group is "
@@ -737,7 +882,7 @@ def check_config_refs(model: Path, project: Path) -> list[Finding] | None:
 Dependency = tuple[str, str, str]  # groupId, artifactId, version of a mule-plugin dependency
 
 
-def _effective_pom(maven: list[str], project: Path, offline: bool) -> tuple[ET.Element | None, bool]:
+def _effective_pom(maven: list[str], project: Path, offline: bool, timeout: int) -> tuple[ET.Element | None, bool]:
     """Run help:effective-pom: return the root of the pom it wrote (None when Maven could not write it) and
     whether Maven ran, so that a second try can help. A timeout or a Maven that cannot start is not tried again.
     """
@@ -746,18 +891,20 @@ def _effective_pom(maven: list[str], project: Path, offline: bool) -> tuple[ET.E
         options = [*(["-o"] if offline else []), *FORCED_PROPERTIES]
         command = [*maven, "-B", "-q", *options, "help:effective-pom", f"-Doutput={output}"]
         try:
-            completed = _run(command, project, timeout=TIMEOUT_SECONDS)
+            completed = _run(command, project, timeout)
         except MavenEnvironmentError:
             return None, False
         if completed.returncode != 0:
             return None, True
         try:
             return ET.parse(output).getroot(), True  # noqa: S314  # written by Maven for this project
-        except (OSError, ET.ParseError):
+        except XML_ERRORS:
             return None, True
 
 
-def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tuple[str | None, bool, list[Dependency]]:
+def effective_mule_plugin(
+    maven: list[str], project: Path, offline: bool, timeout: int
+) -> tuple[str | None, bool, list[Dependency]]:
     """Read Maven's effective pom: return why the project is a mule-plugin (or None), whether the pom could be
     read, and the mule-plugin dependencies with their resolved versions.
 
@@ -765,11 +912,11 @@ def effective_mule_plugin(maven: list[str], project: Path, offline: bool) -> tup
     the model, and the plugin skips the later ones. A classifier set for packaging alone does not count.
     A timeout or a failed command means the pom could not be read; it does not stop the check.
     """
-    root, maven_ran = _effective_pom(maven, project, offline)
+    root, maven_ran = _effective_pom(maven, project, offline, timeout)
     if root is None and maven_ran and not offline:
         # Without -o, Maven writes resolver status files into the local repository before it runs help:;
         # where that repository is read-only (measured in an agent sandbox), only an offline run can read the pom.
-        root, _ = _effective_pom(maven, project, offline=True)
+        root, _ = _effective_pom(maven, project, True, timeout)
     if root is None:
         return None, False, []
     ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
@@ -852,26 +999,28 @@ def _enum_constants(data: bytes) -> list[str]:
     return constants
 
 
-def _known_types(namespace: str, dependencies: list[Dependency]) -> list[str]:
+def _known_types(namespace: str, dependencies: list[Dependency], project: Path | None = None) -> list[str]:
     """The error types of the connector that owns a namespace, read from its jar in the local repository."""
     wanted = NAMESPACE_ALIASES.get(namespace.lower(), namespace.lower())
     for group, artifact, version in dependencies:
         core = re.sub(r"^mule4?-|-(connector|module|extension)$", "", artifact)
         if core != wanted or ".." in group.split(".") or not version:
             continue
-        jar = local_repository().joinpath(*group.split("."), artifact, version, f"{artifact}-{version}-mule-plugin.jar")
+        jar = local_repository(project).joinpath(
+            *group.split("."), artifact, version, f"{artifact}-{version}-mule-plugin.jar"
+        )
         return _error_enums(jar)
     return []
 
 
-def _add_known_types(findings: list[Finding], dependencies: list[Dependency]) -> None:
+def _add_known_types(findings: list[Finding], dependencies: list[Dependency], project: Path | None = None) -> None:
     """Add the real types of the namespace, and the nearest one, to each 'Could not find error' finding."""
     for finding in findings:
         unknown = UNKNOWN_ERROR.match(finding.message)
         if not unknown:
             continue
         namespace, identifier = unknown.groups()
-        known = _known_types(namespace, dependencies)
+        known = _known_types(namespace, dependencies, project)
         if not known:
             continue
         nearest = difflib.get_close_matches(identifier, known, n=1, cutoff=0.6)
@@ -883,8 +1032,8 @@ def _add_known_types(findings: list[Finding], dependencies: list[Dependency]) ->
 
 def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = TIMEOUT_SECONDS) -> dict[str, Any]:
     """Run process-classes and return the result as a JSON-ready dictionary."""
-    version = maven_version(maven, project)
-    reason, effective_pom_read, dependencies = effective_mule_plugin(maven, project, offline)
+    version = maven_version(maven, project, timeout, from_option=True)
+    reason, effective_pom_read, dependencies = effective_mule_plugin(maven, project, offline, timeout)
     if reason:
         raise MavenEnvironmentError(f"{reason}; {REFUSED}")
     command = [*maven, "-B", *(["-o"] if offline else []), *FORCED_PROPERTIES, "process-classes"]
@@ -892,7 +1041,7 @@ def validate(project: Path, maven: list[str], *, offline: bool, timeout: int = T
     completed = _run(command, project, timeout)
     output = completed.stdout + completed.stderr
     findings = parse_output(output, project)
-    _add_known_types(findings, dependencies)
+    _add_known_types(findings, dependencies, project)
     goal_ran = bool(GOAL_RAN.search(output))
     errors = [finding for finding in findings if finding.severity == "error"]
     skipped = _model_skipped(output, project, before) if goal_ran and completed.returncode == 0 else None
@@ -976,12 +1125,13 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
+    add_timeout(parser)
     args = parser.parse_args(argv)
     project: Path = args.project.resolve()
     if not (project / "pom.xml").is_file():
         parser.error(f"--project: no pom.xml in {project}")
     try:
-        result = validate(project, select_maven(project, args.maven), offline=args.offline)
+        result = validate(project, select_maven(project, args.maven), offline=args.offline, timeout=args.timeout)
     except MavenEnvironmentError as err:
         result = {
             "check": CHECK,
