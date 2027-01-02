@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,7 @@ def fixture(name: str) -> str:
 
 
 def fake_maven(monkeypatch, output: str, exit_code: int, report: str | None = None) -> list[list[str]]:
-    """Replace Maven; the test run writes the given MUnit report, as the real plugin does."""
+    """Replace Maven; the test run writes the given MUnit report (a fixture or its text), as the real plugin does."""
     commands: list[list[str]] = []
 
     def run(command, project, timeout):
@@ -43,11 +44,12 @@ def fake_maven(monkeypatch, output: str, exit_code: int, report: str | None = No
         if report:
             reports = project / "target" / "surefire-reports"
             reports.mkdir(parents=True, exist_ok=True)
-            (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(fixture(report), encoding="utf-8")
+            text = report if report.startswith("<") else fixture(report)
+            (reports / "TEST-munit.MULE_EE.4.9.9.orders-suite.xml").write_text(text, encoding="utf-8")
         return subprocess.CompletedProcess(command, exit_code, output, "")
 
     monkeypatch.setattr(munit_run, "_run", run)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
     return commands
 
 
@@ -65,7 +67,9 @@ def test_a_passing_run_reports_the_counts(project, monkeypatch):
     assert result["status"] == "passed"
     assert result["tests"] == {"tests": 2, "errors": 0, "failures": 0, "skipped": 1}
     assert result["findings"] == []
-    assert set(munit_run.NO_SKIP) <= set(commands[-1])
+    # As text, not as NO_SKIP: a flag deleted there must fail this test.
+    skips = {"-DskipTests=false", "-DskipMunitTests=false", "-Dmaven.test.skip=false", "-Dmunit.failIfNoTests=true"}
+    assert skips <= set(commands[-1])
     assert munit_run.EAGER not in commands[-1]
 
 
@@ -98,6 +102,28 @@ def test_a_failed_assertion_points_at_the_test_suite(project, monkeypatch):
     )
     assert 'Expected: "Bob"' in finding["message"]
     assert "do-not-print" not in json.dumps(result)
+
+
+def test_a_parameterization_with_a_space_in_its_name_counts(project, monkeypatch):
+    log = fixture("pass.log").replace(">> orders-suite.xml", ">> orders-suite.xml[old order, 2 (a)]")
+    assert "[old order, 2 (a)] test result" in log
+    fake_maven(monkeypatch, log, 0)
+    result = run(project)
+    assert result["status"] == "passed"
+    assert result["tests"] == {"tests": 2, "errors": 0, "failures": 0, "skipped": 1}
+
+
+def test_a_failure_in_a_parameterization_names_it_and_points_at_the_suite(project, monkeypatch):
+    log = fixture("assertion.log").replace("orders-suite.xml test", "orders-suite.xml[new order] test")
+    fake_maven(monkeypatch, log, 1, fixture("assertion.xml").replace('orders-suite"', 'orders-suite[new order]"'))
+    [finding] = run(project)["findings"]
+    assert (finding["file"], finding["line"]) == ("src/test/munit/orders-suite.xml", 14)
+    assert finding["message"].startswith("Test 'orders-maps-items' in orders-suite.xml[new order] failed: ")
+
+
+def test_a_parameterization_that_did_not_start_is_counted():
+    line = "[INFO]  >> orders-suite.xml[new order] (No tests run) <<< ERROR\n"
+    assert (munit_run.summary(line) or {})["suites_not_run"] == 1
 
 
 def test_a_test_error_points_at_the_configuration_file_mule_names(project, monkeypatch):
@@ -495,7 +521,7 @@ def test_a_timeout_does_not_print_property_values(project, monkeypatch, capsys):
         raise mule_validate.MavenEnvironmentError(f"{' '.join(command)} did not finish within 900 seconds")
 
     monkeypatch.setattr(munit_run, "_run", slow)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
     monkeypatch.setattr(munit_run, "select_maven", lambda project, explicit: ["mvn"])
     assert munit_run.main(["--project", str(project), "--property", "token=s3cr3t-value"]) == 3
     out = capsys.readouterr().out
@@ -575,7 +601,7 @@ def test_a_port_error_does_not_hide_an_assertion_failure_without_a_report(projec
         return subprocess.CompletedProcess(command, 1, output, "")
 
     monkeypatch.setattr(munit_run, "_run", run_and_report)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
     assert run(project)["status"] == "failed"
 
 
@@ -600,7 +626,7 @@ def test_a_port_message_quoted_from_application_source_is_not_an_environment_pro
         return subprocess.CompletedProcess(command, 1, fixture("test-error.log"), "")
 
     monkeypatch.setattr(munit_run, "_run", run_and_report)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
     assert run(project)["status"] == "failed"
 
 
@@ -618,7 +644,7 @@ def test_a_full_port_message_inside_a_one_line_script_is_not_an_environment_prob
         return subprocess.CompletedProcess(command, 1, fixture("test-error.log"), "")
 
     monkeypatch.setattr(munit_run, "_run", run_and_report)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
     assert run(project)["status"] == "failed"
 
 
@@ -722,7 +748,7 @@ def fake_maven_sequence(monkeypatch, outputs: list[tuple[str, int]]) -> list[lis
         return subprocess.CompletedProcess(command, code, output, "")
 
     monkeypatch.setattr(munit_run, "_run", run)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
     return commands
 
 
@@ -943,7 +969,7 @@ def fake_coverage_run(monkeypatch, output: str, exit_code: int, data: str | None
         return subprocess.CompletedProcess(command, exit_code, output, "")
 
     monkeypatch.setattr(munit_run, "_run", run)
-    monkeypatch.setattr(munit_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(munit_run, "maven_version", lambda *_, **__: "3.9.16")
 
 
 def test_coverage_is_null_when_the_project_does_not_run_it(project, monkeypatch):
@@ -1071,6 +1097,34 @@ def test_a_validation_after_an_expected_error_is_reported_as_a_warning(project, 
     assert "'dead'" in warnings[0]["message"]
 
 
+CHECKED = '<munit-tools:assert-equals actual="#[payload]" expected="x"/>'
+
+
+@pytest.mark.parametrize(
+    ("expected", "steps", "found"),
+    [
+        ('expectedErrorType="ANY"', '<flow-ref name="main"/>' + CHECKED, 1),
+        ('expectedErrorType="APP:X"', f'<flow-ref name="main"/><logger/>{CHECKED}<logger/>{CHECKED}', 1),
+        ('expectedErrorType="ANY"', f'<try><flow-ref name="main"/></try>{CHECKED}', 1),
+        ('expectedErrorType="ANY"', f'{CHECKED}<flow-ref name="main"/>', 0),
+        ('expectedErrorType="ANY"', f'<flow-ref name="main"/>{CHECKED}<raise-error type="A:B"/>', 0),
+        ('expectedErrorType="ANY"', f"<munit:set-event/>{CHECKED}", 0),  # the assertion itself is what is tested
+        ('expectedErrorType="ANY"', f'<try><flow-ref name="main"/>{CHECKED}</try>', 0),
+        ('expectedErrorType="ANY"', '<flow-ref name="main"/>', 0),
+        ("", '<flow-ref name="main"/>' + CHECKED, 0),
+    ],
+)
+def test_an_assertion_after_the_call_that_must_fail_is_reported(project, expected, steps, found):
+    head = WEAK_SUITE.partition('  <munit:test name="empty">')[0]
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(
+        f'{head}<munit:test name="t" {expected}>\n<munit:execution>{steps}</munit:execution></munit:test></mule>',
+        encoding="utf-8",
+    )
+    findings = munit_run.dead_validations(project)
+    assert [finding.line for finding in findings] == [head.count("\n") + 2] * found
+    assert all("the assertion after the call checks nothing" in finding.message for finding in findings)
+
+
 def test_a_suite_that_cannot_be_parsed_gives_no_warning(project):
     (project / "src" / "test" / "munit" / "broken-suite.xml").write_text("<mule><munit:test", encoding="utf-8")
     assert munit_run.dead_validations(project) == []
@@ -1102,10 +1156,76 @@ def test_the_maven_output_is_kept_masked_in_the_build_folder(project, monkeypatc
     assert "do-not-print-this" not in text
 
 
-def test_no_build_folder_means_no_log(project, monkeypatch):
+def test_the_log_is_kept_when_maven_stops_before_it_makes_the_build_folder(project, monkeypatch):
+    fake_maven(monkeypatch, "[ERROR] Non-parseable POM pom.xml\n", 1)
+    assert run(project)["log"] == "target/munit-run.log"
+    assert "Non-parseable POM" in (project / "target" / "munit-run.log").read_text(encoding="utf-8")
+
+
+def test_a_log_that_cannot_be_written_is_null(project, monkeypatch):
+    (project / "target").write_text("a file", encoding="utf-8")
     fake_maven(monkeypatch, fixture("pass.log"), 0)
     assert run(project)["log"] is None
-    assert not (project / "target").exists()
+
+
+FAKE_MAVEN = """#!/bin/sh
+if [ "$1" = "-v" ]; then echo "Apache Maven 3.9.16 (abc)"; exit 0; fi
+echo "[INFO] Running token do-not-print-this"
+sh -c 'sleep 60 & echo $! > child.pid; wait'
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shell script stands in for Maven")
+def test_a_timeout_stops_the_child_processes_and_keeps_the_log(project, capsys):
+    maven = project / "fake-mvn"
+    maven.write_text(FAKE_MAVEN, encoding="utf-8")
+    maven.chmod(0o755)
+    code = munit_run.main(
+        ["--project", str(project), "--maven", str(maven), "--timeout", "2", "--property", "a.token=do-not-print-this"]
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert (code, result["status"], result["log"]) == (3, "environment", "target/munit-run.log")
+    [finding] = result["findings"]
+    assert "did not finish within 2 seconds" in finding["message"]
+    assert "--timeout SECONDS" in finding["message"]
+    log = (project / result["log"]).read_text(encoding="utf-8")
+    assert log == "[INFO] Running token ****\n"
+    child = int((project / "child.pid").read_text(encoding="utf-8"))
+    for _ in range(50):  # the system removes a stopped process a moment later
+        command = ["ps", "-o", "stat=", "-p", str(child)]
+        listed = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+        if not listed.stdout.strip() or listed.stdout.strip().startswith("Z"):
+            return
+        time.sleep(0.1)
+    pytest.fail("the child process is still there")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows stops the processes with taskkill")
+@pytest.mark.parametrize("missing", ["ps", "/proc"])
+def test_the_child_processes_are_found_without_ps_or_without_proc(monkeypatch, missing):
+    source = "/proc/self/stat" if missing == "ps" else shutil.which("ps")
+    if not source or not Path(source).exists():
+        pytest.skip("this system has only the other source")
+
+    def refuse(*_: object, **__: object) -> None:
+        raise FileNotFoundError(missing)
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        name = ("subprocess", "run") if missing == "ps" else ("os", "listdir")
+        monkeypatch.setattr(getattr(mule_validate, name[0]), name[1], refuse)
+        assert child.pid in mule_validate._descendants(os.getpid())
+    finally:
+        child.kill()
+        child.wait()
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", ""])
+def test_the_time_limit_is_a_positive_number(project, capsys, value):
+    with pytest.raises(SystemExit) as stopped:
+        munit_run.main(["--project", str(project), f"--timeout={value}"])
+    assert stopped.value.code == 2
+    assert "expected a whole number of seconds, 1 or more" in capsys.readouterr().err
 
 
 def test_after_a_start_check_the_log_is_the_full_run(project, monkeypatch):
@@ -1462,6 +1582,20 @@ def test_a_matcher_that_matches_no_processor_is_a_warning(project):
     assert all(f.severity == "warning" and f.file == "src/test/munit/orders-suite.xml" for f in found)
 
 
+@pytest.mark.parametrize(
+    ("value", "reported"),
+    [("#['Set old']", True), ("#['Set real']", False), ("#['Set ' ++ 'old']", False), ("#['Set $(vars.name)']", False)],
+)
+def test_a_text_in_an_expression_is_compared_like_the_text(project, value, reported):
+    (project / "src" / "main" / "mule" / "orders.xml").write_text(MATCHED_APP, encoding="utf-8")
+    suite = MATCHER_SUITE.replace('whereValue="Set old"', f'whereValue="{value}"', 1)
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    found = munit_run.stale_matchers(project)
+    assert ([f.message.split(" matches")[0] for f in found if f.line == 6]) == (
+        ['munit-tools:mock-when for set-payload with doc:name="Set old"'] if reported else []
+    )
+
+
 def test_a_flow_matcher_is_not_judged_when_an_import_cannot_be_read(project):
     app = MATCHED_APP.replace('<flow name="main">', '<import file="from-a-library.xml"/>\n  <flow name="main">')
     (project / "src" / "main" / "mule" / "orders.xml").write_text(app, encoding="utf-8")
@@ -1619,6 +1753,23 @@ WEAK_SUITE = """<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:mun
 """
 
 
+@pytest.mark.parametrize(
+    ("inside", "empty"),
+    [
+        ('<munit-tools:store key="k"><munit-tools:value>#[payload]</munit-tools:value></munit-tools:store>', True),
+        ('<munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(\'a\')]"/>', False),
+        ('<flow-ref name="shared-assertions"/>', False),
+    ],
+)
+def test_a_spy_that_only_stores_a_value_checks_nothing(project, inside, empty):
+    spy = f'<munit-tools:spy processor="logger"><munit-tools:before-call>{inside}</munit-tools:before-call>'
+    suite = WEAK_SUITE.replace(
+        "<munit:execution>", f"<munit:behavior>{spy}</munit-tools:spy></munit:behavior>\n    <munit:execution>", 1
+    )
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(suite, encoding="utf-8")
+    assert any("Test 'empty' checks nothing" in f.message for f in munit_run.weak_tests(project)) is empty
+
+
 def test_tests_that_check_nothing_or_are_switched_off_are_warnings(project):
     (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(WEAK_SUITE, encoding="utf-8")
     found = munit_run.weak_tests(project)
@@ -1701,3 +1852,115 @@ def test_a_long_actual_value_points_to_the_log(project, monkeypatch):
     assert "but: { name: row 0, name: row 1," in finding["message"]
     assert finding["message"].endswith('(cut; the whole value is in the file that "log" names)')
     assert len(finding["message"]) <= 1000
+
+
+def test_a_suite_in_another_encoding_does_not_stop_the_script(project, monkeypatch):
+    """Java reads GB2312; the parser of Python does not and raises a ValueError, not a parse error."""
+    suite = project / "src/test/munit/other-suite.xml"
+    suite.write_text(
+        '<?xml version="1.0" encoding="GB2312"?>\n<mule xmlns="http://www.mulesoft.org/schema/mule/core"/>\n',
+        encoding="utf-8",
+    )
+    fake_maven(monkeypatch, fixture("pass.log"), 0)
+    assert run(project, check_all_flows=True)["status"] == "passed"
+
+
+def test_a_second_run_in_the_same_project_does_not_start(project, monkeypatch, capsys):
+    commands = fake_maven(monkeypatch, fixture("pass.log"), 0)
+    call = ["--project", str(project), "--maven", "mvn"]
+    with munit_run._only_run(project):
+        assert munit_run.main(call) == 3
+    [finding] = json.loads(capsys.readouterr().out)["findings"]
+    assert "Another munit_run.py is running in this project" in finding["message"]
+    assert commands == []
+    assert munit_run.main(call) == 0  # the lock ends with the run
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shell script stands in for Maven")
+def test_the_time_limit_covers_the_question_for_the_version(project, capsys):
+    slow = project / "slow-mvn"
+    slow.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+    slow.chmod(0o755)
+    started = time.monotonic()
+    assert munit_run.main(["--project", str(project), "--maven", str(slow), "--timeout", "1"]) == 3
+    assert time.monotonic() - started < 20
+    [finding] = json.loads(capsys.readouterr().out)["findings"]
+    assert "slow-mvn -v did not finish within 1 seconds" in finding["message"]
+    assert "only asks Maven for its version" in finding["message"]
+
+
+def failing_report(*texts: str) -> str:
+    cases = "".join(
+        f'<testcase name="orders-{number}" classname="MULE_EE.4.9.9.orders-suite"><failure>'
+        f"java.lang.AssertionError:  at file: [orders-suite.xml], line: [{number}]&#10;{text}</failure></testcase>"
+        for number, text in enumerate(texts, start=1)
+    )
+    return f'<testsuite name="MULE_EE.4.9.9.orders-suite">{cases}</testsuite>'
+
+
+def test_many_tests_with_the_same_problem_are_one_finding(project, monkeypatch):
+    texts = ["Connection refused"] * 150 + ["Expected: 1"] * 3
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, failing_report(*texts))
+    result = run(project)
+    first, *others = result["findings"]
+    assert first["message"].startswith("Test 'orders-1' in orders-suite.xml failed: ")
+    assert first["line"] == 1
+    names = ", ".join(f"orders-{number}" for number in range(2, 12))
+    assert first["message"].endswith(f"149 more tests have the same problem: {names} and 139 more.")
+    assert [finding["line"] for finding in others] == [151, 152, 153]  # few enough to name each place
+
+
+def test_many_different_problems_are_cut_with_the_path_of_the_log(project, monkeypatch):
+    texts = [f"Expected: {number}" for number in range(100)]
+    fake_maven(monkeypatch, fixture("assertion.log"), 1, failing_report(*texts))
+    findings = run(project)["findings"]
+    assert len(findings) == munit_run.MAX_PROBLEMS + 1
+    assert findings[-1]["message"].startswith("70 more problems of failed tests are not shown; target/munit-run.log")
+
+
+def suite_with(project: Path, *tests: str) -> list[str]:
+    """The names of the tests that check nothing, among tests with the given content (named a, b, ...)."""
+    head = WEAK_SUITE.partition('  <munit:test name="empty">')[0]
+    body = "".join(f'<munit:test name="{chr(97 + i)}">{text}</munit:test>' for i, text in enumerate(tests))
+    (project / "src" / "test" / "munit" / "orders-suite.xml").write_text(f"{head}{body}</mule>", encoding="utf-8")
+    return [f.message.split("'")[1] for f in munit_run.weak_tests(project) if "checks nothing" in f.message]
+
+
+def test_assertions_in_a_flow_of_the_test_files_count(project):
+    head = WEAK_SUITE.partition("  <munit:config")[0]
+    (project / "src" / "test" / "resources").mkdir(parents=True)
+    (project / "src" / "test" / "resources" / "shared.xml").write_text(
+        f'{head}<sub-flow name="check-order"><munit-tools:assert-equals actual="#[payload]" expected="7"/></sub-flow>'
+        '<sub-flow name="check-all"><flow-ref name="check-order"/></sub-flow>'
+        '<sub-flow name="log-all"><logger/></sub-flow></mule>',
+        encoding="utf-8",
+    )
+    call = '<munit:execution><flow-ref name="main"/><flow-ref name="{}"/></munit:execution>'
+    names = ("check-order", "check-all", "log-all", "#[vars.check]")
+    assert suite_with(project, *(call.format(name) for name in names)) == ["c"]
+
+
+def test_a_check_that_cannot_fail_is_no_check(project):
+    spy = '<munit:behavior><munit-tools:spy processor="logger"><munit-tools:before-call>{}</munit-tools:before-call>'
+    spy += '</munit-tools:spy></munit:behavior><munit:execution><flow-ref name="main"/></munit:execution>'
+    equal = '<munit:validation><munit-tools:assert-equals actual="{}" expected="{}"/></munit:validation>'
+    found = suite_with(
+        project,
+        spy.format('<logger message="x"/>'),
+        spy.format('<munit-tools:assert-equals actual="#[payload]" expected="x"/>'),
+        spy.format('<flow-ref name="shared-check"/>'),
+        equal.format("#[1]", "#[1]"),
+        equal.format("#[payload]", "#[payload]"),
+        equal.format("#[uuid()]", "#[uuid()]"),
+        equal.format("#[payload.a]", "#[1]"),
+    )
+    assert found == ["a", "d", "e"]
+
+
+def test_a_missing_property_is_named_with_a_log_pattern_that_holds_only_the_message(project, monkeypatch):
+    """The log4j2-test.xml of the project prints %m%n: no time, thread or level."""
+    log = re.sub(r"(?m)^\S+Z +(?:Embedded|ArtifactDeployer\S*) +ERROR +", "", fixture("munit375-property-default.log"))
+    assert "Embedded ERROR" not in log
+    fake_maven(monkeypatch, log, 1)
+    [finding] = [f for f in run(project)["findings"] if f["severity"] == "error"]
+    assert "Couldn't find configuration property value for key ${missing.property.key}" in finding["message"]
