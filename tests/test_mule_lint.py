@@ -4279,12 +4279,22 @@ def test_the_full_path_of_a_function_names_a_module(project, script, module):
         ("America/Argentina/Buenos_Aires", None),
     ],
 )
-def test_a_time_zone_that_java_reads_as_gmt_is_a_warning(project, zone, text):
+def test_a_time_zone_that_java_reads_as_gmt_is_a_warning(project, monkeypatch, zone, text):
+    known = {"America/Argentina/Buenos_Aires", "Etc/GMT-2", "Europe/Amsterdam", "Europe/Kyiv"}
+    monkeypatch.setattr(mule_lint, "_zones", lambda: frozenset(known))  # Python on Windows has no time zone data
     config(project, cron("0 0 5 * * ?").replace("UTC", zone))
     found = findings(project, "cron-time-zone")
     assert len(found) == (1 if text else 0)
     if text:
         assert text in found[0]["message"]
+
+
+def test_without_time_zone_data_only_an_offset_is_judged(project, monkeypatch):
+    monkeypatch.setattr(mule_lint, "_zones", frozenset)
+    config(project, cron("0 0 5 * * ?").replace("UTC", "Europe/Amstredam"))
+    assert findings(project, "cron-time-zone") == []
+    config(project, cron("0 0 5 * * ?").replace("UTC", "UTC+2"))
+    assert len(findings(project, "cron-time-zone")) == 1
 
 
 def test_a_placeholder_inside_a_placeholder_is_an_error(project):
