@@ -4171,6 +4171,14 @@ def test_a_variable_that_holds_no_secret_any_more_is_not_reported(project, betwe
         ("#[masked(attributes)]", False),
         ("#[attributes - 'headers']", False),
         ("all attributes", False),
+        ("#[(attributes.headers default {})['x-request-id']]", False),
+        ("#['ID ' ++ ((attributes.headers default {}).'x-request-id' default '')]", False),
+        ("#[(attributes default {}).statusCode]", False),
+        ("#[(attributes default {}).headers.host]", False),
+        ("#[(attributes default {}).headers]", True),
+        ("#[(attributes default {}).queryParams default {}]", True),
+        ("#[(attributes.headers default {})]", True),
+        ("#[write(attributes.headers, 'application/json')[0 to 99]]", True),
     ],
 )
 def test_a_logger_that_writes_the_whole_attributes_is_a_warning(project, message, reported):
@@ -4287,6 +4295,12 @@ def test_a_time_zone_that_java_reads_as_gmt_is_a_warning(project, monkeypatch, z
     assert len(found) == (1 if text else 0)
     if text:
         assert text in found[0]["message"]
+
+
+def test_a_new_name_of_a_zone_is_right_with_old_time_zone_data(project, monkeypatch):
+    monkeypatch.setattr(mule_lint, "_zones", lambda: frozenset({"Europe/Kiev", "Europe/Kirov"}))
+    config(project, cron("0 0 5 * * ?").replace("UTC", "Europe/Kyiv"))
+    assert findings(project, "cron-time-zone") == []
 
 
 def test_without_time_zone_data_only_an_offset_is_judged(project, monkeypatch):
