@@ -4297,6 +4297,12 @@ def test_a_time_zone_that_java_reads_as_gmt_is_a_warning(project, monkeypatch, z
         assert text in found[0]["message"]
 
 
+def test_a_new_name_of_a_zone_is_right_with_old_time_zone_data(project, monkeypatch):
+    monkeypatch.setattr(mule_lint, "_zones", lambda: frozenset({"Europe/Kiev", "Europe/Kirov"}))
+    config(project, cron("0 0 5 * * ?").replace("UTC", "Europe/Kyiv"))
+    assert findings(project, "cron-time-zone") == []
+
+
 def test_without_time_zone_data_only_an_offset_is_judged(project, monkeypatch):
     monkeypatch.setattr(mule_lint, "_zones", frozenset)
     config(project, cron("0 0 5 * * ?").replace("UTC", "Europe/Amstredam"))

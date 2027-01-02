@@ -2347,6 +2347,10 @@ MISREAD_ZONES = {
 }
 
 
+# Java 17 knows this name of 2022 (measured with 17.0.21), and older time zone data has only the similar Europe/Kiev.
+RENAMED_ZONE = "Europe/Kyiv"
+
+
 @functools.cache
 def _zones() -> frozenset[str]:
     """The region IDs of this computer; empty where Python has no time zone data, as on some Windows computers."""
@@ -2359,7 +2363,7 @@ def _unknown_zone(zone: str) -> str:
     if offset:
         hours, minutes = int(offset.group(1)), offset.group(2) or "00"
         return f" (an offset is written GMT{hours:+d}{'' if minutes == '00' else ':' + minutes})" if hours else ""
-    if "/" not in zone or zone in _zones() or zone.startswith("SystemV/"):
+    if "/" not in zone or zone in _zones() or zone == RENAMED_ZONE or zone.startswith("SystemV/"):
         return ""
     # A name that is not similar to a known one can be newer than the time zone data of this computer.
     similar = min(((edits(zone.lower(), known.lower()), known) for known in _zones()), default=(9, ""))
