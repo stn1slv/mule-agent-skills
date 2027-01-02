@@ -28,4 +28,14 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
       <munit-tools:assert-that expression="#[var r = entriesOf(payload) --- {runs: sizeOf(r) &gt;= 2, overlaps: sizeOf(r flatMap ((a) -> r filter ((b) -> a.key != b.key and a.value.start &lt;= b.value.start and b.value.start &lt; a.value.end)))}]" is="#[MunitTools::equalTo({runs: true, overlaps: 0})]"/>
     </munit:validation>
   </munit:test>
+  <munit:test name="guarded-async-runs-overlap">
+    <munit:enable-flow-sources><munit:enable-flow-source value="guarded-async-scheduler"/></munit:enable-flow-sources>
+    <munit:execution>
+      <munit-tools:sleep time="3000"/>
+      <os:retrieve-all objectStore="asyncRuns"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[var r = entriesOf(payload) --- sizeOf(r flatMap ((a) -> r filter ((b) -> a.key != b.key and a.value.start &lt;= b.value.start and b.value.start &lt; a.value.end))) &gt; 0]" is="#[MunitTools::equalTo(true)]"/>
+    </munit:validation>
+  </munit:test>
 </mule>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <configuration-properties file="plain.yaml"/>
+  <!-- Each flow reads a property in another form, or holds a text that only looks like a read. -->
+  <flow name="space"><set-payload value="#[p ('a.b')]"/></flow>
+  <flow name="lines"><set-payload value="#[p(
+     'a.b'
+     )]"/></flow>
+  <flow name="backtick"><set-payload value="#[p(`a.b`)]"/></flow>
+  <flow name="entity"><set-payload value="#[p(&#39;a.b&#39;)]"/></flow>
+  <flow name="hex-entity"><set-payload value="#[p(&#x27;a.b&#x27;)]"/></flow>
+  <flow name="module"><set-payload value="#[Mule::p('a.b')]"/></flow>
+  <flow name="interpolated"><set-payload value="#[&quot;x$(p('a.b'))&quot;]"/></flow>
+  <flow name="escaped"><set-payload value="\${not.there}"/></flow>
+  <flow name="text"><set-payload value="call p('not.there')"/></flow>
+  <flow name="string"><set-payload value='#["call p(&apos;not.there&apos;)"]'/></flow>
+  <flow name="missing"><set-payload value="#[p ('not.there') default 'null']"/></flow>
+  <flow name="bare"><choice><when expression="p('a.b') == 'value'"><set-payload value="yes"/></when><otherwise><set-payload value="no"/></otherwise></choice></flow>
+</mule>

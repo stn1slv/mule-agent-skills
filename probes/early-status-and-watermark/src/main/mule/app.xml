@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+  <http:listener-config name="api"><http:listener-connection host="localhost" port="18655"/></http:listener-config>
+  <http:request-config name="client" responseTimeout="5000"><http:request-connection host="localhost" port="18655"/></http:request-config>
+  <os:object-store name="marks" persistent="false"/>
+  <os:object-store name="runs" persistent="false"/>
+
+  <flow name="early-status-flow">
+    <http:listener config-ref="api" path="/orders">
+      <http:response statusCode="#[vars.httpStatus default 200]"/>
+      <http:error-response statusCode="#[vars.httpStatus default 500]"><http:body>#[payload]</http:body></http:error-response>
+    </http:listener>
+    <set-variable variableName="httpStatus" value="#[201]"/>
+    <set-payload value="#[output application/json --- {internal: 'answer of a system'}]"/>
+    <raise-error type="APP:LATER" description="A later step failed"/>
+  </flow>
+
+  <flow name="watermark-flow">
+    <set-variable variableName="failed" value="#[[]]"/>
+    <foreach>
+      <try>
+        <choice>
+          <when expression="#[payload.id == 2]"><raise-error type="APP:RECORD" description="Record failed"/></when>
+        </choice>
+        <error-handler>
+          <on-error-continue><set-variable variableName="failed" value="#[vars.failed ++ [payload.id]]"/></on-error-continue>
+        </error-handler>
+      </try>
+    </foreach>
+    <os:store key="watermark" objectStore="marks"><os:value>#[max(payload map $.updated)]</os:value></os:store>
+  </flow>
+
+  <flow name="guarded-flow">
+    <scheduler disallowConcurrentExecution="true"><scheduling-strategy><fixed-frequency frequency="100"/></scheduling-strategy></scheduler>
+    <async>
+      <set-variable variableName="run" value="#[uuid()]"/>
+      <os:store key="#['started-' ++ vars.run]" objectStore="runs"><os:value>#[1]</os:value></os:store>
+      <set-payload value="#[output application/java --- dw::Runtime::wait(1, 3000)]"/>
+      <os:store key="#['ended-' ++ vars.run]" objectStore="runs"><os:value>#[1]</os:value></os:store>
+    </async>
+  </flow>
+
+</mule>

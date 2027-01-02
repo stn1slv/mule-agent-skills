@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="http-repeats-suite.xml"/>
+  <munit:dynamic-port propertyName="api.port" min="20000" max="50000"/>
+  <munit:test name="operation-500-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="operation-500"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'INTERNAL_SERVER_ERROR', calls: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="operation-503-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="operation-503"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'SERVICE_UNAVAILABLE', calls: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="operation-slow-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="operation-slow"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'TIMEOUT', calls: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="operation-refused-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="operation-refused"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'CONNECTIVITY', quick: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="connection-500-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="connection-500"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'INTERNAL_SERVER_ERROR', calls: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="connection-503-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="connection-503"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'SERVICE_UNAVAILABLE', calls: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="connection-slow-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="connection-slow"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'TIMEOUT', calls: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="connection-refused-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="connection-refused"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({kind: 'CONNECTIVITY', quick: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="short-length-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="server"/><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="short-length"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({first: '{&quot;a&quot;:', second: 505})]"/></munit:validation>
+  </munit:test>
+</mule>

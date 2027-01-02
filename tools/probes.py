@@ -22,7 +22,8 @@ keeps its own version. The expected results stay the same, so a mismatch shows a
 
 A probe whose script reports ``environment`` (for example an artifact missing from the local repository) is
 "not run", not a mismatch. Output: one line per probe, or JSON with --json. Exit codes: 0 no probe differed,
-1 a probe did not match, 2 usage error. Standard library only.
+1 a probe did not match, 2 usage error, 3 no probe ran, for example because --maven names no executable. Standard
+library only.
 """
 
 from __future__ import annotations
@@ -162,6 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--munit", help="MUnit version for the probes (the munit.version property)")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
+    if args.maven and not shutil.which(args.maven):
+        sys.stderr.write(f"error: --maven: no executable {args.maven}, so no probe can run\n")
+        return 3
     folders = sorted(p for p in PROBES.iterdir() if (p / "probe.json").is_file()) if not args.names else []
     for name in args.names:
         folder = PROBES / name
@@ -182,7 +186,9 @@ def main(argv: list[str] | None = None) -> int:
             mark = {True: "match", False: "DIFFERS", None: "not run"}[report["matched"]]
             detail = f": {'; '.join(report['problems'])}" if report["problems"] else ""
             sys.stdout.write(f"{mark} {report['probe']} ({report.get('status')}){detail}\n")
-    return 0 if all(report["matched"] is not False for report in reports) else 1
+    if any(report["matched"] is False for report in reports):
+        return 1
+    return 0 if any(report["matched"] for report in reports) else 3
 
 
 if __name__ == "__main__":

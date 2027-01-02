@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+  <os:object-store name="memory-store" persistent="false"/>
+  <os:object-store name="disk-store" persistent="true"/>
+  <os:object-store name="cleared-store" persistent="true"/>
+
+  <!-- Each variable holds the count that the store had before this call. -->
+  <flow name="count-flow">
+    <os:retrieve key="count" objectStore="memory-store" target="inMemory"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="count" objectStore="memory-store"><os:value>#[vars.inMemory + 1]</os:value></os:store>
+    <os:retrieve key="count" objectStore="disk-store" target="onDisk"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="count" objectStore="disk-store"><os:value>#[vars.onDisk + 1]</os:value></os:store>
+    <os:retrieve key="count" target="unnamed"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="count"><os:value>#[vars.unnamed + 1]</os:value></os:store>
+  </flow>
+
+  <flow name="cleared-flow">
+    <os:retrieve key="count" objectStore="cleared-store" target="cleared"><os:default-value>#[0]</os:default-value></os:retrieve>
+    <os:store key="count" objectStore="cleared-store"><os:value>#[vars.cleared + 1]</os:value></os:store>
+  </flow>
+
+</mule>

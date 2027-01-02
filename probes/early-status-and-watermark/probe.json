@@ -1,0 +1,10 @@
+{
+  "description": "On Mule 4.9.22 with HTTP connector 1.11.1: a flow that sets httpStatus to 201 and then fails without a handler answers 201 with the current payload, because the error response reads the same variable. A foreach that goes on after a failed record, followed by a watermark of max(...), stores a watermark above the failed record. disallowConcurrentExecution does not stop overlapping work inside an async scope.",
+  "claims": [
+    "skills/mule-flows/references/http-and-apikit.md",
+    "skills/mule-flows/references/object-store-and-batch.md",
+    "skills/mule-flows/references/flows-and-properties.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

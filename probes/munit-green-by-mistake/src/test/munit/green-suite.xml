@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="suite"/>
+  <!-- not(...) around a matcher that a JSON payload never meets: the check passes, although the text is there. -->
+  <munit:test name="not-text-of-json">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::not(MunitTools::containsString('secret'))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('passed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-text-of-json-as-java">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[output application/java --- payload.^raw as String]" is="#[MunitTools::not(MunitTools::containsString('secret'))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-item-of-json">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[payload.lines]" is="#[MunitTools::not(MunitTools::hasItem(2))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('passed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-item-of-java">
+    <munit:execution><flow-ref name="java-answer"/><try><munit-tools:assert-that expression="#[payload.javaLines]" is="#[MunitTools::not(MunitTools::hasItem(2))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-item-of-json-as-java">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[output application/java --- payload.lines]" is="#[MunitTools::not(MunitTools::hasItem(2))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-size-of-json">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[payload.lines]" is="#[MunitTools::not(MunitTools::hasSize(MunitTools::equalTo(2)))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('passed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-size-of-java">
+    <munit:execution><flow-ref name="java-answer"/><try><munit-tools:assert-that expression="#[payload.javaLines]" is="#[MunitTools::not(MunitTools::hasSize(MunitTools::equalTo(2)))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-size-of-json-as-java">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[output application/java --- payload.lines]" is="#[MunitTools::not(MunitTools::hasSize(MunitTools::equalTo(2)))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-key-of-json">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::not(MunitTools::hasKey('note'))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('passed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-key-of-java">
+    <munit:execution><flow-ref name="java-answer"/><try><munit-tools:assert-that expression="#[(payload)]" is="#[MunitTools::not(MunitTools::hasKey('javaNote'))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-key-of-json-as-java">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::not(MunitTools::hasKey('note'))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="not-text-of-json-field">
+    <munit:execution><flow-ref name="json-answer"/><try><munit-tools:assert-that expression="#[payload.note]" is="#[MunitTools::not(MunitTools::containsString('secret'))]"/><set-payload value="passed"/><error-handler><on-error-continue logException="false"><set-payload value="failed"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('failed')]"/></munit:validation>
+  </munit:test>
+  <!-- A mock of every flow-ref also takes the one of the test: the flow does not run. -->
+  <munit:test name="mock-of-every-flow-ref">
+    <munit:behavior><munit-tools:mock-when processor="flow-ref"><munit-tools:then-return><munit-tools:payload value="#['mocked']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="calls-step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('mocked')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="mock-of-every-mule-flow-ref">
+    <munit:behavior><munit-tools:mock-when processor="mule:flow-ref"><munit-tools:then-return><munit-tools:payload value="#['mocked']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="calls-step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('mocked')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="mock-of-every-flow-ref-hides-an-error">
+    <munit:behavior><munit-tools:mock-when processor="flow-ref"><munit-tools:then-return><munit-tools:payload value="#['mocked']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="fails"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('mocked')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="mock-of-one-flow-ref">
+    <munit:behavior><munit-tools:mock-when processor="flow-ref"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="name" whereValue="step"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['mocked']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="calls-step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('wrong')]"/></munit:validation>
+  </munit:test>
+  <!-- The last mock that matches wins. -->
+  <munit:test name="general-mock-last">
+    <munit:behavior><munit-tools:mock-when processor="set-payload"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="value" whereValue="step"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['exact']"/></munit-tools:then-return></munit-tools:mock-when><munit-tools:mock-when processor="set-payload"><munit-tools:then-return><munit-tools:payload value="#['general']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('general')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="general-mock-first">
+    <munit:behavior><munit-tools:mock-when processor="set-payload"><munit-tools:then-return><munit-tools:payload value="#['general']"/></munit-tools:then-return></munit-tools:mock-when><munit-tools:mock-when processor="set-payload"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="value" whereValue="step"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['exact']"/></munit-tools:then-return></munit-tools:mock-when></munit:behavior>
+    <munit:execution><flow-ref name="step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('exact')]"/></munit:validation>
+  </munit:test>
+  <!-- munit:set-event drops the variables that a step before it set. -->
+  <munit:test name="variable-before-set-event">
+    <munit:behavior><set-variable variableName="k" value="v"/><munit:set-event><munit:payload value="#[1]"/></munit:set-event></munit:behavior>
+    <munit:execution><flow-ref name="reads-variable"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('none')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-before-set-event-clone">
+    <munit:behavior><set-variable variableName="k" value="v"/><munit:set-event cloneOriginalEvent="true"><munit:payload value="#[1]"/></munit:set-event></munit:behavior>
+    <munit:execution><flow-ref name="reads-variable"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('v')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-after-set-event">
+    <munit:behavior><munit:set-event><munit:payload value="#[1]"/></munit:set-event><set-variable variableName="k" value="v"/></munit:behavior>
+    <munit:execution><flow-ref name="reads-variable"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('v')]"/></munit:validation>
+  </munit:test>
+  <!-- MULE:ANY takes the error of a failed assertion too. -->
+  <munit:test name="expected-mule-any" expectedErrorType="MULE:ANY">
+    <munit:execution><flow-ref name="step"/><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('other')]"/></munit:execution>
+  </munit:test>
+  <!-- Without an algorithm, the functions of dw::Crypto use SHA-1. -->
+  <munit:test name="hash-with-without-algorithm">
+    <munit:execution><set-payload value="#[%dw 2.0 import * from dw::Crypto import toHex from dw::core::Binaries output application/java --- toHex(hashWith('a' as Binary)) == toHex(hashWith('a' as Binary, 'SHA-1'))]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(true)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="hmac-with-without-algorithm">
+    <munit:execution><set-payload value="#[%dw 2.0 import * from dw::Crypto import toHex from dw::core::Binaries output application/java --- toHex(HMACWith('k' as Binary, 'a' as Binary)) == toHex(HMACWith('k' as Binary, 'a' as Binary, 'HmacSHA1'))]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(true)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="hmac-binary-without-algorithm">
+    <munit:execution><set-payload value="#[%dw 2.0 import * from dw::Crypto import toHex from dw::core::Binaries output application/java --- toHex(HMACBinary('k' as Binary, 'a' as Binary)) == toHex(HMACBinary('k' as Binary, 'a' as Binary, 'HmacSHA1'))]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(true)]"/></munit:validation>
+  </munit:test>
+</mule>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="echo-suite.xml">
+    <munit:parameterizations>
+      <munit:parameterization name="new order"><munit:parameters>
+        <munit:parameter propertyName="word" value="a"/><munit:parameter propertyName="expected" value="A"/>
+      </munit:parameters></munit:parameterization>
+      <munit:parameterization name="old order, 2 (b)"><munit:parameters>
+        <munit:parameter propertyName="word" value="b"/><munit:parameter propertyName="expected" value="B"/>
+      </munit:parameters></munit:parameterization>
+    </munit:parameterizations>
+  </munit:config>
+  <munit:test name="t-echo">
+    <munit:execution><munit:set-event><munit:payload value="${word}"/></munit:set-event><flow-ref name="echo"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="${expected}"/></munit:validation>
+  </munit:test>
+</mule>

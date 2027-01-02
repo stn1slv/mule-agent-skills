@@ -1,0 +1,8 @@
+{
+  "description": "Mule replaces ${key} also inside a DataWeave comment of an expression: a key that no file defines stops the start, and munit_run.py names it.",
+  "claims": ["skills/mule-project/scripts/project_check.py"],
+  "check": "munit",
+  "args": ["--check-all-flows"],
+  "status": "failed",
+  "findings": ["${missing.key}"]
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+  <munit:config name="watermark-suite.xml"/>
+
+  <munit:test name="watermark-passes-the-failed-record">
+    <munit:execution>
+      <munit:set-event><munit:payload value="#[[1, 2, 3] map {id: $, updated: $}]"/></munit:set-event>
+      <flow-ref name="watermark-flow"/>
+      <os:retrieve key="watermark" objectStore="marks" target="watermark"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.failed]" is="#[MunitTools::equalTo([2])]"/>
+      <munit-tools:assert-that expression="#[vars.watermark]" is="#[MunitTools::equalTo(3)]"/>
+    </munit:validation>
+  </munit:test>
+
+</mule>

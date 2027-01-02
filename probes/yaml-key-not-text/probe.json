@@ -1,0 +1,7 @@
+{
+  "description": "A YAML key without quotes that is a number (404): the application does not start, and munit_run.py names the cause.",
+  "claims": ["skills/mule-project/references/properties-and-environments.md", "skills/mule-project/scripts/project_check.py"],
+  "check": "munit",
+  "status": "failed",
+  "findings": ["class java.lang.Integer cannot be cast to class java.lang.String"]
+}

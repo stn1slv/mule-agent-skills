@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="before-test-suite"/>
+  <!-- A mock and a variable of munit:before-test are there for each test. -->
+  <munit:before-test name="before-each"><set-variable variableName="k" value="each"/><munit-tools:mock-when processor="set-payload"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="value" whereValue="step"/></munit-tools:with-attributes><munit-tools:then-return><munit-tools:payload value="#['each']"/></munit-tools:then-return></munit-tools:mock-when></munit:before-test>
+  <munit:test name="each-0">
+    <munit:execution><flow-ref name="step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[[payload, vars.k]]" is="#[MunitTools::equalTo(['each', 'each'])]"/></munit:validation>
+  </munit:test>
+  <munit:test name="each-1">
+    <munit:execution><flow-ref name="step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[[payload, vars.k]]" is="#[MunitTools::equalTo(['each', 'each'])]"/></munit:validation>
+  </munit:test>
+  <munit:test name="each-2">
+    <munit:execution><flow-ref name="step"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[[payload, vars.k]]" is="#[MunitTools::equalTo(['each', 'each'])]"/></munit:validation>
+  </munit:test>
+</mule>

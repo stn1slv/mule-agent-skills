@@ -1,0 +1,9 @@
+{
+  "description": "Mule 4.9.22: an error in a map of the collection of a foreach skips the try around the loop and the handler of its flow, also with output application/java, with batchSize and in a sub-flow; an HTTP client gets a 500. The caller of a flow, until-successful and scatter-gather get the error. An error in filter, flatMap or orderBy, inside the loop, in a variable before it or in the collection of a parallel-foreach reaches the handler.",
+  "claims": [
+    "shared/scripts/mule_rules.py",
+    "skills/mule-flows/references/loops-parallel-and-duplicates.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

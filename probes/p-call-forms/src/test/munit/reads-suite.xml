@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="reads-suite.xml"/>
+  <munit:test name="t-space">
+    <munit:execution><flow-ref name="space"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-lines">
+    <munit:execution><flow-ref name="lines"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-backtick">
+    <munit:execution><flow-ref name="backtick"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-entity">
+    <munit:execution><flow-ref name="entity"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-hex-entity">
+    <munit:execution><flow-ref name="hex-entity"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-module">
+    <munit:execution><flow-ref name="module"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['value']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-interpolated">
+    <munit:execution><flow-ref name="interpolated"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['xvalue']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-escaped">
+    <munit:execution><flow-ref name="escaped"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['\$' ++ '{not.there}']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-text">
+    <munit:execution><flow-ref name="text"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['call p(\'not.there\')']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-string">
+    <munit:execution><flow-ref name="string"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['call p(\'not.there\')']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-missing">
+    <munit:execution><flow-ref name="missing"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['null']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-bare">
+    <munit:execution><flow-ref name="bare"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['yes']"/></munit:validation>
+  </munit:test>
+</mule>
