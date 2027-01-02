@@ -114,7 +114,7 @@ def test_values_that_yaml_does_not_read_as_text_stop_the_start(tmp_path, value, 
         pytest.param('carrier:\n  host: "a"\n  codes:\n    - "400"\n    - true\n', 5, id="block boolean"),
         pytest.param('carrier:\n  host: "a"\n  codes: ["400", \'404\', "a,b"]\n', None, id="quoted"),
         pytest.param('carrier:\n  host: "a"\n  codes:\n    - alpha\n    - beta\n', None, id="text items"),
-        pytest.param('carrier:\n  host: "a"\n  items:\n    - name: x\n', None, id="a map item"),
+        pytest.param('carrier:\n  host: "a"\n  items:\n    - name: x\n      url: y\n', 4, id="a map item"),
         pytest.param('carrier:\n  host: "a"\n  at:\n    - 2026-01-01T12:00:00Z\n', 4, id="a timestamp"),
         pytest.param('carrier:\n  host: "a"\n  codes: ["400", "404",]\n', None, id="a trailing comma"),
     ],
@@ -275,7 +275,7 @@ def test_start_runs_an_empty_suite_in_a_copy_with_the_environment_in_the_pom(tmp
         return {"status": "failed", "findings": [{"message": "did not start: wrong key s3cret-key"}]}
 
     monkeypatch.setattr(project_check, "run_tests", fake_run)
-    result = project_check.check(root, starts=["prod"], properties={"mule.key": "s3cret-key"}, maven=["mvn"])
+    result = project_check.check(root, starts=["prod"], properties={"mule.key": "s3cret-key"}, maven=["mvn"], timeout=5)
     assert seen["suites"] == ["project-check-start.xml"]  # the project's own tests are not in the copy
     assert "<mule.env>prod</mule.env>" in seen["pom"]
     assert "<mule.key>s3cret-key</mule.key>" in seen["pom"]
@@ -283,6 +283,7 @@ def test_start_runs_an_empty_suite_in_a_copy_with_the_environment_in_the_pom(tmp
         "offline": False,
         "check_all_flows": True,
         "test": None,
+        "timeout": 5,
         "properties": {"mule.key": "s3cret-key"},  # masked by the runner too, before it shortens a message
     }
     assert not seen["work"].exists()
@@ -319,6 +320,133 @@ def test_cli(tmp_path, capsys):
 def test_valid_yaml_forms_are_not_errors(tmp_path, prod):
     result = project_check.check(project(tmp_path, {**ENVS, "src/main/resources/prod.yaml": prod}))
     assert result["findings"] == []
+
+
+# What the property reader of Mule 4.9.22 with its SnakeYAML 2.3 answered for each text (measured).
+@pytest.mark.parametrize(
+    ("yaml", "rule", "line"),
+    [
+        ('404: "x"\n', "yaml-type", 1),
+        ('errors:\n  404: "Not found"\n', "yaml-type", 2),
+        ('no: "Norway"\n', "yaml-type", 1),
+        ('feature:\n  on: "x"\n', "yaml-type", 2),
+        ('Yes: "x"\n', "yaml-type", 1),
+        ('4.10: "x"\n', "yaml-type", 1),
+        ('2024-01-31: "x"\n', "yaml-type", 1),
+        ('1:\n  a: "x"\n', "yaml-type", 1),
+        ('a: {404: "x"}\n', "yaml-syntax", 1),
+        ("a: {port: 443}\n", "yaml-type", 1),
+        ("a: []\n", "yaml-type", 1),
+        ("a: [[x]]\n", "yaml-type", 1),
+        ("a: [x, {b: y}]\n", "yaml-type", 1),
+        ("a:\n  - - x\n", "yaml-type", 2),
+        ('- "a"\n', "yaml-syntax", 1),
+        ("a: [x, y\n", "yaml-syntax", 1),
+        ("a: [${b}, c]\n", "yaml-syntax", 1),
+        ("a: ![abc==]\n", "yaml-syntax", 1),
+        ("a: @x\n", "yaml-syntax", 1),
+        ("a: `x`\n", "yaml-syntax", 1),
+        ("a: %d\n", "yaml-syntax", 1),
+        ("a: * * * * *\n", "yaml-syntax", 1),
+        ("a: *x\n", "yaml-syntax", 1),
+        ("a: |x|\n", "yaml-syntax", 1),
+        ("a: b: c\n", "yaml-syntax", 1),
+        ("a: b:\n", "yaml-syntax", 1),
+        ('a: "\\d+"\n', "yaml-syntax", 1),
+        ('a: "C:\\temp\\x"\n', "yaml-syntax", 1),
+        ('a: "x\n  y" z\n', "yaml-syntax", 1),
+        ('a: "x"\n  b: "y"\n', "yaml-syntax", 2),
+        ('a:\n    b: "x"\n  c: "y"\n', "yaml-syntax", 3),
+        ('a:\n  - "x"\n  b: "y"\n', "yaml-syntax", 3),
+        ('a:\n    - "x"\n  - "y"\n', "yaml-syntax", 3),
+        ('a: "x"\t# c\n', "yaml-syntax", 1),
+        ('a:\t"x"\n', "yaml-tab", 1),
+        ('a: x\n\t\nb: "y"\n', "yaml-tab", 2),
+        ("a: x\n  \ty\n", "yaml-tab", 2),
+        ("a:\n  - x\n\t\n", "yaml-tab", 3),
+        ('a: "x\x01"\n', "yaml-syntax", 1),
+        ('a: "x"\n---\n', "yaml-type", 2),
+        ("a:\n  443\n", "yaml-type", 2),
+    ],
+)
+def test_yaml_that_mule_cannot_start_with_is_an_error(tmp_path, yaml, rule, line):
+    path = tmp_path / "dev.yaml"
+    path.write_text(yaml, encoding="utf-8")
+    _, findings = project_check.read_yaml(path, tmp_path)
+    assert [(f.severity, f.rule, f.line) for f in findings] == [("error", rule, line)]
+
+
+@pytest.mark.parametrize(
+    ("yaml", "keys"),
+    [
+        ('"404": "x"\n\'no\': "y"\n', {"404", "no"}),
+        ('404.message: "x"\nv1.404: "y"\n4.9.0: "z"\n', {"404.message", "v1.404", "4.9.0"}),
+        ('y: "x"\nn: "z"\n08: "a"\nnone: "b"\n', {"y", "n", "08", "none"}),
+        ('a: {port: "443", host: x}\nb: {}\n', {"a.port", "a.host"}),
+        ('a: [one,\n  "2"]\nb: "x"\n', {"a", "b"}),
+        ('a:\n  "443"\nb:\n  https://example.com/x\n', {"a", "b"}),
+        ('a: one\n  two\nb: "x"\n', {"a", "b"}),
+        ('a : "x"\n"b" : "y"\n', {"a", "b"}),
+        ('http://x: "x"\na:b: "y"\na#b: "z"\n', {"http://x", "a:b", "a#b"}),
+        ("a: don't # it's: x\nb: it's a#b\n", {"a", "b"}),
+        ("a: x\t\nb: jdbc:mysql://h:3306/x?a=b&c=d\n", {"a", "b"}),
+        ('a: "C:\\\\temp"\nb: \'C:\\temp\\\'\nc: "\\u00e9\\t\\x41"\n', {"a", "b", "c"}),
+        ("a:\n  - |\n    one: 1\n    443\n  - b\n", {"a"}),
+        ("a: !!str 443\nb: -x\nc: 0 0 12 * * ?\n", {"a", "b", "c"}),
+        ("a: &x foo\nb: *x\n", {"a", "b"}),
+        ("  a: x\n  b: y\n", {"a", "b"}),
+    ],
+)
+def test_yaml_that_mule_reads_has_no_finding(tmp_path, yaml, keys):
+    path = tmp_path / "dev.yaml"
+    path.write_text(yaml, encoding="utf-8")
+    read, findings = project_check.read_yaml(path, tmp_path)
+    assert findings == []
+    assert set(read.keys) == keys
+
+
+@pytest.mark.parametrize(
+    ("name", "text"), [("dev.yaml", 'db:\n  host: "h"\nother: "x"\n'), ("dev.properties", "db.host=h\nother=x\n")]
+)
+def test_a_byte_order_mark_hides_the_first_key_from_mule(tmp_path, name, text):
+    path = tmp_path / name
+    path.write_text("\ufeff" + text, encoding="utf-8")
+    read = project_check.read_yaml if name.endswith("yaml") else project_check.read_properties
+    keys, findings = read(path, tmp_path)
+    assert [(f.rule, f.severity, f.line) for f in findings] == [("property-bom", "error", 1)]
+    assert set(keys.keys) == {"db.host", "other"}  # so the keys give no second finding
+
+
+def test_a_null_item_after_a_text_is_not_said_to_stop_the_start(tmp_path):
+    path = tmp_path / "dev.yaml"
+    path.write_text('a: ["x", null]\n', encoding="utf-8")
+    [finding] = project_check.read_yaml(path, tmp_path)[1]
+    assert finding.rule == "yaml-type"
+    assert 'the value then holds the word null, such as "x,null"' in finding.message
+
+
+def test_an_inline_list_does_not_read_the_rest_of_the_file(tmp_path, monkeypatch):
+    calls: list[str] = []
+    real = project_check._strip_comment
+
+    def counted(text: str) -> str:
+        calls.append(text)
+        return real(text)
+
+    monkeypatch.setattr(project_check, "_strip_comment", counted)
+    path = tmp_path / "dev.yaml"
+    path.write_text("".join(f'k{n}: ["a", "b"]\n' for n in range(500)), encoding="utf-8")
+    read, findings = project_check.read_yaml(path, tmp_path)
+    assert (len(read.keys), findings) == (500, [])
+    assert len(calls) < 2000  # 125000 when each list read every line after it
+
+
+def test_the_messages_about_a_value_never_show_it(tmp_path):
+    path = tmp_path / "dev.yaml"
+    path.write_text('api:\n  password: @Secret1\n  token: a: Secret1\n  key: "Secret1\\d"\n', encoding="utf-8")
+    _, findings = project_check.read_yaml(path, tmp_path)
+    assert [f.line for f in findings] == [2, 3, 4]
+    assert "Secret1" not in str(findings)
 
 
 def test_an_unclosed_quote_is_an_error(tmp_path):
@@ -359,6 +487,19 @@ def test_a_repeated_environment_placeholder_is_one_environment(tmp_path):
     }
     result = project_check.check(project(tmp_path, files))
     assert result["environments"] == ["dev", "prod"]
+
+
+def test_a_text_that_is_not_closed_is_read_once(monkeypatch):
+    calls: list[int] = []
+    real = project_check._text_calls
+
+    def counted(code: str, start: int, texts: dict[int, project_check._Calls]) -> project_check._Calls:
+        calls.append(start)
+        return real(code, start, texts)
+
+    monkeypatch.setattr(project_check, "_text_calls", counted)
+    assert project_check._p_calls('"$(' * 12 + "p('key')", 0)[0] == [("key", "p", 36)]
+    assert len(calls) == 12  # 4095 when each level read the texts in it again
 
 
 def test_studio_entities_in_p_calls_are_read(tmp_path):
@@ -411,10 +552,97 @@ def test_reads_in_comments_do_not_count(tmp_path):
     assert "secure-prefix" not in rules(result)
 
 
+@pytest.mark.parametrize("value", ["true", "${secure.file.level}"])
+def test_a_file_that_is_encrypted_as_a_whole_gets_one_note(tmp_path, value):
+    opaque = "kO3xQ0b1YV9+Zg/ab1==\n@x: %y\n"
+    files = {**ENVS, **dict.fromkeys(SECURE_FILES, opaque)}
+    secure = SECURE_REF.replace("<secure-properties:config", f'<secure-properties:config fileLevelEncryption="{value}"')
+    extra = '<set-payload value="${secure::carrier.key}"/><set-variable variableName="x" value="${carrier.key}"/>'
+    result = project_check.check(project(tmp_path, files, secure=secure, extra=extra))
+    assert rules(result) == ["secure-file"]
+    [note] = result["findings"]
+    assert note["severity"] == "warning"
+    assert result["status"] == "clean"
+
+
+def test_a_missing_file_with_file_level_encryption_is_reported(tmp_path):
+    files = {**ENVS, "src/main/resources/secure-dev.yaml": "kO3xQ0b1YV9+Zg==\n"}
+    secure = SECURE_REF.replace("<secure-properties:config ", '<secure-properties:config fileLevelEncryption="true" ')
+    result = project_check.check(project(tmp_path, files, secure=secure))
+    missing = [f["message"] for f in result["findings"] if f["rule"] == "env-parity"]
+    assert len(missing) == 2
+    assert all("has no file for 'secure-${mule.env}.yaml'" in m for m in missing)
+
+
+def test_file_level_encryption_false_is_checked_as_usual(tmp_path):
+    secure = SECURE_REF.replace("<secure-properties:config ", '<secure-properties:config fileLevelEncryption="false" ')
+    result = project_check.check(
+        project(tmp_path, {**ENVS, **SECURE_FILES}, secure=secure, extra='<set-payload value="${carrier.key}"/>')
+    )
+    assert rules(result, "error") == ["secure-prefix"]
+
+
+def test_a_path_with_a_wildcard_does_not_start_a_comment(tmp_path):
+    extra = (
+        '</flow><flow name="g"><listener path="/api/*"/><set-payload value="${carrier.key}"/>'
+        '<cron expression="0 */5 * * * ?"/>'
+    )
+    result = project_check.check(project(tmp_path, {**ENVS, **SECURE_FILES}, secure=SECURE_REF, extra=extra))
+    assert "secure-prefix" in rules(result, "error")
+
+
+READS = {  # each form was measured on Mule 4.9.22; see probes/p-call-forms
+    "<a b=\"#[p ('k')]\"/>": [("k", "p", 1)],
+    "<a b=\"#[p(\n  'k'\n) default 1]\"/>": [("k", "p-default", 1)],
+    '<a b="#[p(`k`)]"/>': [("k", "p", 1)],
+    '<a b="#[p(&#39;k&#39;)]"/>': [("k", "p", 1)],
+    '<a b="#[p(&#x27;k&#x27;)]"/>': [("k", "p", 1)],
+    "<a b='#[p(&quot;k&quot;)]'/>": [("k", "p", 1)],
+    "<a b=\"#[Mule::p('k')]\"/>": [("k", "p", 1)],
+    "<a b='#[\"x $(p(&apos;k&apos;)) y\"]'/>": [("k", "p", 1)],
+    "<a b=\"id #[p('k')] and #[p('l')]\"/>": [("k", "p", 1), ("l", "p", 1)],
+    "<when expression=\"p('k') == 'x'\"/>": [("k", "p", 1)],
+    "<a\n b='${k}'\n c=\"x\"/>": [("k", "placeholder", 2)],
+    "<a b=\"#[/* ${k} p('l') */ 1]\"/>": [("k", "placeholder", 1)],
+    "<a b=\"#[x replace /['*]/ with p('k')]\"/>": [("k", "p", 1)],
+    "<a b=\"#[p('k') / 2 / p('l')]\"/>": [("k", "p", 1), ("l", "p", 1)],
+    "<e:set-payload><![CDATA[%dw 2.0\n---\n{u: 'https://x/*', v: p(\n'k')} // p('l')\n]]></e:set-payload>": [
+        ("k", "p", 3)
+    ],
+    "<http:body><![CDATA[#[p('k')]]]></http:body>": [("k", "p", 1)],
+    '<a b="\\${k}"/>': [],
+    "<a b='#[\"\\${k}\"]'/>": [],
+    "<a b=\"call p('k') first\"/>": [],
+    "<a b='#[\"call p(&apos;k&apos;)\"]'/>": [],
+    "<a b=\"#[p('x.$(vars.y)') ++ map('k') ++ vars.p('k')]\"/>": [],
+    "<doc:description>use p('k')</doc:description>": [],
+    "<!-- ${k} -->": [],
+}
+
+
+@pytest.mark.parametrize("xml", READS)
+def test_the_forms_of_a_property_read(xml):
+    assert project_check._xml_reads(xml) == READS[xml]
+
+
+def test_a_text_about_p_in_a_dataweave_file_is_no_read(tmp_path):
+    dwl = "%dw 2.0\n---\n{a: \"see p('carrier.key')\", b: 'http://x', c: p('secure::carrier.key')}\n"
+    files = {**ENVS, **SECURE_FILES, "src/main/resources/dw/key.dwl": dwl}
+    result = project_check.check(project(tmp_path, files, secure=SECURE_REF))
+    assert "secure-prefix" not in rules(result)
+
+
 def test_a_global_property_counts_as_a_plain_definition(tmp_path):
     extra = '<global-property name="carrier.key" value="public"/><set-payload value="${carrier.key}"/>'
     result = project_check.check(project(tmp_path, {**ENVS, **SECURE_FILES}, secure=SECURE_REF, extra=extra))
     assert "secure-prefix" not in rules(result)
+
+
+@pytest.mark.parametrize(("key", "reported"), [("munit.temporary.directory", False), ("munit.other", True)])
+def test_the_temporary_folder_of_munit_is_a_built_in_property(tmp_path, key, reported):
+    flow = f'<mule {NS}>\n  <flow name="f"><set-payload value="${{{key}}}"/></flow>\n</mule>\n'
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": flow}))
+    assert ("property-files" in rules(result)) is reported
 
 
 def test_secure_missing_is_reported_when_the_secure_files_are_empty(tmp_path):
@@ -1364,6 +1592,44 @@ def test_values_that_are_not_secrets_are_not_reported(tmp_path, line, reported):
     assert ("plain-secret" in rules(result)) is reported
 
 
+@pytest.mark.parametrize(
+    ("key", "reported"),
+    [
+        *((key, True) for key in ("db.pass", "db.dbPass", "db.db_pass", "db.DB_PASS", "keystore.passphrase")),
+        *((key, True) for key in ("key-pass", "sftp.keyPassphrase", "orders.credentials", "orders.api-credential")),
+        *((key, False) for key in ("proxy.bypass", "proxy.byPass", "http.basePath", "http.pass-through")),
+        *((key, False) for key in ("db.passive", "compass", "credentials.provider", "credentialsFile", "passenger")),
+    ],
+)
+def test_the_names_of_a_secret(tmp_path, key, reported):
+    files = {**ENVS, "src/main/resources/dev.yaml": f'carrier:\n  host: "a"\n{key}: "Xk9fP2mQ7rT4vW8z"\n'}
+    result = project_check.check(project(tmp_path, files))
+    assert ("plain-secret" in rules(result)) is reported
+    assert "Xk9fP2mQ7rT4vW8z" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    ("value", "reported"),
+    [
+        ('{"user": "orders", "password": "Xk9fP2mQ7rT4vW8z"}', True),
+        ('{"apiKey": "test-only-value", "region": "eu-Central-1"}', False),
+        ("${aws-secrets::Orders-Credentials-1}", False),
+    ],
+)
+def test_credentials_as_a_json_text(tmp_path, value, reported):
+    files = {**ENVS, "src/main/resources/dev.yaml": f"carrier:\n  host: 'a'\norders.credentials: '{value}'\n"}
+    result = project_check.check(project(tmp_path, files))
+    assert ("plain-secret" in rules(result)) is reported
+
+
+def test_a_switch_with_a_secret_name_is_not_a_secret_of_the_deployment(tmp_path):
+    pom = DEPLOY_POM.format(section="cloudhub2Deployment")
+    pom = pom.replace("anypoint.platform.client_secret>${SECRET}<", "http.useCredentials>true<")
+    pom = pom.replace("/anypoint.platform.client_secret", "/http.useCredentials")
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}))
+    assert "deploy-plain-secret" not in rules(result)
+
+
 def test_a_generated_looking_secret_in_a_global_property_is_a_warning(tmp_path):
     secret = "Xk9fP2mQ7rT4vW8z"
     extra = (
@@ -1462,6 +1728,45 @@ CHILD_POM = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+DEPLOYED = """<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>g</groupId><artifactId>a</artifactId>
+<version>1.0.0</version><properties><mule.version>4.9.22</mule.version></properties>
+<build><plugins><plugin><groupId>org.mule.tools.maven</groupId><artifactId>mule-maven-plugin</artifactId>
+<configuration>
+<{section}><target>t</target>{settings}</{section}>
+</configuration></plugin></plugins></build></project>
+"""
+
+
+@pytest.mark.parametrize(
+    ("section", "settings", "reported"),
+    [
+        ("cloudhub2Deployment", "<muleVersion>4.9.22</muleVersion>", True),
+        ("cloudhub2Deployment", "<muleVersion>${mule.version}</muleVersion>", True),
+        ("cloudhub2Deployment", "<muleVersion>4.9.22</muleVersion><javaVersion>17</javaVersion>", False),
+        ("cloudhub2Deployment", "<muleVersion>4.9.22:5e-java17</muleVersion>", False),
+        ("cloudhub2Deployment", "<muleVersion>4.9.22:5e-Java17</muleVersion>", False),
+        ("cloudhub2Deployment", "<muleVersion>4.6.0</muleVersion>", False),
+        ("cloudhub2Deployment", "<muleVersion>${unknown}</muleVersion>", False),
+        ("cloudhub2Deployment", "", False),
+        ("standaloneDeployment", "<muleVersion>4.9.22</muleVersion>", False),
+    ],
+)
+def test_a_cloudhub_deployment_without_a_java_version_is_a_warning(tmp_path, section, settings, reported):
+    pom = DEPLOYED.format(section=section, settings=settings)
+    result = project_check.check(project(tmp_path, {"pom.xml": pom}))
+    found = [f for f in result["findings"] if f["rule"] == "deployment-java"]
+    assert [(f["severity"], f["line"]) for f in found] == ([("warning", 5)] if reported else [])
+
+
+def test_the_mule_version_of_another_deployment_section_does_not_count(tmp_path):
+    other = (
+        "<runtimeFabricDeployment><muleVersion>4.9.22</muleVersion></runtimeFabricDeployment>\n<cloudhub2Deployment>"
+    )
+    pom = DEPLOYED.format(section="cloudhub2Deployment", settings="<muleVersion>4.6.0</muleVersion>")
+    pom = pom.replace("<cloudhub2Deployment>", other)
+    assert "deployment-java" not in rules(project_check.check(project(tmp_path, {"pom.xml": pom})))
+
+
 MULE_PLUGIN = """<plugin><groupId>org.mule.tools.maven</groupId><artifactId>mule-maven-plugin</artifactId>
     <configuration><cloudhub2Deployment><muleVersion>${deploy.version}</muleVersion></cloudhub2Deployment>
     </configuration></plugin>"""
@@ -1512,6 +1817,65 @@ def test_the_munit_runtime_of_a_parent_is_compared_with_min_mule_version(tmp_pat
     assert [(f["severity"], f["rule"]) for f in result["findings"]] == [("error", "artifact")]
 
 
+# What the MUnit plugin 3.7.5 answered: "Running MULE_CE with version ..." (measured).
+@pytest.mark.parametrize(
+    ("properties", "configured", "old"),
+    [
+        ({"munit.runtimeVersion": "4.4.0"}, "", True),
+        ({"runtimeVersion": "4.4.0"}, "", True),
+        ({"munit.runtimeVersion": "${app.runtime}", "app.runtime": "4.6.25"}, "", True),
+        ({"munit.runtimeVersion": "4.4.0"}, "<runtimeVersion/>", True),
+        ({"munit.runtimeVersion": "4.4.0"}, "<runtimeVersion>4.9.22</runtimeVersion>", False),
+        ({"munit.runtimeVersion": "4.9.22", "runtimeVersion": "4.4.0"}, "", False),
+    ],
+)
+def test_the_munit_runtime_as_a_property(tmp_path, properties, configured, old):
+    pom, own = runtime_poms({}, properties)
+    pom = pom.replace("<runtimeVersion>${app.runtime}</runtimeVersion>", configured)
+    (tmp_path / "pom.xml").write_text(pom, encoding="utf-8")
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": own}))
+    assert ("old-runtime" in rules(result)) is old
+
+
+def test_the_runtime_property_counts_only_with_the_munit_plugin(tmp_path):
+    pom = "<project><properties><runtimeVersion>4.4.0</runtimeVersion></properties></project>"
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}))
+    assert "old-runtime" not in rules(result)
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("version: 1\ndeployment:\n  target: moon\n", "deployment.target: expected one of"),
+        ("deployment:\n  target: cloudhub2\n", "'version: 1' is required"),
+        ("version: 1\ndeployment:\n\ttarget: cloudhub2\n", "tab"),
+    ],
+)
+def test_an_invalid_team_file_is_one_warning(tmp_path, text, problem):
+    root = project(tmp_path, {**ENVS, "mule-conventions.yaml": text})
+    result = project_check.check(root)
+    [finding] = result["findings"]
+    assert (finding["severity"], finding["rule"]) == ("warning", "conventions-invalid")
+    assert finding["file"] == "mule-conventions.yaml"
+    assert problem in finding["message"]
+    assert str(root) not in finding["message"]
+    assert result["status"] == "clean"
+
+
+def test_a_team_file_with_the_ending_yml_is_one_warning(tmp_path):
+    result = project_check.check(project(tmp_path, {**ENVS, "mule-conventions.yml": "version: 1\n"}))
+    [finding] = result["findings"]
+    assert (finding["severity"], finding["rule"]) == ("warning", "conventions-ignored")
+    assert "rename it to mule-conventions.yaml" in finding["message"]
+
+
+def test_a_valid_team_file_or_none_gives_no_warning(tmp_path):
+    root = project(tmp_path, {**ENVS})
+    assert project_check.check(root)["findings"] == []
+    (root / "mule-conventions.yaml").write_text("version: 1\ndeployment:\n  target: cloudhub2\n", encoding="utf-8")
+    assert project_check.check(root)["findings"] == []
+
+
 def test_a_low_min_mule_version_on_mule_4_9_is_not_an_old_runtime(tmp_path):
     files = {**ENVS, "pom.xml": RUNTIME_POM, "mule-artifact.json": '{"minMuleVersion": "4.4.0"}'}
     assert project_check.check(project(tmp_path, files))["findings"] == []
@@ -1537,7 +1901,7 @@ def test_start_declares_the_munit_plugin_of_a_parent_pom_and_keeps_the_parent(tm
 
 
 def test_start_with_a_parent_pom_that_is_not_there_is_a_usage_error(tmp_path, monkeypatch):
-    monkeypatch.setattr(project_check, "local_repository", lambda: tmp_path / "empty-repository")
+    monkeypatch.setattr(project_check, "local_repository", lambda *_: tmp_path / "empty-repository")
     root = project(tmp_path, {**ENVS, "pom.xml": CHILD_POM})
     with pytest.raises(project_check.UsageError, match="parent POM is neither next to the project"):
         project_check.check(root, starts=["prod"], maven=["mvn"])
@@ -1765,3 +2129,513 @@ def test_a_driver_is_reported_with_another_prefix_and_an_artifact_named_like_a_d
         tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=connection, more="<name>mule-domain-app</name>"
     )
     assert finding["line"] == 3
+
+
+@pytest.mark.parametrize("encoding", ["GB2312", "no-such-encoding"])
+def test_a_configuration_file_in_another_encoding_is_named(tmp_path, encoding):
+    other = f'<?xml version="1.0" encoding="{encoding}"?>\n<mule {NS}/>\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "src/main/mule/other.xml": other}))
+    [finding] = result["findings"]
+    assert (finding["rule"], finding["severity"]) == ("config-unread", "warning")
+    assert finding["file"] == "src/main/mule/other.xml"
+
+
+def test_a_pom_in_another_encoding_does_not_stop_the_check(tmp_path):
+    files = {**ENVS, "deploy-pom.xml": '<?xml version="1.0" encoding="GB2312"?>\n<project/>\n'}
+    files["pom.xml"] = POM.replace("UTF-8", "GB2312")
+    assert project_check.check(project(tmp_path, files))["status"] == "clean"
+
+
+def test_a_start_with_a_broken_pom_is_a_usage_error(tmp_path):
+    root = project(tmp_path, {**ENVS, "pom.xml": "<project>"})
+    with pytest.raises(project_check.UsageError, match=r"pom\.xml cannot be read"):
+        project_check.check(root, starts=["dev"], maven=["mvn"])
+
+
+def sources(tmp_path: Path, name: str, files: dict[str, str]) -> dict[str, Any]:
+    """The answer for an application that loads only the property file with this name."""
+    text = f'<mule {NS}>\n  <configuration-properties file="{name}"/>\n</mule>\n'
+    files = {f"src/main/resources/{file}": content for file, content in files.items()}
+    return project_check.check(project(tmp_path, {"src/main/mule/global.xml": text, **files}))
+
+
+@pytest.mark.parametrize("name", ["config/${mule.env}.yaml", "config/common.yaml"])
+def test_a_property_file_that_is_nowhere_is_a_warning(tmp_path, name):
+    result = sources(tmp_path, name, {"configs/dev.yaml": 'a: "x"\n', "configs/common.yaml": 'a: "x"\n'})
+    assert result["status"] == "clean"
+    [finding] = result["findings"]
+    assert finding["rule"] == "property-files"
+    assert finding["file"] == "src/main/mule/global.xml"
+    assert f"'{name}' matches no file" in finding["message"]
+    assert "configs/common.yaml" in finding["message"]
+
+
+def test_a_property_file_that_the_build_writes_asks_for_a_build(tmp_path):
+    written = "<configuration><outputDirectory>src/main/resources/</outputDirectory></configuration></plugin>"
+    text = f'<mule {NS}>\n  <configuration-properties file="shared/common.yaml"/>\n</mule>\n'
+    files = {"src/main/mule/global.xml": text, "pom.xml": POM.replace("</plugin>", written, 1)}
+    [finding] = project_check.check(project(tmp_path, files))["findings"]
+    assert finding["rule"] == "property-files"
+    assert "run this check again after a build" in finding["message"]
+    assert "does not start" not in finding["message"]
+
+
+def test_a_property_file_in_a_dependency_jar_is_no_warning(tmp_path, monkeypatch):
+    jar = tmp_path / "library.jar"
+    with zipfile.ZipFile(jar, "w") as archive:
+        archive.writestr("config/dev.yaml", 'a: "x"\n')
+    monkeypatch.setattr(project_check, "dependency_jars", lambda project: [jar])
+    assert sources(tmp_path, "config/${mule.env}.yaml", {})["findings"] == []
+
+
+def test_a_pattern_that_matches_only_a_shared_file_is_no_warning(tmp_path):
+    assert sources(tmp_path, "${mule.env}.yaml", {"default.yaml": 'a: "x"\n'})["findings"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "file", "part"),
+    [
+        ("${mule.env}.yml", "dev.yml", "must end in .yaml or .properties"),
+        ("common.yml", "common.yml", "must end in .yaml or .properties"),
+        ("classpath:${mule.env}.yaml", "dev.yaml", "classpath: as a part of the name"),
+        ("config\\${mule.env}.yaml", "config/dev.yaml", "backslash before ${"),
+    ],
+)
+def test_a_file_name_that_mule_does_not_load_is_an_error(tmp_path, name, file, part):
+    result = sources(tmp_path, name, {file: 'a: "x"\n'})
+    [finding] = result["findings"]
+    assert (finding["severity"], finding["rule"]) == ("error", "file-name")
+    assert part in finding["message"]
+    assert name in finding["message"]
+
+
+@pytest.mark.parametrize("name", ["./common.yaml", "config\\common.yaml", "${file}", "${mule.env}.properties"])
+def test_a_file_name_that_mule_loads_is_no_error(tmp_path, name):
+    files = {"common.yaml": 'a: "x"\n', "config/common.yaml": 'a: "x"\n', "dev.properties": "a=x\n"}
+    result = sources(tmp_path, name, files)
+    assert [f for f in result["findings"] if f["rule"] != "env-unknown"] == []
+
+
+def test_a_path_with_u_in_a_properties_file_stops_the_start(tmp_path):
+    text = "# C:\\users is a comment\nok=C:\\\\users\nlog.dir=C:\\users\\s3cret\n"
+    result = sources(tmp_path, "${mule.env}.properties", {"dev.properties": text})
+    [finding] = result["findings"]
+    assert (finding["severity"], finding["rule"], finding["line"]) == ("error", "properties-syntax", 3)
+    assert finding["file"] == "src/main/resources/dev.properties"
+    assert "s3cret" not in finding["message"]
+    right = sources(tmp_path / "right", "${mule.env}.properties", {"dev.properties": text.replace(":\\users\\", ":/")})
+    assert right["findings"] == []
+
+
+def test_a_property_that_java_sets_needs_no_property_file(tmp_path):
+    text = f'<mule {NS}><flow name="f"><set-payload value="${{java.io.tmpdir}}"/></flow></mule>'
+    assert project_check.check(project(tmp_path, {"src/main/mule/global.xml": text}))["findings"] == []
+
+
+PAIR = {"dev.yaml": 'a: "x"\nb: "y"\nc: "z"\n', "prod.yaml": 'a: "x"\nb: "y"\nc: "z"\n'}
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("openapi.yaml", 'openapi: "3.0.0"\nx:\n  maxLength: 10\n'),
+        ("api.yaml", "openapi: 3.1.0\nx:\n  maxLength: 10\n"),
+        ("api.yaml", "#%RAML 1.0\ntitle: Orders\nversion: 1\n"),
+        ("deployment.yaml", "apiVersion: apps/v1\nkind: Deployment\nspec:\n  replicas: 2\n"),
+        ("messages.yaml", "errors:\n  404: Not found\n"),
+        ("dev.local.yaml", 'a: "mine"\n'),
+        ("prod.example.yaml", 'a: "mine"\n'),
+        ("messages.en.yaml", 'a: "mine"\n'),
+    ],
+)
+def test_another_document_beside_the_property_files_is_no_environment(tmp_path, name, text):
+    result = sources(tmp_path, "${mule.env}.yaml", {**PAIR, name: text})
+    assert (result["environments"], result["findings"]) == (["dev", "prod"], [])
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        pytest.param("test.yaml", "carrier:\n  port: 443\n", id="a name of an environment"),
+        pytest.param("eu.yaml", 'a: "x"\ncarrier:\n  port: 443\n', id="a key in common"),
+        pytest.param("dev.eu.yaml", 'a: "x"\nb: "y"\nport: 443\n', id="most keys in common"),
+        pytest.param("own.yaml", "port: 443\n", id="the name that pom.xml gives"),
+    ],
+)
+def test_a_file_of_an_environment_is_checked(tmp_path, name, text):
+    files = {f"src/main/resources/{file}": content for file, content in {**PAIR, name: text}.items()}
+    files["pom.xml"] = POM.replace("<mule.env>test<", "<mule.env>own<")
+    result = project_check.check(project(tmp_path, files))
+    assert name.removesuffix(".yaml") in result["environments"]
+    assert "yaml-type" in rules(result, "error")
+
+
+def test_the_two_only_files_are_environments_without_a_key_in_common(tmp_path):
+    result = sources(tmp_path, "${mule.env}.yaml", {"blue.yaml": 'a: "x"\n', "green.yaml": 'b: "x"\n'})
+    assert result["environments"] == ["blue", "green"]
+
+
+def test_environments_with_a_dot_in_their_names(tmp_path):
+    files = {"dev.eu.yaml": 'a: "x"\n', "prod.eu.yaml": "a: 1\n"}
+    result = sources(tmp_path, "${mule.env}.yaml", files)
+    assert result["environments"] == ["dev.eu", "prod.eu"]
+    assert rules(result) == ["yaml-type"]
+
+
+def test_an_environment_with_a_dot_that_lacks_most_keys_is_reported(tmp_path):
+    reads = '<flow name="f"><logger message="${a} ${b} ${c}"/></flow>'
+    text = f'<mule {NS}><configuration-properties file="${{mule.env}}.yaml"/>{reads}</mule>'
+    files = {f"src/main/resources/{name}": content for name, content in {**PAIR, "prod.eu.yaml": 'a: "x"\n'}.items()}
+    result = project_check.check(project(tmp_path, {"src/main/mule/global.xml": text, **files}))
+    assert result["environments"] == ["dev", "prod", "prod.eu"]
+    assert set(rules(result, "warning")) == {"env-parity"}
+    assert "prod.eu" in result["findings"][0]["message"]
+
+
+def test_a_plain_file_without_keys_does_not_hide_an_environment_with_a_dot(tmp_path):
+    result = sources(tmp_path, "${mule.env}.yaml", {"blue.yaml": "", "green.eu.yaml": "a: 1\n"})
+    assert "green.eu" in result["environments"]
+
+
+def test_a_plain_secret_in_the_second_deployment_section_names_its_own_line(tmp_path):
+    profile = """  <profile><build><plugins><plugin><configuration><cloudhub2Deployment>
+    <properties>
+      <api.password>${SECRET}</api.password>
+    </properties>
+  </cloudhub2Deployment></configuration></plugin></plugins></build></profile>
+"""
+    pom = f'<project xmlns="http://maven.apache.org/POM/4.0.0"><profiles>\n{profile}{profile}</profiles></project>\n'
+    result = project_check.check(project(tmp_path, {**ENVS, "pom.xml": pom}))
+    found = [f for f in result["findings"] if f["rule"] == "deploy-plain-secret"]
+    assert [(f["file"], f["line"]) for f in found] == [("pom.xml", 4), ("pom.xml", 9)]
+
+
+def test_each_connection_without_its_driver_names_its_own_line(tmp_path, monkeypatch):
+    connection = f'<db:generic-connection url="${{db.url}}" driverClassName="{DRIVER}"/>'
+    two = f'{connection}\n  </db:config>\n  <db:config name="e">\n    {connection}'
+    found = driver_findings(tmp_path, monkeypatch, needs=["db-tools"], shared=[], connection=two)
+    assert [f["line"] for f in found] == [3, 6]
+
+
+def test_configs_can_leave_out_a_file_that_a_listed_one_imports(tmp_path):
+    files = {
+        **ENVS,
+        "mule-artifact.json": '{"minMuleVersion": "4.9.0", "javaSpecificationVersions": ["17"], '
+        '"configs": ["global.xml"]}',
+        "src/main/resources/shared.xml": f'<mule {NS}><import file="orders/more.xml"/></mule>',
+        "src/main/mule/orders/more.xml": f"<mule {NS}/>",
+        "src/main/mule/alone.xml": f'<mule {NS}><import file="global.xml"/></mule>',
+    }
+    extra = '</flow><import file="shared.xml"/><flow name="g"><logger/>'
+    [finding] = project_check.check(project(tmp_path, files, extra=extra))["findings"]
+    assert finding["message"].startswith("\"configs\" leaves out 'alone.xml'")
+
+
+def test_the_encryption_key_of_the_tests_is_no_key_in_the_application(tmp_path):
+    secure = SECURE.replace("KEY", "${mule.key}")
+    files = {**ENVS, "src/test/resources/test.yaml": 'carrier:\n  host: "h"\nmule:\n  key: "0123456789abcdef"\n'}
+    del files["src/main/resources/test.yaml"]
+    files.update({f"src/main/resources/secure-{env}.yaml": 'a: "![abcd]"\n' for env in ("dev", "test", "prod")})
+    assert project_check.check(project(tmp_path, files, secure=secure))["findings"] == []
+    files["src/main/resources/dev.yaml"] += 'mule:\n  key: "0123456789abcdef"\n'
+    result = project_check.check(project(tmp_path, files, secure=secure))
+    assert rules(result) == ["secure-key"]
+    assert "src/main/resources/dev.yaml" in result["findings"][0]["message"]
+
+
+HOST = '<configuration-properties file="${mule.env}.yaml"/>\n  <flow name="f"><set-payload value="${url}"/></flow>'
+
+
+@pytest.mark.parametrize(
+    ("dev", "prod", "expected"),
+    [
+        pytest.param(
+            'host: "h"\nurl: "https://${host}/a"\n', 'url: "https://${host}/a"\n', ["prod.yaml:1"], id="direct"
+        ),
+        pytest.param(
+            'host: "h"\nbase: "https://${host}"\nurl: "${base}/a"\n',
+            'other: "x"\nbase: "https://${host}"\nurl: "${base}/a"\n',
+            ["prod.yaml:2"],
+            id="through another value",
+        ),
+        pytest.param(
+            'host: "h"\nurl: "https://${host}/a"\n', 'url: "https://example.com"\n', [], id="not needed there"
+        ),
+        pytest.param('host: "h"\nurl: "https://${host}"\n', 'host: "p"\nurl: "https://${host}"\n', [], id="both"),
+        pytest.param('host: "h"\nurl: "x"\nz: "${host}"\n', 'url: "x"\nz: "${host}"\n', [], id="a value nobody reads"),
+        pytest.param('url: "https://${host}"\n', 'url: "https://${host}"\n', [], id="set by the platform"),
+        pytest.param("host: \"h\"\nurl: 'x\\${host}'\n", "url: 'x\\${host}'\n", [], id="escaped"),
+    ],
+)
+def test_a_value_that_reads_a_key_missing_in_its_environment(tmp_path, dev, prod, expected):
+    files = {
+        "src/main/mule/global.xml": f"<mule {NS}>\n  {HOST}\n</mule>\n",
+        "src/main/resources/dev.yaml": dev,
+        "src/main/resources/prod.yaml": prod,
+    }
+    found = project_check.check(project(tmp_path, files))["findings"]
+    assert [f"{Path(f['file']).name}:{f['line']}" for f in found] == expected
+    assert all(f["rule"] == "env-parity" and "'host'" in f["message"] and "for prod" in f["message"] for f in found)
+
+
+def test_a_value_that_reads_a_key_of_the_common_file_is_no_finding(tmp_path):
+    config = HOST.replace("\n", '\n  <configuration-properties file="common.yaml"/>\n')
+    files = {
+        "src/main/mule/global.xml": f"<mule {NS}>\n  {config}\n</mule>\n",
+        "src/main/resources/common.yaml": 'host: "h"\n',
+        "src/main/resources/dev.yaml": 'host: "d"\nurl: "https://${host}"\n',
+        "src/main/resources/prod.yaml": 'url: "https://${host}"\n',
+    }
+    assert project_check.check(project(tmp_path, files))["findings"] == []
+
+
+def test_a_file_loaded_as_plain_and_as_secure_counts_as_both(tmp_path):
+    secure = SECURE.replace("secure-$", "$").replace("KEY", "${mule.key}")
+    files = {
+        f"src/main/resources/{env}.yaml": 'carrier:\n  host: "h"\ndb:\n  user: "orders"\n  password: "![abcd]"\n'
+        for env in ("dev", "test")
+    }
+    reads = "<logger message=\"${secure::db.password} ${secure::db.pasword} ${db.password} #[p('db.user')]\"/>"
+    result = project_check.check(project(tmp_path, files, secure=secure, extra=reads))
+    assert rules(result) == ["secure-missing", "secure-prefix"]
+    assert "'secure::db.pasword'" in result["findings"][0]["message"]
+    assert "'db.password' is encrypted in src/main/resources/" in result["findings"][1]["message"]
+
+
+def test_an_encrypted_value_read_from_a_plain_file_is_an_error(tmp_path):
+    files = {**ENVS, "src/main/resources/dev.yaml": 'carrier:\n  host: "![abcd]"\n'}
+    result = project_check.check(project(tmp_path, files))
+    assert rules(result, "error") == ["secure-prefix"]
+    assert "is encrypted in src/main/resources/dev.yaml" in result["findings"][0]["message"]
+
+
+def test_an_absolute_path_is_not_read(tmp_path):
+    outside = tmp_path / "outside.yaml"
+    outside.write_text("a: 1\n", encoding="utf-8")
+    [finding] = sources(tmp_path, outside.as_posix(), {})["findings"]
+    assert (finding["severity"], finding["rule"]) == ("warning", "property-files")
+    assert "is an absolute path" in finding["message"]
+
+
+KEY = "PRIVATE KEY"  # not in one piece: scanners of repositories look for the first line of a key
+HEX = "3f9c1e7ab2d84c60a5f1e2d3c4b5a697"
+
+
+@pytest.mark.parametrize(
+    ("line", "reported"),
+    [
+        (f'api.key: "{HEX}"', True),
+        (f'client.secret: "{HEX.upper()}"', True),
+        ('subscription.token: "3f9c1e7a-b2d8-4c60-a5f1-e2d3c4b5a697"', True),
+        ('kms.key: "3f9c1e7a-b2d8-4c60-a5f1-e2d3c4b5a697"', False),
+        (f'api.id: "{HEX}"', False),
+        ('api.key: "00000000000000000000000000000000"', False),
+        ('api.key: "0123456789abcdef0123456789abcdef"', False),
+        ('api.token: "12345678-1234-1234-1234-123456789012"', False),
+        ('db.url: "jdbc:mysql://db.example.com:3306/orders?user=orders&password=Tr0ub4dor&3"', True),
+        ('db.url: "jdbc:sqlserver://db.example.com;databaseName=o;password=Summer2024x;encrypt=true"', True),
+        ('db.url: "jdbc:mysql://db.example.com:3306/orders?user=orders&password=${secure::db.password}"', False),
+        ('db.url: "jdbc:mysql://localhost:3306/orders?user=orders&password=orders123"', False),
+        ('db.url: "jdbc:h2:mem:orders;user=sa;password=password1"', False),
+        ('db.url: "jdbc:mysql://db.example.com:3306/orders?password=<password-1>"', False),
+        (
+            f"cert: |\n  -----BEGIN {KEY}-----\n  MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n  -----END {KEY}-----",
+            True,
+        ),
+        (
+            "cert: |\n  -----BEGIN CERTIFICATE-----\n  MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n  -----END CERTIFICATE-----",
+            False,
+        ),
+        ('kafka.token: "Order-Token-Topic-2024v1"', False),
+        ('oauth.token: "oauth2/v1Token/Endpoint22"', False),
+    ],
+)
+def test_the_forms_of_a_plain_secret(tmp_path, line, reported):
+    result = sources(tmp_path, "${mule.env}.yaml", {"dev.yaml": f"{line}\n"})
+    assert rules(result) == ["plain-secret"] * reported
+    assert HEX not in json.dumps(result)
+    assert "Summer2024x" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("style", [">-", ">", "|", "|-"])
+def test_an_encrypted_value_in_a_block_of_text_is_encrypted(tmp_path, style):
+    secure = {f"src/main/resources/secure-{env}.yaml": f"db: {style}\n  ![abcd]\n" for env in ("dev", "test", "prod")}
+    root = project(tmp_path, {**ENVS, **secure}, secure=SECURE.replace("KEY", "${mule.key}"))
+    assert project_check.check(root)["findings"] == []
+    (root / "src/main/resources/secure-dev.yaml").write_text(f"db: {style}\n  abcd\n", encoding="utf-8")
+    assert rules(project_check.check(root)) == ["secure-plain"]
+
+
+def test_a_properties_file_in_latin_1_is_read(tmp_path):
+    root = project(
+        tmp_path, {"src/main/mule/global.xml": f"<mule {NS}>\n  {HOST}\n</mule>\n".replace("yaml", "properties")}
+    )
+    (root / "src/main/resources").mkdir(parents=True)
+    for env, text in (("dev", "url=caf\u00e9\n"), ("prod", "town=Z\u00fcrich\n")):
+        (root / f"src/main/resources/{env}.properties").write_bytes(text.encode("latin-1"))
+    [finding] = project_check.check(root)["findings"]
+    assert finding["rule"] == "env-parity"
+    assert "'url'" in finding["message"]
+
+
+def connections(tmp_path: Path, xml: str, **files: str) -> list[tuple[str, str, int]]:
+    """(rule, file, line) of the findings for a connection, with one property file per environment."""
+    root = project(
+        tmp_path,
+        {
+            "src/main/mule/global.xml": f"<mule {NS} "
+            'xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:http="http://www.mulesoft.org/schema/mule/http">'
+            f'<configuration-properties file="${{mule.env}}.yaml"/>\n{xml}\n</mule>',
+            **{f"src/main/resources/{name}.yaml": text for name, text in files.items()},
+        },
+    )
+    found = [f for f in project_check.check(root)["findings"] if f["rule"] in NEW_RULES]
+    assert all(f["severity"] == "warning" for f in found)
+    return [(f["rule"], f["file"].rsplit("/", 1)[-1], f["line"]) for f in found]
+
+
+NEW_RULES = ("memory-database", "plain-http-port", "database-login")
+DATABASE = '<db:config name="d"><db:generic-connection url="{}"/></db:config>'
+REQUEST = '<http:request-config name="r"><http:request-connection host="h" port="{}"{}/></http:request-config>'
+MEMORY = 'db.url: "jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1"\n'
+
+
+@pytest.mark.parametrize(
+    ("url", "files", "found"),
+    [
+        ("${db.url}", {"dev": MEMORY, "prod": MEMORY}, [("prod.yaml", 1)]),
+        ("${db.url}", {"dev": MEMORY, "prod": 'db.url: "jdbc:derby:memory:x"\n'}, [("prod.yaml", 1)]),
+        ("${db.url}", {"dev": MEMORY, "prod": 'db.url: "jdbc:h2:file:/data/x"\n'}, []),
+        ("${db.url}", {"dev": MEMORY, "test": MEMORY, "ci": MEMORY, "demo": MEMORY}, []),
+        ("jdbc:h2:${db.kind}", {"dev": 'db.kind: "mem:x"\n', "uat-1": 'db.kind: "mem:x"\n'}, [("uat-1.yaml", 1)]),
+        ("jdbc:h2:mem:x", {"dev": 'a: "x"\n', "prod": 'a: "x"\n'}, [("global.xml", 2)]),
+        ("jdbc:h2:mem:x", {}, []),
+    ],
+)
+def test_a_database_in_memory_in_production(tmp_path, url, files, found):
+    assert connections(tmp_path, DATABASE.format(url), **files) == [("memory-database", *place) for place in found]
+
+
+@pytest.mark.parametrize(
+    ("port", "more", "found"),
+    [
+        ("${api.port}", "", [("prod.yaml", 2)]),
+        ("443", "", [("global.xml", 2)]),
+        ("${api.port}", ' protocol="HTTPS"', []),
+        ("${api.port}", ' protocol="${api.protocol}"', []),
+        ("8081", "", []),
+        ("${other.port}", "", []),
+    ],
+)
+def test_port_443_without_a_protocol(tmp_path, port, more, found):
+    files = {
+        "dev": 'api.host: "h"\napi.port: "8081"\napi.protocol: "HTTP"\n',
+        "prod": 'api.host: "h"\napi.port: "443"\napi.protocol: "HTTPS"\n',
+    }
+    xml = REQUEST.format(port, more)
+    assert connections(tmp_path, xml, **files) == [("plain-http-port", *place) for place in found]
+    if found:
+        call = '<flow name="f"><http:request config-ref="r" url="https://example.com/a"/></flow>'
+        assert connections(tmp_path, xml + call, **files) == []
+
+
+def test_a_connection_whose_value_is_not_known_is_not_judged(tmp_path):
+    """The key is also a global-property, or only in a file for the tests."""
+    xml = '<global-property name="db.url" value="jdbc:h2:mem:x"/>' + DATABASE.format("${db.url}")
+    assert connections(tmp_path / "a", xml, dev=MEMORY, prod=MEMORY) == []
+    tests = tmp_path / "b/app/src/test/resources/prod.yaml"
+    tests.parent.mkdir(parents=True)
+    tests.write_text(MEMORY, encoding="utf-8")
+    assert "memory-database" not in [rule for rule, _, _ in connections(tmp_path / "b", DATABASE.format("${db.url}"))]
+
+
+def environment_driver(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    files: dict[str, str],
+    driver: str = "${db.driver}",
+    extra: str = "",
+    needs: tuple[str, ...] = ("db-client",),
+) -> list[tuple[str, int, str]]:
+    """(file, line, start of the message) of each finding for driverClassName="${db.driver}": files holds the property
+    file of each environment. The listed library holds the driver net.client only."""
+    files = {f"src/main/resources/{env}.yaml": text for env, text in files.items()}
+    for name, text in files.items():
+        (tmp_path / "app" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "app" / name).write_text(text, encoding="utf-8")
+    connection = (
+        f'<db:generic-connection url="u" driverClassName="{driver}"/></db:config>'
+        f'<configuration-properties file="${{mule.env}}.yaml"/>{extra}<db:config name="e">'
+    )
+    found = driver_findings(tmp_path, monkeypatch, connection=connection, needs=list(needs), shared=["db-client"])
+    return [(f["file"], f["line"], f["message"].split(", but")[0]) for f in found]
+
+
+CLIENT = 'db.driver: "org.example.net.client.Driver"\n'
+TOOLS = f'a: "x"\ndb.driver: "{DRIVER}"\n'
+
+
+def test_a_driver_that_only_one_environment_lacks_is_named_with_its_property(tmp_path, monkeypatch):
+    [(file, line, message)] = environment_driver(tmp_path, monkeypatch, files={"dev": CLIENT, "prod": TOOLS})
+    assert (file, line) == ("src/main/resources/prod.yaml", 2)
+    assert message == (
+        f"db:generic-connection (src/main/mule/global.xml, line 3) loads the driver class {DRIVER} for prod"
+    )
+
+
+@pytest.mark.parametrize(
+    ("settings", "files"),
+    [
+        pytest.param({"files": {"dev": TOOLS, "prod": TOOLS}}, ["dev", "prod"], id="both environments"),
+        pytest.param(
+            {"files": {"dev": CLIENT, "prod": 'db.driver: "${db.kind}"\ndb.kind: "' + DRIVER + '"\n'}},
+            ["prod"],
+            id="through another property",
+        ),
+        pytest.param({"files": {"dev": CLIENT, "prod": CLIENT}}, [], id="listed"),
+        pytest.param({"files": {"dev": CLIENT, "prod": 'a: "x"\n'}}, [], id="the platform sets it"),
+        pytest.param({"files": {"prod": 'db.driver: "${other}"\n'}}, [], id="an unknown value inside"),
+        pytest.param({"files": {"prod": TOOLS}, "driver": "#[p('db.driver')]"}, [], id="an expression"),
+        pytest.param({"files": {"prod": TOOLS}, "driver": "${secure::db.driver}"}, [], id="secure"),
+        pytest.param(
+            {"files": {"prod": TOOLS}, "extra": '<global-property name="db.driver" value="a.B"/>'},
+            [],
+            id="also a global-property",
+        ),
+        pytest.param({"files": {"dev": TOOLS}, "needs": ["db-client", "db-tools@test"]}, [], id="a driver for tests"),
+        pytest.param({"files": {"prod": TOOLS}, "needs": ["db-client", "db-tools@test"]}, ["prod"], id="scope test"),
+    ],
+)
+def test_the_driver_of_each_environment(tmp_path, monkeypatch, settings, files):
+    found = environment_driver(tmp_path, monkeypatch, **settings)
+    assert [file for file, _, _ in found] == [f"src/main/resources/{env}.yaml" for env in files]
+
+
+@pytest.mark.parametrize(
+    ("connection", "reported"),
+    [
+        ('<db:generic-connection url="jdbc:postgresql://{}/fin"/>', True),
+        ('<db:generic-connection url="jdbc:oracle:thin:@{}:1521/fin"/>', True),
+        ('<db:generic-connection url="jdbc:sqlserver://{};databaseName=fin"/>', True),
+        ('<db:my-sql-connection host="{}" port="3306" database="fin"/>', True),
+        ('<db:oracle-connection host="{}" instance="fin"/>', True),
+        ('<db:generic-connection url="jdbc:postgresql://{}/fin" user="u"/>', False),
+        ('<db:generic-connection url="jdbc:postgresql://{}/fin?user=u"/>', False),
+        ('<db:generic-connection url="jdbc:mysql://u:p@{}/fin"/>', False),
+        ('<db:generic-connection url="jdbc:oracle:thin:/@{}"/>', False),
+        ('<db:generic-connection url="jdbc:sqlserver://{};integratedSecurity=true"/>', False),
+        ('<db:generic-connection url="jdbc:sqlserver://{};authentication=ActiveDirectoryMSI"/>', False),
+        ('<db:generic-connection url="jdbc:postgresql://{}/fin?sslcert=a"/>', False),
+        ('<db:generic-connection url="jdbc:other://{}/fin"/>', False),
+        ('<db:mssql-connection host="{}"><db:connection-properties/></db:mssql-connection>', False),
+        ('<db:mssql-connection host="{}" connectionProperties="#[{{}}]"/>', False),
+        ('<db:data-source-connection dataSourceRef="{}"/>', False),
+    ],
+)
+def test_a_production_database_without_a_login(tmp_path, connection, reported):
+    xml = f'<db:config name="d">{connection.format("${db.host}")}</db:config>'
+    files = {"dev": 'db.host: "dev.example.com"\n', "prod": 'db.host: "db.example.com"\n'}
+    assert connections(tmp_path / "a", xml, **files) == [("database-login", "prod.yaml", 1)] * reported
+    files["prod"] = 'db.host: "localhost"\n'
+    assert connections(tmp_path / "b", xml, **files) == []

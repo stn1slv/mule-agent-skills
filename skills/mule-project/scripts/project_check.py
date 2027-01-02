@@ -2,7 +2,7 @@
 
 Usage:
     python3 project_check.py [--project DIR]
-                             [--start ENV ...] [--property KEY=VALUE ...] [--maven PATH] [--offline]
+                             [--start ENV ...] [--property KEY=VALUE ...] [--maven PATH] [--offline] [--timeout SECONDS]
 
 Without --start the check is static and fast. It finds the property files that
 <configuration-properties> and <secure-properties:config> load with a
@@ -13,17 +13,32 @@ the one the tests use. A file chosen by any other property is not checked
 keys for every environment and is never an environment itself. Nor is a file that the
 pattern matches but whose environment name is common, shared, global, default,
 defaults, base or application: such a name marks a shared file, unless a
-global-property sets the environment property to it. It reports:
+global-property sets the environment property to it. Nor is an API specification or a
+Kubernetes manifest; a file that has no key in common with the others, when those have,
+such as messages.yaml beside dev.yaml and prod.yaml, unless a word such as test or prod
+in its name says that it is an environment; or a file with a dot in its name, such as
+dev.local.yaml, that holds less than half of the keys of the others, unless its name
+says that it is an environment, such as prod.eu.yaml. It reports:
 
 - yaml-type (error): a value that YAML 1.1 reads as a number, a boolean, a null
   or a date, such as 443, 1e5, 12:30, true, yes, ~ or an empty value. Mule then does not start
   in that environment: "YAML configuration properties only supports string
-  values". Quote it: "443". The same for an item of a list, inline or block:
+  values". Quote it: "443". The same for an item of a list, inline or block, also
+  one that is a map or a list, and for a value in an inline map {port: 443}:
   "List of complex objects are not supported as property values" (measured on
-  Mule 4.9.22).
-- yaml-tab, yaml-syntax (error): a file that Mule cannot read, or a quoted
-  value that is not closed. Block scalars (| and >) and lists are accepted;
-  anchors and aliases are not followed, so env-parity skips such files.
+  Mule 4.9.22). Also a key that YAML does not read as text, such as 404: or no:,
+  "class java.lang.Integer cannot be cast to class java.lang.String" (measured on
+  Mule 4.9.22). Quote it: "404":.
+- yaml-tab, yaml-syntax (error): a file that Mule cannot read, such as a quoted
+  value that is not closed, an unknown escape in double quotes ("\\d"), a value
+  without quotes that starts with @, %, * or ! or holds a colon and a space, or a line
+  whose indentation fits no key. Block scalars (| and >), values that continue on
+  the next line, inline maps and lists are accepted; anchors and aliases are not
+  followed, so env-parity skips such files. The reader was compared with the
+  property reader of Mule 4.9.22 and its SnakeYAML 2.3 on 415 small files.
+- property-bom (error): a property file that starts with a byte order mark. Mule
+  4.9.22 did not find its first key, nor the keys under it, in a YAML and in a
+  .properties file (measured).
 - yaml-duplicate (error): a key written twice under the same parent. The later
   one wins; a later block replaces the whole earlier block, so its other keys
   are gone.
@@ -31,30 +46,51 @@ global-property sets the environment property to it. It reports:
   environment and missing for another, or an environment without a file. The
   platform may set such a key; ports in the MUnit plugin's dynamicPorts and
   keys of a file loaded for every environment are not reported, nor keys
-  read only as p('key') default ..., where the default applies. An
+  read only as p('key') default ..., where the default applies. A property that is
+  read by a value, such as url: "https://${host}", counts where that value stands. An
   environment file that lacks at least 5 of the keys read from its source,
   and at least half of them, gets one finding that lists them.
 - secure-prefix (error): ${key} or p('key') for a key that only a secure
   properties file holds. ${key} stops the start; p('key') returns null without
-  an error. Write ${secure::key} or p('secure::key').
+  an error. Write ${secure::key} or p('secure::key'). Also for a key whose value is
+  ![...] in a file that configuration-properties loads: the read gives that text.
 - secure-missing (error): secure::key that no secure properties file holds.
 - secure-plain (warning): a value in a secure properties file that is not
   encrypted (not ![...]).
-- plain-secret (warning): a key named like a secret (password, secret, token,
-  apikey, client secret, secret key, private or access key) with a literal value
+- plain-secret (warning): a key named like a secret (password, pass, passphrase,
+  credentials, secret, token, apikey, client secret, secret key, private or
+  access key) with a literal value
   that looks generated (16 or more characters with lower case letters, upper
-  case letters and digits; not a URL, a path with a query string, a key file
-  name or a sentence) in a
+  case letters and digits, or 32 hexadecimal digits, also as a UUID; not a URL, a
+  path with a query string, the name of a key file, a topic, a queue or an endpoint,
+  or a sentence), or any key with a private key or with a password in a JDBC URL, in a
   plain property file under src/main/resources: the secret is stored in the
   application. Files in src/test/resources are not
   checked. A global-property with such a name and value is reported too, also
   when the deployment sets another value. A name whose last segment is only
   "key" counts when the two last segments name a secret, such as encrypt.key
   or mule.key. The message never shows the value.
-- property-files (warning): the configuration reads properties, but no file in
+- file-name (error): the name of a configuration-properties file with which Mule 4.9.22
+  did not start (measured): it ends in neither .yaml nor .properties ("must end with
+  yaml or properties extension"; .yml too), it starts with classpath:, which Mule takes
+  as part of the name, or it has a backslash before ${, which makes the ${...} plain
+  text.
+- properties-syntax (error): a .properties file with \\u and no four hexadecimal digits
+  after it, such as a Windows path C:\\users: Mule does not start ("Malformed \\uxxxx
+  encoding", measured on 4.9.22).
+- property-files (warning): a property file that no file in src/main/resources,
+  src/test/resources or a dependency jar in the local Maven repository matches. Also:
+  the configuration reads properties, but no file in
   src/main/mule loads a property file, so none was checked; they can come
   from an imported file, such as one from a library, or from the deployment.
   Without this warning the result would be clean although nothing was read.
+- config-unread (warning): a configuration file that cannot be read as XML, for example
+  in an encoding that Python does not know, such as GB2312: nothing in it was checked.
+- conventions-invalid (warning): the team's mule-conventions.yaml cannot be read or
+  has a wrong setting, so none of its settings was used.
+- conventions-ignored (warning): a part of the team's conventions has no effect: a file
+  mule-conventions.yml (the name must end in .yaml), a rule id that no rule has, or a
+  guide that is missing.
 - deployment-target (warning): the team's mule-conventions.yaml sets
   deployment.target, and a deployment section of the mule-maven-plugin in a POM
   of the project deploys to another target.
@@ -64,6 +100,10 @@ global-property sets the environment property to it. It reports:
   CI pipeline: the platform stores it without encryption, while
   <secureProperties> are encrypted (MuleSoft documentation). Also for a
   ${...} value, which CI fills in at deployment.
+- secure-file (warning): a secure-properties:config with fileLevelEncryption, the
+  attribute for a file that is encrypted as a whole (MuleSoft documentation;
+  not measured). Its content is not YAML, so its keys are not checked; that
+  each environment has the file still is.
 - secure-placeholder (warning): ![...] with characters that Mule's Base64
   decoder rejects, such as ![REPLACE_WITH_KEY]: a value still to supply, not
   an encrypted one. Only the text before the first = is read, as the decoder
@@ -125,8 +165,16 @@ global-property sets the environment property to it. It reports:
   configure, while it configures another one. Not reported for the default
   value, for "other", or when a configuration file is imported from outside
   the project.
+- memory-database (warning): a Database connection uses a database in the memory of
+  the runtime (H2, Derby or HSQLDB) in an environment whose name is not one of
+  development or tests, such as prod: its data is gone after a restart.
+- plain-http-port (warning): an http:request-connection without protocol, which is
+  HTTP by default, has port 443 in an environment.
+- database-login (warning): a Database connection to a server in such an environment
+  has no user, no password, no connection properties and no login in its URL.
 - driver-library (error): a Database connection loads a JDBC driver class that no
-  <sharedLibrary> of the mule-maven-plugin holds, nor a dependency of one. The
+  <sharedLibrary> of the mule-maven-plugin holds, nor a dependency of one. A
+  driverClassName="${...}" is read for each environment from its property files. The
   application starts, and the first database operation fails (measured on Mule
   4.9.22). Not reported when a listed library or a parent POM is not in the
   local Maven repository, with a domain, or with additionalPluginDependencies.
@@ -137,7 +185,13 @@ global-property sets the environment property to it. It reports:
   javaSpecificationVersions or one with a Java version that the runtime does
   not support or that is older than 17 (warning: mule-maven-plugin 4.10.3 and
   later fails the build).
-- old-runtime (warning): the runtimeVersion of the MUnit plugin or the
+- deployment-java (warning): a cloudhub2Deployment section in pom.xml that
+  deploys Mule 4.9 or later without <javaVersion>, whose documented default is
+  Java 8 (from the MuleSoft documentation, not measured). Not reported when a
+  parent POM names it or is not local, or when muleVersion names the Java
+  version.
+- old-runtime (warning): the runtimeVersion of the MUnit plugin (also as the
+  property munit.runtimeVersion or runtimeVersion of the POM) or the
   muleVersion of a deployment section is older than Mule 4.9, in pom.xml or a
   parent POM. A low minMuleVersion alone is not reported: such an application
   runs on Mule 4.9 too (measured with 4.4.0 and 4.5.0 on 4.9.9).
@@ -177,23 +231,32 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _python_check  # noqa: F401  # isort: skip  # before the other imports: a clear message on Python < 3.9
 
 import argparse
+import contextlib
+import html
 import json
 import re
 import secrets
 import shutil
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import conventions
-from mule_validate import MavenEnvironmentError, select_maven
+from mule_validate import TIMEOUT_SECONDS, MavenEnvironmentError, add_timeout, select_maven
 from munit_run import RESERVED_PROPERTIES, _masked, _property, run_tests
 from project_files import (
+    BUILT_IN_PROPERTIES,
+    XML_ERRORS,
+    build_writes,
+    copy_maven_folder,
     dependency_jars,
+    keep_parent,
     local_file,
     local_repository,
+    missing_parent,
     pom_walk,
     read_property_keys,
     runtime_versions,
@@ -211,7 +274,7 @@ OLDEST_JAVA = 17
 OLDEST_MULE = (4, 9)
 RUNTIME_PLACES = {
     "muleVersion": "muleVersion of the deployment",
-    "runtimeVersion": "runtimeVersion of the MUnit plugin",
+    "runtimeVersion": "runtimeVersion of the MUnit plugin, or its property munit.runtimeVersion",
 }
 LTS_JAVA = {(4, 9): ("17",)}
 AKV_ARTIFACT = "mule4-azure-key-vault-properties-provider"
@@ -239,6 +302,25 @@ SECRET_SOURCES = {
 }
 POM = "{http://maven.apache.org/POM/4.0.0}"
 DB = "{http://www.mulesoft.org/schema/mule/db}"
+HTTP = "{http://www.mulesoft.org/schema/mule/http}"
+MEMORY_URL = re.compile(r"jdbc:(?:h2:mem|derby:memory|hsqldb:mem):", re.IGNORECASE)
+# The URL of a database server on another machine, up to the host. No "@" before it, except the one of Oracle: a login.
+SERVER_URL = re.compile(
+    r"jdbc:(?:(?:postgresql|mysql|mariadb|sqlserver)://|oracle:thin:@(?://)?)(?!localhost|127\.|\[?::1)\w[^@]*$",
+    re.IGNORECASE,
+)
+# Words in a URL that can stand for a login: a user, a certificate, a wallet or the identity of the machine.
+LOGIN_WORD = re.compile(
+    r"user|passw|pwd|uid|login|auth|security|integrated|cert|ssl|wallet|tns|krb|kerberos|gss|jaas|iam|token|secret"
+    r"|factory|service=|credential|trust",
+    re.IGNORECASE,
+)
+# The start of the URL that a typed connection builds from its host.
+TYPED_URLS = {
+    DB + "my-sql-connection": "jdbc:mysql://",
+    DB + "mssql-connection": "jdbc:sqlserver://",
+    DB + "oracle-connection": "jdbc:oracle:thin:@",
+}
 # The driver classes that a typed connection of the Database connector tries to load (read from connector 1.14.17).
 DRIVERS = {
     DB + "my-sql-connection": ("com.mysql.jdbc.Driver", "com.mysql.cj.jdbc.Driver"),
@@ -251,12 +333,31 @@ SPLIT_DRIVERS = {
     "org.apache.derby.jdbc.ClientDriver": ("derbyclient", "org/apache/derby/client/ClientAutoloadedDriver.class"),
     "org.apache.derby.jdbc.EmbeddedDriver": ("derby", "org/apache/derby/iapi/jdbc/AutoloadedDriver.class"),
 }
-# Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
-BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
 ENV_PLACEHOLDER = "${mule.env}"
 # Names that the ${mule.env} pattern may match but that mark a file shared by every environment.
 SHARED_FILE_NAMES = {"common", "shared", "global", "default", "defaults", "base", "application"}
-SECRET_NAME = re.compile(r"(password|passwd|pwd|secret|secretkey|apikey|privatekey|accesskey|token)$")
+# A file name with one of these words is an environment, whatever keys the file holds.
+ENVIRONMENT_NAME = re.compile(
+    r"(?:^|[^a-z])(?:dev|develop|development|local|test|tests|testing|tst|munit|ci|sit|int|qa|uat|acc|acceptance|"
+    r"stage|staging|stg|pre|preprod|prod|production|prd|live|sandbox|sbx|demo|perf|dr)(?:$|[^a-z])",
+    re.IGNORECASE,
+)
+# The end of the name of a file that only adds to or shows another one, such as dev.local.yaml or prod.example.yaml.
+ADDED_FILE = re.compile(
+    r"\.(?:local|overrides?|secrets?|secure|defaults?|examples?|samples?|templates?|bak|backup|old|orig)$",
+    re.IGNORECASE,
+)
+# Environments for real data. A name such as demo or sandbox says nothing about that.
+LASTING_ENVIRONMENT = re.compile(
+    r"(?:^|[^a-z])(?:uat|acc|acceptance|stage|staging|stg|pre|preprod|prod|production|prd|live|dr)(?:$|[^a-z])",
+    re.IGNORECASE,
+)
+# The first line of a RAML document, and the version of an OpenAPI or AsyncAPI one.
+DOCUMENT = re.compile(r"\A\ufeff?#%RAML|^[\"']?(?:openapi|swagger|asyncapi)[\"']?\s*:\s*[\"']?\d", re.MULTILINE)
+SECRET_NAME = re.compile(
+    r"(password|passwd|passphrase|passcode|pwd|secret|secretkey|apikey|privatekey|accesskey|token|credentials?)$"
+)
+PASS_WORD = re.compile(r"(?:^|[^A-Za-z])pass$|[^A-Za-z]PASS$|Pass$")  # db_pass and dbPass; not dbbypass, basePath
 # Keys whose last segment is only "key", such as encrypt.key or mule.key: the two last segments name a secret.
 KEY_NAME = re.compile(
     r"(mule|secure|encrypt|encryption|decrypt|decryption|signing|master|vault|kms|api|client|private|access|secret)key$"
@@ -265,15 +366,25 @@ KEY_NAME = re.compile(
 ENCRYPTING_DEPLOYMENTS = ("cloudhub2Deployment", "runtimeFabricDeployment")
 # Values that name a file, a URL, a path with a query string or a sentence, not a secret. A Base64 secret has no
 # "?" before its end, so "/?name=" marks a path such as "sap/opu/odata/srv/?sap-client=100".
-NOT_SECRET = re.compile(r"://|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s|/\?[A-Za-z_][\w.-]*=", re.IGNORECASE)
+NOT_SECRET = re.compile(
+    r"://|topic|queue|endpoint|(?<![A-Za-z])(?:url|path)|^classpath:|\.(pem|key|p12|jks|pfx|crt|cer)$|\s\S*\s|/\?[A-Za-z_][\w.-]*=",
+    re.IGNORECASE,
+)
+HEXADECIMAL = re.compile(r"[0-9a-f]{32,}|[0-9A-F]{32,}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+KEY_ID = re.compile(r"(?:kms|vault)\W*key$", re.IGNORECASE)  # a UUID there is the name of a key, not the key
+PRIVATE_KEY = re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----\s*[A-Za-z0-9+/]")
+# The password in a JDBC URL, as a parameter: a literal one, not ${...}, and not the one of a test database.
+URL_PASSWORD = re.compile(r"jdbc:\S*?[;?&](?:password|pwd)=([^;&\s$<*]+)(?:[;&\s]|$)", re.IGNORECASE)
+LOCAL_URL = re.compile(r"localhost|127\.0\.0\.1|jdbc:h2:|jdbc:derby:|jdbc:hsqldb:", re.IGNORECASE)
 SUMMARY_MIN = 5  # an environment file that lacks this many keys, and at least half, gets one finding
-PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
+PLACEHOLDER = re.compile(r"(?<!\\)\$\{([^}]+)\}")  # \${key} is text (measured on Mule 4.9.22)
 BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
 # Mule decodes ![...] with org.mule.runtime.core.api.util.Base64, which rejects other characters
 # (measured on mule-core 4.9.6: "Bad Base64 input character" for _, < and -). It stops at the padding, so only the
 # text before the first = is read. Whitespace is left alone.
 NOT_BASE64 = re.compile(r"[^A-Za-z0-9+/\s]")
-P_CALL = re.compile(r"""\bp\(\s*(['"])([^'"]+)\1\s*\)""")
+# p('key') and p ('key'), over several lines too; a key with $(...) in it is not known here.
+P_CALL = re.compile(r"""(?<![\w.$])p\s*\(\s*(['"`])((?:[^'"`$\\]|\$(?!\())+)\1\s*\)""")
 # Scalars that YAML 1.1 (SnakeYAML, which Mule uses) reads as something other than a string.
 NOT_STRING = [
     re.compile(r"(?:yes|Yes|YES|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF)"),
@@ -291,6 +402,19 @@ NOT_STRING = [
         r"(?:[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?"
     ),
 ]
+RESERVED = set("@`%,]}")  # a YAML value without quotes cannot start with these
+KEY_NOT_TEXT = (
+    "YAML reads the key as a number, boolean, null or date, not as text, and Mule does not start with this file "
+    '("java.lang.Integer cannot be cast to class java.lang.String", or the same for java.lang.Boolean, measured on '
+    'Mule 4.9.22). Write the key in double quotes, such as "404": or "no":'
+)
+# A quote opens a quoted text only at the start of a key or a value, not inside a text.
+QUOTE_OPENS = re.compile(r"(?:^|: |- |[\[{,])[ \t]*$")
+NO_SPACE = re.compile(r" *[\w.-]+:(?!//)\S")  # a nested entry without the space after the colon
+# The escapes that SnakeYAML knows in double quotes; a backslash that starts none of them matches alone.
+ESCAPE = re.compile(r'\\(?:[0abt\tnvfre "\\N_LP\n]|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})|\\')
+BYTE_ORDER_MARK = "\ufeff"
+NOT_PRINTABLE = re.compile("[^\x09\x0a\x0d\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 START_SUITE = """<?xml version="1.0" encoding="UTF-8"?>
 <mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -332,6 +456,7 @@ class Source:
     secure: bool
     config: str
     placeholder: str = ENV_PLACEHOLDER  # the property that selects the environment, such as ${mule.env}
+    encrypted: bool = False  # fileLevelEncryption: the whole file is encrypted text, not YAML or properties
     files: dict[str, PropertyFile] = field(default_factory=dict)  # environment -> file ("*" for a static file)
 
     @property
@@ -357,15 +482,15 @@ def _strip_comment(text: str) -> str:
                 escaped = True
             elif char == quote:
                 quote = None
-        elif char in "'\"":
+        elif char in "'\"" and QUOTE_OPENS.search(text, 0, index):  # not the apostrophe of a text such as don't
             quote = char
         elif char == "#" and (index == 0 or text[index - 1] in " \t"):
-            return text[:index].rstrip()
-    return text.rstrip()
+            return text[:index].rstrip(" ")
+    return text.rstrip(" ")
 
 
 def _closing(value: str) -> int:
-    """Index of the quote that closes a quoted value on this line, or -1."""
+    """Index of the quote that closes a quoted value, or -1."""
     quote, index = value[0], 1
     while index < len(value):
         char = value[index]
@@ -381,17 +506,189 @@ def _closing(value: str) -> int:
     return -1
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
 def _split(text: str) -> tuple[str, str] | None:
-    """Split 'key: value' outside quotes; None when the line is not a mapping entry."""
+    """Split 'key: value' outside quotes; None when the line is not a mapping entry. A tab after the colon stays."""
     if text[:1] in "'\"":
-        end = text.find(text[0], 1)
-        if end < 0 or text[end + 1 : end + 2] != ":":
-            return None
-        return text[1:end], text[end + 2 :].strip()
-    match = re.match(r"([^:#]+?):(?:\s+(.*)|$)", text)
-    if not match:
-        return None
-    return match.group(1).strip(), (match.group(2) or "").strip()
+        end = _closing(text)
+        match = re.match(r"[ \t]*:(?:[ \t](.*)|$)", text[end + 1 :]) if end > 0 else None
+        return (text[1:end], (match.group(1) or "").strip(" ")) if match else None
+    match = re.match(r"(.+?)[ \t]*:(?:(?=[ \t])(.*)|$)", text)
+    return (match.group(1), (match.group(2) or "").strip(" ")) if match else None
+
+
+def _is_item(text: str) -> bool:
+    return text == "-" or text.startswith(("- ", "-\t"))
+
+
+@dataclass
+class _Value:
+    """A value as YAML reads it."""
+
+    text: str  # as written, without its quotes
+    last: int = 0  # the last line that it uses
+    problem: str = ""  # why YAML cannot read it
+    typed: bool = False  # a number, a boolean, a null or a date, which Mule does not accept
+    node: Any = None  # an inline list or map: a list or a dict of _Value
+
+
+def _plain(text: str, anchors: set[str] | None = None) -> _Value:
+    """A value or a key without quotes. The problems never name the value: it can be a secret."""
+    if text[:1] == "!":
+        if text == "!!str" or text.startswith("!!str "):
+            return _Value(text[5:].strip())
+        what = "An encrypted value ![...] needs quotes: without them" if text[:2] == "![" else "Without quotes"
+        return _Value(text, problem=f"{what}, YAML reads the ! as the start of a tag")
+    if text[:1] == "*" and text[1:] not in (anchors or ()):
+        return _Value(text, problem="Without quotes, YAML reads the * as an alias, and the file has no such anchor")
+    if text[:1] in RESERVED or (text[:1] in ("-", "?", ":") and text[1:2] in ("", " ", "\t")):
+        return _Value(text, problem=f"A value without quotes cannot start with {text[0]}")
+    if re.search(r":(?:[ \t]|$)", text):
+        return _Value(text, problem="A value without quotes cannot hold a colon and a space, or end with a colon")
+    return _Value(text, typed=any(pattern.fullmatch(text) for pattern in NOT_STRING))
+
+
+class _Flow:
+    """Reads an inline list [a, "b"] or map {a: b}, which can continue on the next lines."""
+
+    def __init__(self, text: str) -> None:
+        self.text, self.at = text, 0
+
+    def _next(self) -> str:
+        """The next character that is not a blank or a line end; a tab there stops YAML."""
+        while self.text[self.at : self.at + 1] in (" ", "\n"):
+            self.at += 1
+        if self.at == len(self.text):
+            raise ValueError("The inline list or map is not closed")
+        return self.text[self.at]
+
+    def read(self) -> _Value:
+        char = self._next()
+        if char in "[{":
+            self.at += 1
+            return self._list() if char == "[" else self._map()
+        if char in "'\"":
+            end = _closing(self.text[self.at :])
+            if end < 0:
+                raise ValueError("A quoted text in the inline list or map is not closed")
+            value = _quoted(self.text[self.at : self.at + end + 1])
+            self.at += end + 1
+        else:
+            match = re.compile(r"(?:[^,\[\]{}:]|:(?![\s,\[\]{}]|$))*").match(self.text, self.at)
+            value = _plain(re.sub(r"\s*\n\s*", " ", match.group(0)).strip(" ") if match else "")
+            self.at = match.end() if match else self.at
+            value.typed = value.typed or not value.text
+        if value.problem:
+            raise ValueError(value.problem)
+        return value
+
+    def _more(self, end: str) -> bool:
+        """After an item: whether another one can follow, or the list or map ends."""
+        char = self._next()
+        if char not in (",", end):
+            raise ValueError(f"The inline list or map needs a comma or {end} after each item")
+        self.at += 1
+        return char == ","
+
+    def _list(self) -> _Value:
+        items: list[_Value] = []
+        more = True
+        while more and self._next() != "]":
+            if self._next() == ",":
+                raise ValueError("The inline list has an empty item")
+            items.append(self.read())
+            if self._next() == ":":  # [a: b] is a list with a map
+                self.at += 1
+                self.read()
+                items[-1] = _Value("", node={})
+            more = self._more("]")
+        self.at += more  # the ] after a trailing comma, or of an empty list
+        return _Value("", node=items)
+
+    def _map(self) -> _Value:
+        items: dict[str, _Value] = {}
+        more = True
+        while more and self._next() != "}":
+            quoted, key = self._next() in "'\"", self.read()
+            value = _Value("", typed=True)  # a key without a value is null
+            if self._next() == ":":
+                self.at += 1
+                value = value if self._next() in ",}" else self.read()
+            if key.typed and not quoted:
+                raise ValueError(KEY_NOT_TEXT)
+            items[key.text] = value
+            more = self._more("}")
+        self.at += more
+        return _Value("", node=items)
+
+
+def _quoted(text: str) -> _Value:
+    """A closed quoted value, with its quotes."""
+    content = text[1:-1]
+    if text[0] == '"' and "\\" in [match.group(0) for match in ESCAPE.finditer(content)]:
+        problem = "In double quotes a backslash starts an escape such as \\n, and YAML does not know this one: write "
+        return _Value(content, problem=problem + "\\\\, or put the value in single quotes")
+    return _Value(content)
+
+
+def _read_value(value: str, lines: list[str], number: int, indent: int, anchors: set[str]) -> _Value:
+    """The value that starts with this text on a line, and may continue on the next ones. indent: that of its key."""
+    if value[0] in "|>":
+        if not BLOCK_SCALAR.fullmatch(value):
+            return _Value(value, number, f"Without quotes, YAML reads the {value[0]} as the start of a block of text")
+        last = number
+        first = next((_indent(line) for line in lines[number:] if line.strip(" ")), 0)
+        least = indent + 1 if re.search(r"\d", value) else max(first, indent + 1)  # the first line sets the indent
+        while last < len(lines) and (not lines[last].strip(" ") or _indent(lines[last]) >= least):
+            last += 1
+        body = [line[min(max(first, indent + 1), _indent(line)) :] for line in lines[number:last]]
+        return _Value(("\n" if value[0] == "|" else " ").join(body).strip(), last)  # close to what Mule reads
+    if value[0] in "'\"":
+        end = _closing(value)
+        if end < 0:
+            value = "\n".join([value, *lines[number:]])
+            end = _closing(value)
+        if end < 0:
+            return _Value(value[1:], number, "The quoted value is not closed")
+        result = _quoted(value[: end + 1])
+        result.last = number + value.count("\n", 0, end)
+        rest = _strip_comment(value[end + 1 :].partition("\n")[0])
+    elif value[0] in "[{":
+        size = 0  # how many of the next lines: all of them for every inline list took minutes in a long file
+        while True:
+            flow = _Flow("\n".join([value, *map(_strip_comment, lines[number : number + size])]))
+            try:
+                result = flow.read()
+                break
+            except ValueError as err:
+                if number + size >= len(lines) or "not closed" not in str(err):
+                    return _Value(value, number, str(err))
+                size = size * 4 + 1
+        result.text = flow.text[: flow.at]
+        result.last = number + result.text.count("\n")
+        rest = flow.text[flow.at :].partition("\n")[0]
+    else:
+        parts, last = [value.strip(" \t")], number
+        ended = _strip_comment(lines[number - 1]) != lines[number - 1].rstrip(" ")  # a comment ends the value
+        for index in range(number, len(lines)):
+            text = _strip_comment(lines[index])
+            tab = text.lstrip(" ").startswith("\t")  # YAML refuses it: read_yaml reports the line
+            if lines[index].strip(" ") and (ended or not text or tab or _indent(text) <= indent):
+                break
+            if text:
+                parts.append(text.strip(" \t"))
+                last, ended = index + 1, text != lines[index].rstrip(" ")
+        found = [_plain(part, anchors) for part in parts]
+        result = _plain(" ".join(parts), anchors)
+        result.problem = found[0].problem or result.problem
+        result.last = last
+        return result
+    if rest.strip(" ") and not result.problem:
+        result.problem = "The value has text or a tab after its end"
+    return result
 
 
 def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
@@ -399,58 +696,128 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
     result = PropertyFile(path)
     findings: list[Finding] = []
     relative = path.relative_to(project).as_posix()
+
+    def syntax(message: str, line: int) -> None:
+        findings.append(Finding("error", "yaml-syntax", message, relative, line))
+
+    def tab(message: str, line: int) -> None:
+        findings.append(Finding("error", "yaml-tab", message, relative, line))
+
+    def not_text(message: str, line: int) -> None:
+        findings.append(Finding("error", "yaml-type", message, relative, line))
+
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        content = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as err:
         return result, [Finding("error", "yaml-syntax", f"The file cannot be read: {err}.", relative)]
+    if content.startswith(BYTE_ORDER_MARK):
+        findings.append(_mark_finding(relative))
+        content = content[1:]
+    lines = content.splitlines()
+    control = NOT_PRINTABLE.search(content)
+    if control:
+        code = f"U+{ord(control.group(0)):04X}"
+        syntax(f"The control character {code}: Mule cannot read the file.", _line_at(content, control))
+    anchors = set(re.findall(r"&([^\s,\[\]{}]+)", content))
     stack: list[tuple[int, str]] = []  # (indent, key) of the open parents
+    levels: list[int] = []  # the indents of the open maps
     seen: dict[tuple[str, ...], int] = {}  # (parents..., key) -> line, for every key written (maps included)
     flat: dict[str, int] = {}  # full dotted name -> line of the value that set it
-    block: int | None = None  # indent of the key whose block scalar (| or >) is being read
-    until = 0  # last line of a quoted value that spans several lines
+    until = 0  # last line of a value that spans several lines
     list_key: str | None = None  # the key whose block list (- item) is being read
+    list_at = 0  # the indent of its items
+    marker = 0  # the line of a --- without content after it
     reported_lists: set[str] = set()
+    misplaced = False  # one wrong indentation explains the ones after it
+
+    def structure(message: str, line: int) -> None:
+        nonlocal misplaced
+        if not misplaced:
+            syntax(message + " Mule cannot read the file.", line)
+        misplaced = True
+
+    def store(name: str, value: _Value, line: int) -> None:
+        """Keep a value and report what stops Mule; an inline map gives one key for each value in it."""
+        if isinstance(value.node, dict):
+            for key, inner in value.node.items():
+                store(f"{name}.{key}", inner, line)
+            return
+        result.keys[name] = flat[name] = line
+        result.values[name] = value.text
+        if value.typed:
+            report_type(name, line)
+        elif isinstance(value.node, list) and (
+            not value.node or any(item.typed or item.node is not None for item in value.node)
+        ):
+            findings.append(_list_finding(name, relative, line))
+
+    def report_type(name: str, line: int) -> None:
+        findings.append(_type_finding(name, "a value without quotes", relative, line))
+
     for number, raw in enumerate(lines, start=1):
         if number <= until:
             continue
-        if block is not None:
-            if not raw.strip() or len(raw) - len(raw.lstrip()) > block:
-                continue
-            block = None
         if "\t" in raw[: len(raw) - len(raw.lstrip(" \t"))]:
-            findings.append(
-                Finding(
-                    "error", "yaml-tab", "A tab character: Mule cannot read the file. Use spaces.", relative, number
-                )
-            )
+            tab("A tab character: Mule cannot read the file. Use spaces.", number)
             continue
         text = _strip_comment(raw)
-        if not text.strip() or text.strip() in ("---", "..."):
+        if text.strip() == "---":
+            stack, levels, marker = [], [], number
             continue
-        if text.lstrip().startswith("- ") or text.strip() == "-":
-            item = text.strip()[1:].strip()
-            if list_key and list_key not in reported_lists and _not_text(item):
+        if not text.strip() or text.strip() == "...":
+            continue
+        marker = 0
+        indent = _indent(text)
+        body = text.strip(" ")
+        if list_key is not None and indent > list_at:
+            if list_key not in reported_lists:  # else the rest of an item that is a map or a list
+                structure("This line is indented more than the list item before it.", number)
+            continue
+        if _is_item(body):
+            if list_key is None or indent != list_at:
+                structure("This list item does not belong to a key at this indentation.", number)
+                continue
+            item = body[1:].strip(" ")
+            value = _Value("", number, node={})  # an item that is empty, a list or a map
+            if item and not _is_item(item) and (item[0] in "[{" or _split(item) is None):
+                value = _read_value(item, lines, number, list_at, anchors)
+            until = value.last
+            if value.problem:
+                syntax(f"An item of '{list_key}' stops Mule: {value.problem}.", number)
+            elif (value.typed or value.node is not None) and list_key not in reported_lists:
                 reported_lists.add(list_key)
                 findings.append(_list_finding(list_key, relative, number))
             continue
         list_key = None
-        indent = len(text) - len(text.lstrip())
-        entry = _split(text.strip())
+        entry = _split(body)
         if entry is None:
-            findings.append(Finding("error", "yaml-syntax", "This line is not a 'key: value' entry.", relative, number))
+            syntax("This line is not a 'key: value' entry.", number)
             continue
-        key, value = entry
-        if key == "<<" or (value and value[0] in "&*"):
+        key, value_text = entry
+        if "\t" in value_text[:1]:
+            tab("A tab character after the colon: Mule cannot read the file. Use a space.", number)
+            value_text = value_text.strip(" \t")
+        if key == "<<" or (value_text and value_text[0] == "&"):
             result.partial = True  # anchors and aliases: not followed
             if key == "<<":
                 continue
-            value = (
-                value.split(None, 1)[1] if value[:1] == "&" and " " in value else ("" if value[:1] == "&" else value)
-            )
+            value_text = value_text.partition(" ")[2].strip(" ")
+        while len(levels) > 1 and levels[-1] > indent:
+            levels.pop()
+        if levels and levels[-1] != indent:
+            structure("This line is indented differently from the keys around it.", number)
+        if not levels or levels[-1] < indent:
+            levels.append(indent)
         while stack and stack[-1][0] >= indent:
             stack.pop()
         node = (*(k for _, k in stack), key)
         full = ".".join(node)
+        if body[0] not in "'\"":
+            plain_key = _plain(key.rstrip(":"))
+            if body[0] in "[{|>" or plain_key.problem:
+                syntax(f"'{key}' cannot be a key without quotes. Write it in double quotes.", number)
+            elif plain_key.typed and (key not in ("~", "null", "Null", "NULL") or (value_text and not stack)):
+                not_text(f"'{full}' has a key without quotes: {KEY_NOT_TEXT}.", number)
         if node in seen:
             earlier = seen[node]
             dropped = [k for k in result.keys if k.startswith(full + ".")]
@@ -483,65 +850,54 @@ def read_yaml(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
                 )
             )
         seen[node] = number
-        if not value:
-            nxt = next((n for n in lines[number:] if _strip_comment(n).strip()), "")
-            nxt_indent = len(nxt) - len(nxt.lstrip())
-            if nxt_indent > indent and not nxt.lstrip().startswith("- "):
-                stack.append((indent, key))
-                continue
-            if nxt.lstrip().startswith("- ") and nxt_indent >= indent:
+        start = number
+        if not value_text:
+            following = next((n for n in range(number, len(lines)) if _strip_comment(lines[n]).strip()), None)
+            nxt = _strip_comment(lines[following]) if following is not None else ""
+            deeper = _indent(nxt) > indent
+            if _is_item(nxt.strip(" ")) and _indent(nxt) >= indent:
                 result.keys[full] = flat[full] = number  # a list
-                list_key = full
+                list_key, list_at = full, _indent(nxt)
                 continue
-            findings.append(_type_finding(full, "an empty value (null)", relative, number))
-            result.keys[full] = flat[full] = number
-            continue
-        flat[full] = number
-        if value[:1] == "*" or BLOCK_SCALAR.fullmatch(value):
-            block = indent if value[:1] != "*" else None
-            result.keys[full] = number
-            if value[:1] != "*":
-                result.values[full] = value  # a block of text: never an encrypted ![...] value
-            continue
-        if value[:1] in "'\"" and 0 <= _closing(value) < len(value) - 1:
-            findings.append(
-                Finding("error", "yaml-syntax", f"'{full}' has text after its closing quote.", relative, number)
-            )
-            continue
-        if value[:1] in "'\"" and _closing(value) < 0:
-            ends = re.compile(r'(?<!\\)"' if value[0] == '"' else r"(?<!')'(?!')")
-            closing = next((n for n, line in enumerate(lines[number:], start=number + 1) if ends.search(line)), None)
-            if closing is None:
-                findings.append(
-                    Finding("error", "yaml-syntax", f"The quoted value of '{full}' is not closed.", relative, number)
-                )
+            if deeper and (NO_SPACE.match(nxt) or (nxt.strip(" ")[0] not in "[{" and _split(nxt.strip(" ")))):
+                stack.append((indent, key))
+                levels.append(_indent(nxt))
+                continue
+            if deeper and following is not None and "\t" not in nxt[: len(nxt) - len(nxt.lstrip())]:
+                start, value_text = following + 1, nxt.strip(" ")  # the value is on the next line
             else:
-                until = closing  # a quoted value may continue on the next lines
-                result.keys[full] = number
-                result.values[full] = value[1:]
-            continue
-        if value[:1] in "'\"":
-            result.keys[full] = number
-            result.values[full] = value[1:-1] if len(value) > 1 and value[-1] == value[0] else value[1:]
-            continue
-        if value[:1] == "[" and value.rstrip()[-1:] == "]":
-            if any(_not_text(item) for item in _flow_items(value.strip()[1:-1])):
-                findings.append(_list_finding(full, relative, number))
-        elif any(pattern.fullmatch(value) for pattern in NOT_STRING):
-            findings.append(_type_finding(full, "a value without quotes", relative, number))
-        result.keys[full] = number
-        result.values[full] = value
+                findings.append(_type_finding(full, "an empty value (null)", relative, number))
+                result.keys[full] = flat[full] = number
+                continue
+        value = _read_value(value_text, lines, start, indent, anchors)
+        until = value.last
+        if value.problem:
+            syntax(f"Mule cannot read the value of '{full}'. {value.problem}.", start)
+        store(full, value, start)
+        if value_text[0] == "*":
+            result.partial = True
+            result.values.pop(full, None)  # the value stands at the anchor
+    if marker:
+        not_text("The document after --- is empty, which Mule reads as null. Remove the ---.", marker)
     return result, findings
 
 
-def read_properties(path: Path) -> tuple[PropertyFile, list[Finding]]:
+def _line_at(text: str, match: re.Match[str]) -> int:
+    return len((text[: match.start()] + "x").splitlines())
+
+
+def read_properties(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
     """Read the keys of a .properties file (key=value or key: value)."""
     result = PropertyFile(path)
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
+        try:
+            content = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            content = path.read_text(encoding="latin-1")  # Mule 4.9.22 loads such a file
+    except OSError:
         return result, []
-    for number, raw in enumerate(lines, start=1):
+    findings = [_mark_finding(path.relative_to(project).as_posix())] if content.startswith(BYTE_ORDER_MARK) else []
+    for number, raw in enumerate(content.removeprefix(BYTE_ORDER_MARK).splitlines(), start=1):
         text = raw.strip()
         if not text or text[0] in "#!":
             continue
@@ -551,13 +907,20 @@ def read_properties(path: Path) -> tuple[PropertyFile, list[Finding]]:
     try:
         exact = read_property_keys(path)  # Java's rules: escapes and continued lines
     except (OSError, ValueError):
-        return result, []
+        findings.append(_unicode_finding(path.relative_to(project).as_posix(), content))
+        return result, findings
+    if findings:
+        return result, findings  # the mark is part of the first key there
     for key in [k for k in result.keys if k not in exact]:
         del result.keys[key]
         result.values.pop(key, None)
     for key in exact - set(result.keys):
         result.keys[key] = 1  # the line is not known for an escaped or continued key
-    return result, []
+    return result, findings
+
+
+def _read_file(path: Path, project: Path) -> tuple[PropertyFile, list[Finding]]:
+    return (read_yaml if path.suffix in (".yaml", ".yml") else read_properties)(path, project)
 
 
 def _pair(text: str) -> tuple[str, str, str]:
@@ -565,29 +928,31 @@ def _pair(text: str) -> tuple[str, str, str]:
     return (match.group(1), "=", match.group(2)) if match else (text, "", "")
 
 
-def _flow_items(text: str) -> list[str]:
-    """The items of an inline list [a, "b", c], split at commas outside quotes."""
-    items, current, quote = [], "", ""
-    for char in text:
-        if quote:
-            quote = "" if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif char == ",":
-            items.append(current.strip())
-            current = ""
-            continue
-        current += char
-    return [*items, current.strip()] if current.strip() else items  # YAML allows a trailing comma
+def _mark_finding(file: str) -> Finding:
+    return Finding(
+        "error",
+        "property-bom",
+        "The file starts with a byte order mark (BOM), an invisible character that some editors write. Mule does not "
+        "find the first key of the file, nor any key under it (measured on Mule 4.9.22 with a YAML and a .properties "
+        "file). Save the file as UTF-8 without BOM.",
+        file,
+        1,
+    )
 
 
-def _not_text(item: str) -> bool:
-    """A list item without quotes that YAML reads as a number, boolean, null or date (an empty item is null)."""
-    item = item.strip()
-    if item[:1] in "'\"":
-        return False
-    # A map item such as "- name: x" matches no pattern, so it is not reported.
-    return not item or any(pattern.fullmatch(item) for pattern in NOT_STRING)
+def _unicode_finding(file: str, content: str) -> Finding:
+    """The only reason why Java refuses a .properties file. The message does not show the value: it can be a secret."""
+    bad = re.compile(r"(?<!\\)(?:\\\\)*\\u(?![0-9A-Fa-f]{4})")
+    lines = enumerate(content.splitlines(), start=1)
+    return Finding(
+        "error",
+        "properties-syntax",
+        'Mule cannot read the file: \\u starts a Unicode escape and needs four hexadecimal digits after it ("Malformed '
+        '\\uxxxx encoding", measured on Mule 4.9.22: the application does not start). A backslash in a value, such as '
+        "in a Windows path, is written twice, or use /.",
+        file,
+        next((number for number, text in lines if text.strip()[:1] not in ("#", "!", "") and bad.search(text)), None),
+    )
 
 
 def _list_finding(key: str, file: str, line: int) -> Finding:
@@ -595,10 +960,12 @@ def _list_finding(key: str, file: str, line: int) -> Finding:
     return Finding(
         "error",
         "yaml-type",
-        f"'{key}' is a list with an item that YAML reads as a number, boolean, null or date. Mule does not start "
-        'with this file ("List of complex objects are not supported as property values", measured on Mule '
-        "4.9.22). Write each item in double quotes; a list of text items is read as one text value with the items "
-        "joined by commas.",
+        f"'{key}' is a list with an item that is not text: one that YAML reads as a number, boolean, null or date, "
+        'or a map or another list. An empty list counts too. Mule does not start with this file ("List of complex '
+        'objects are not supported as property values", or for a map "Configuration properties does not support type '
+        'a list of complex types", measured on Mule 4.9.22). Only a null item after a text item does not stop it: the '
+        'value then holds the word null, such as "x,null". Write each item as text in double quotes; such a list is '
+        "read as one text value with the items joined by commas.",
         file,
         line,
     )
@@ -622,8 +989,8 @@ def _type_finding(key: str, kind: str, file: str, line: int) -> Finding:
 def _parse(path: Path) -> ET.Element | None:
     try:
         return ET.parse(path).getroot()  # noqa: S314  # the project's own files, read only
-    except (OSError, ET.ParseError):
-        return None  # mule_lint and mule_validate report files that cannot be parsed
+    except XML_ERRORS:
+        return None  # check_unread_configs names it; mule_lint and mule_validate say what is wrong
 
 
 def _configs(project: Path) -> list[tuple[Path, ET.Element]]:
@@ -648,6 +1015,24 @@ def _configs(project: Path) -> list[tuple[Path, ET.Element]]:
     return found
 
 
+def check_unread_configs(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
+    """A configuration file that cannot be read: the property files that it loads and the keys that it reads count in
+    no check here, so the result must not look complete."""
+    mule = project / "src" / "main" / "mule"
+    read = {path for path, _ in configs}
+    return [
+        Finding(
+            "warning",
+            "config-unread",
+            "This file cannot be read as XML, so the property files that it loads and the properties that it reads "
+            "were not checked. mule_lint.py of the mule-flows skill says what is wrong with it.",
+            path.relative_to(project).as_posix(),
+        )
+        for path in (sorted(mule.rglob("*.xml")) if mule.is_dir() else [])
+        if path not in read
+    ]
+
+
 def environment_property(configs: list[tuple[Path, ET.Element]]) -> str:
     """The property whose value selects the property files: mule.env, or the one the file names use, such as env."""
     names: dict[str, int] = {}
@@ -667,7 +1052,7 @@ def _pattern_regex(pattern: str, placeholder: str) -> re.Pattern[str]:
     first, *rest = [re.escape(part) for part in pattern.split(placeholder)]
     regex = first
     for index, part in enumerate(rest):
-        regex += ("(?P<env>[A-Za-z0-9_-]+)" if index == 0 else "(?P=env)") + part
+        regex += ("(?P<env>[A-Za-z0-9_][A-Za-z0-9_.-]*)" if index == 0 else "(?P=env)") + part
     return re.compile(regex)
 
 
@@ -691,17 +1076,46 @@ def find_sources(
             if element.tag != CORE + "configuration-properties" and not secure:
                 continue
             name = element.get("file", "")
-            if not secure:  # Mule 4.9.22 found config\dev.yaml on macOS too (measured): a folder separator
-                name = name.replace("\\", "/")
-            loadable = not PLACEHOLDER.search(name.replace(placeholder, ""))  # no other placeholder left
-            if name and loadable and not any(s.pattern == name for s in sources):
-                sources.append(Source(name, secure, relative, placeholder))
+            if not secure:
+                findings += _file_name_findings(name, relative)
+                # Mule 4.9.22 found config\dev.yaml on macOS too (measured): a folder separator
+                name = name.replace("\\", "/").removeprefix("classpath:")
+            name = re.sub(r"^(?:\./)+", "", name)
+            whole = PLACEHOLDER.fullmatch(name)  # the property holds the whole name of the file
+            if re.match(r"/|[A-Za-z]:", name):
+                findings.append(
+                    Finding(
+                        "warning",
+                        "property-files",
+                        f"'{name}' is an absolute path, so Mule looks for it on its own machine and not in "
+                        "src/main/resources (measured on Mule 4.9.22 for a name with a leading /), and its keys were "
+                        "not checked. For a file of the application, write the path below src/main/resources.",
+                        relative,
+                    )
+                )
+                name = ""
+            loadable = not whole and not PLACEHOLDER.search(name.replace(placeholder, ""))  # no other placeholder left
+            if name and loadable and not any((s.pattern, s.secure) == (name, secure) for s in sources):
+                encrypted = secure and element.get("fileLevelEncryption", "").strip().lower() not in ("", "false")
+                sources.append(Source(name, secure, relative, placeholder, encrypted))
+                if encrypted:
+                    findings.append(
+                        Finding(
+                            "warning",
+                            "secure-file",
+                            f"'{name}' is encrypted as a whole file (fileLevelEncryption), so its keys and values "
+                            "were not checked: a missing key or a missing secure:: prefix is not reported.",
+                            relative,
+                        )
+                    )
             elif name and not loadable:
                 findings.append(
                     Finding(
                         "warning",
                         "env-unknown",
-                        f"'{name}' is chosen by a property other than {placeholder}, so its files are not checked.",
+                        f"'{name}' is chosen by a property other than {placeholder}, so its files are not checked."
+                        if not whole
+                        else f"The property in '{name}' holds the whole name of the file, so it is not checked.",
                         relative,
                     )
                 )
@@ -735,6 +1149,7 @@ def find_sources(
     for source in sources:
         if source.static and (resources / source.pattern).is_file():
             source.files["*"] = PropertyFile(resources / source.pattern)
+    shared: set[str] = set()  # patterns that match only a file with a name such as common
     # A file for the tests only may live in src/test/resources; a file in src/main/resources wins.
     for folder in (resources, project / "src" / "test" / "resources"):
         for path in sorted(p for p in folder.rglob("*") if p.is_file()) if folder.is_dir() else []:
@@ -746,68 +1161,273 @@ def find_sources(
                 match = _pattern_regex(source.pattern, source.placeholder).fullmatch(name)
                 if match:
                     matches.append((len(source.pattern.replace(source.placeholder, "")), source, match.group("env")))
-            if matches:
-                _, source, env = max(matches, key=lambda m: m[0])
+            exact = max((length for length, _, _ in matches), default=0)
+            first = next((source.pattern for length, source, _ in matches if length == exact), "")
+            for length, source, env in matches:
+                if length != exact or source.pattern != first:  # the same name twice: a file that both elements load
+                    continue
                 if env.lower() not in SHARED_FILE_NAMES or env == env_default:
                     source.files.setdefault(env, PropertyFile(path))
+                else:
+                    shared.add(source.pattern)
+    known = {env_default or ""} | _pom_values(project, placeholder[2:-1].strip())
+    for source in [s for s in sources if not s.static and not s.encrypted]:
+        source.files = _environment_files(project, source.files, known)
+    if not any(source.files for source in sources if not source.static):  # else env-parity names each environment
+        for source in sources:
+            if not source.static and source.pattern not in shared:
+                findings += _no_file_finding(project, source)
+    for source in sources:
+        if source.static and not source.files:
+            findings += _no_file_finding(project, source)
     return sources, findings, keys
 
 
-XML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+def _pom_values(project: Path, name: str) -> set[str]:
+    """The values that pom.xml gives a property, such as mule.env in systemPropertyVariables of the MUnit plugin."""
+    root = _parse(project / "pom.xml")
+    if root is None:
+        return set()
+    return {(item.text or "").strip() for item in root.iter() if str(item.tag).rpartition("}")[2] == name}
+
+
+def _is_document(path: Path) -> bool:
+    """An API specification or a Kubernetes manifest beside the property files."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return bool(DOCUMENT.search(text)) or all(
+        re.search(rf"^{key}:", text, re.MULTILINE) for key in ("apiVersion", "kind")
+    )
+
+
+def _environment_files(project: Path, files: dict[str, PropertyFile], known: set[str]) -> dict[str, PropertyFile]:
+    """The files that hold an environment, from those that fit the pattern: ${mule.env}.yaml fits every YAML file.
+
+    Left out are a document of another kind; a file such as dev.local.yaml or messages.en.yaml, but not prod.eu.yaml,
+    that holds less than half of the keys of each environment with a plain name; and a file that has no key in common
+    with any other, when others have, unless its name says that it is an environment.
+    """
+    files = {env: file for env, file in files.items() if not _is_document(file.path)}
+    keys = {env: set(_read_file(file.path, project)[0].keys) for env, file in files.items()}
+    plain = [env for env in files if "." not in env and keys[env]]
+    for env in [env for env in files if "." in env and env not in known and plain]:
+        region = ENVIRONMENT_NAME.search(env) and not ADDED_FILE.search(env)
+        if not region and all(2 * len(keys[env] & keys[other]) < len(keys[other]) for other in plain):
+            del files[env]
+    related = {a for a in files for b in files if a != b and keys[a] & keys[b]}
+    return {
+        env: file
+        for env, file in files.items()
+        if env in related or not related or not keys[env] or env in known or ENVIRONMENT_NAME.search(env)
+    }
+
+
+def _file_name_findings(name: str, config: str) -> list[Finding]:
+    """What Mule 4.9.22 refused in the file name of configuration-properties (secure-properties: not measured)."""
+    problems = []
+    if name.startswith("classpath:"):
+        problems.append("Mule takes classpath: as a part of the name and finds no file. Remove it")
+    if re.search(r"\\\$\{", name):
+        problems.append(
+            "the backslash before ${ makes it plain text, so Mule looks for a file with ${ in its name. Write /"
+        )
+    if not name.endswith((".yaml", ".properties", "}")):  # "}": the property holds the ending
+        problems.append('it must end in .yaml or .properties ("must end with yaml or properties extension")')
+    return [
+        Finding(
+            "error",
+            "file-name",
+            f"configuration-properties cannot load '{name}': {problem}. Measured on Mule 4.9.22: the application does "
+            "not start.",
+            config,
+        )
+        for problem in problems
+        if name
+    ]
+
+
+def _no_file_finding(project: Path, source: Source) -> list[Finding]:
+    """A property file that is nowhere: its keys were not checked, and Mule does not start without it."""
+    folders = [project.joinpath("src", part, "resources") for part in ("main", "test")]
+    regex = _pattern_regex(source.pattern, source.placeholder)
+    if any((folder / source.pattern).is_file() for folder in folders) or _in_jars(project, regex):
+        return []
+    last = _pattern_regex(source.pattern.rpartition("/")[2], source.placeholder)
+    near = [
+        path.relative_to(folder).as_posix()
+        for folder in folders
+        if folder.is_dir()
+        for path in sorted(folder.rglob("*"))
+        if path.suffix in (".yaml", ".yml", ".properties") and last.fullmatch(path.name)
+    ]
+    hint = f" Files with such a name elsewhere: {', '.join(near[:3])}." if near else ""
+    effect = (
+        "A plugin of the POM or of a parent POM writes files into src/main/resources when the build runs: run this "
+        "check again after a build."
+        if build_writes(project, "resources")
+        else "Unless the runtime supplies the file, the application does not start."
+    )
+    return [
+        Finding(
+            "warning",
+            "property-files",
+            f"'{source.pattern}' matches no file in src/main/resources, src/test/resources or a dependency jar in the "
+            f"local Maven repository, so its keys were not checked. {effect}{hint}",
+            source.config,
+        )
+    ]
+
+
+def _in_jars(project: Path, regex: re.Pattern[str]) -> bool:
+    """Whether a dependency holds a file with this name, or is not in the local Maven repository to look."""
+    if missing_parent(project):
+        return True
+    for jar in dependency_jars(project):
+        with contextlib.suppress(OSError, zipfile.BadZipFile), zipfile.ZipFile(jar) as archive:
+            if any(regex.fullmatch(name) for name in archive.namelist()):
+                return True
+    return False
+
+
+DW_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|//[^\n]*", re.DOTALL)
 DW_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 DW_LINE_COMMENT = re.compile(r"(^|\s)//[^\n]*")
+DW_REGEX = re.compile(r"/(?![\s/*])(?:[^/\\\n]|\\.)+/")
+DW_BEFORE_REGEX = re.compile(r"(?:^|[(\[{,:=]|[A-Za-z_]\s)\s*$")
+DW_PLAIN = re.compile(r"[^'\"`/()\[\]{}p]+")
+XML_PART = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[(?P<data>.*?)\]\]>|<[^>\"'/!?](?P<tag>(?:[^>\"']|\"[^\"]*\"|'[^']*')*)>|<[^>]*>"
+    r"|(?P<text>[^<]+)",
+    re.DOTALL,
+)
+XML_ATTRIBUTE = re.compile(r"([\w:.-]+)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
+XML_ENTITY = re.compile(r"&(?:#\d+|#x[0-9A-Fa-f]+|lt|gt|amp|quot|apos);")
+SCRIPTS = ("set-payload", "set-variable", "set-attributes")  # the elements of ee:transform that hold a script as text
+BARE_EXPRESSIONS = ("expression", "collection")  # attributes that take an expression also without #[...]
 
 
-def _without_comments(text: str) -> str:
-    """Blank out XML and DataWeave comments, keeping the line numbers."""
-
-    def blank(match: re.Match[str]) -> str:
-        return re.sub(r"[^\n]", " ", match.group(0))
-
-    for pattern in (XML_COMMENT, DW_BLOCK_COMMENT, DW_LINE_COMMENT):
-        text = pattern.sub(blank, text)
-    return text
+_Calls = tuple[list[tuple[str, str, int]], int]
 
 
-def _references(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[tuple[str, str, int]]:
-    """Every ${key} and p('key') in the configuration files and the DataWeave files: (key, file, line)."""
-    refs: list[tuple[str, str, int]] = []
-    files = [path for path, _ in configs]
+def _p_calls(code: str, at: int, end: str = "", texts: dict[int, _Calls] | None = None) -> _Calls:
+    """The p('key') calls in DataWeave code from an index on: (key, "p" or "p-default", index), and the index of the
+    bracket that ends the code, if one does. Texts, comments and regular expressions hold no calls, but $(...) in a
+    text does. texts: what _text_calls gave per index; reading a text again at each level takes exponential time."""
+    texts = {} if texts is None else texts
+    calls: list[tuple[str, str, int]] = []
+    depth = 0
+    while at < len(code):
+        plain, char = DW_PLAIN.match(code, at), code[at]
+        if plain:
+            at = plain.end()
+        elif char in "'\"`":
+            if at not in texts:
+                texts[at] = _text_calls(code, at, texts)
+            inside, at = texts[at]
+            calls += inside
+        elif char == "/":
+            skipped = DW_COMMENT.match(code, at)
+            if not skipped and DW_BEFORE_REGEX.search(code[max(0, at - 20) : at]):
+                skipped = DW_REGEX.match(code, at)
+            at = skipped.end() if skipped else at + 1
+        elif char == "p":
+            call = P_CALL.match(code, at)
+            if call:
+                default = re.compile(r"\s*default\b").match(code, call.end())
+                calls.append((call.group(2).strip(), "p-default" if default else "p", at))
+            at = call.end() if call else at + 1
+        elif char == end and not depth:
+            return calls, at
+        else:
+            depth += 1 if char in "([{" else -1
+            at += 1
+    return calls, at
+
+
+def _text_calls(code: str, start: int, texts: dict[int, _Calls]) -> _Calls:
+    """The calls in $(...) of the DataWeave text that starts at an index, and the index after the text."""
+    calls: list[tuple[str, str, int]] = []
+    at = start + 1
+    while at < len(code):
+        if code[at] == code[start]:
+            return calls, at + 1
+        if code.startswith("$(", at):
+            inside, at = _p_calls(code, at + 2, ")", texts)
+            calls += inside
+        at += 2 if code[at : at + 1] == "\\" else 1
+    return [], start + 1  # not closed: not a text
+
+
+def _reads(value: str, *, script: bool = False) -> list[tuple[str, str, int]]:
+    """(key, kind, index) of each ${key} and p('key') that Mule reads in an attribute or a text of an XML file.
+
+    Mule replaces ${key} first, also in a DataWeave comment (measured on 4.9.22). p() counts only in DataWeave: a whole
+    script, or #[...] in a text.
+    """
+    found = [(m.group(1).strip(), "placeholder", m.start()) for m in PLACEHOLDER.finditer(value)]
+    if script:
+        return found + _p_calls(value, 0)[0]
+    at = value.find("#[")
+    while at >= 0:
+        calls, end = _p_calls(value, at + 2, "]")
+        found += calls
+        at = value.find("#[", end)
+    return found
+
+
+def _xml_reads(text: str) -> list[tuple[str, str, int]]:
+    """(key, kind, line) of each property that a configuration file reads."""
+
+    def decode(entity: re.Match[str]) -> str:
+        return html.unescape(entity.group(0)).replace("\n", " ").replace("\r", " ")  # keeps the line numbers
+
+    found = []
+    element = ""
+    for part in XML_PART.finditer(text):
+        values: list[tuple[int, str, bool]] = []  # (index, text, it is a DataWeave script)
+        if part["tag"] is not None:
+            element = text[part.start() + 1 : part.end()].split(None, 1)[0].rstrip("/>").rpartition(":")[2]
+            for match in XML_ATTRIBUTE.finditer(text, part.start("tag"), part.end("tag")):
+                group = 2 if match[2] is not None else 3
+                value = XML_ENTITY.sub(decode, match[group])
+                bare = match[1] in BARE_EXPRESSIONS and not value.lstrip().startswith("#[")
+                values.append((match.start(group), value, bare))
+        for name in ("data", "text"):
+            if part[name] and not part[name].isspace():
+                value = part[name] if name == "data" else XML_ENTITY.sub(decode, part[name])
+                script = element in SCRIPTS and not value.lstrip().startswith("#[")
+                values.append((part.start(name), value, script))
+        for start, value, script in values:
+            reads = _reads(value, script=script)
+            line = text.count("\n", 0, start) + 1 if reads else 0
+            found += [(key, kind, line + value.count("\n", 0, at)) for key, kind, at in reads]
+    return found
+
+
+def _property_reads(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[tuple[str, str, str, int]]:
+    """Every ${key} and p('key') in the configuration files and the DataWeave files: (key, kind, file, line). kind:
+    "placeholder" (${key}), "p" (p('key')) or "p-default" (p('key') default ...)."""
+    reads: list[tuple[str, str, str, int]] = []
     resources = project / "src" / "main" / "resources"
-    if resources.is_dir():
-        files += sorted(resources.rglob("*.dwl"))
-    for path in files:
+    scripts = sorted(resources.rglob("*.dwl")) if resources.is_dir() else []
+    for path in [*(path for path, _ in configs), *scripts]:
         try:
-            lines = _without_comments(path.read_text(encoding="utf-8")).splitlines()
+            text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
+        if path.suffix == ".dwl":
+            code = text
+            for comment in (DW_BLOCK_COMMENT, DW_LINE_COMMENT):
+                code = comment.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+            found = [(m.group(1).strip(), "placeholder", m.start()) for m in PLACEHOLDER.finditer(code)]
+            found = [(key, kind, text.count("\n", 0, at) + 1) for key, kind, at in found + _p_calls(text, 0)[0]]
+        else:
+            found = _xml_reads(text)
         relative = path.relative_to(project).as_posix()
-        for number, raw in enumerate(lines, start=1):
-            line = raw.replace("&apos;", "'").replace("&quot;", '"')
-            refs += [(m.group(1).strip(), relative, number) for m in PLACEHOLDER.finditer(line)]
-            refs += [(m.group(2).strip(), relative, number) for m in P_CALL.finditer(line)]
-    return refs
-
-
-def _read_kinds(project: Path, configs: list[tuple[Path, ET.Element]]) -> dict[str, set[str]]:
-    """How each key is read: "placeholder" (${key}), "p" (p('key')) or "p-default" (p('key') default ...)."""
-    kinds: dict[str, set[str]] = {}
-    files = [path for path, _ in configs]
-    resources = project / "src" / "main" / "resources"
-    if resources.is_dir():
-        files += sorted(resources.rglob("*.dwl"))
-    for path in files:
-        try:
-            text = _without_comments(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError):
-            continue
-        text = text.replace("&apos;", "'").replace("&quot;", '"')
-        for m in PLACEHOLDER.finditer(text):
-            kinds.setdefault(m.group(1).strip(), set()).add("placeholder")
-        for m in P_CALL.finditer(text):
-            kind = "p-default" if re.match(r"\s*default\b", text[m.end() :]) else "p"
-            kinds.setdefault(m.group(2).strip(), set()).add(kind)
-    return kinds
+        reads += [(key, kind, relative, line) for key, kind, line in sorted(found, key=lambda read: read[2])]
+    return reads
 
 
 def dynamic_ports(project: Path) -> set[str]:
@@ -827,34 +1447,73 @@ def _secret_name(key: str) -> bool:
     """A property name that names a secret: its last segment, or its two last segments for one such as encrypt.key."""
     parts = key.split(".")
     last, two = (re.sub(r"[^a-z0-9]", "", "".join(p).lower()) for p in (parts[-1:], parts[-2:]))
-    return bool(SECRET_NAME.search(last) or KEY_NAME.search(two))
+    passes = PASS_WORD.search(parts[-1]) and "bypass" not in last
+    return bool(SECRET_NAME.search(last) or KEY_NAME.search(two) or passes)
 
 
 def _looks_generated(value: str) -> bool:
-    """A literal that looks like a generated secret: 16 or more characters with lower and upper case and digits."""
+    """A literal that looks like a generated secret: 16 or more characters with lower and upper case and digits, or 32
+    or more hexadecimal digits, also as a UUID."""
     text = value.strip()
+    if HEXADECIMAL.fullmatch(text):
+        dummy = "1234567" in text or len(set(text)) < 8 or not re.search("[a-fA-F]", text)
+        return not dummy
+    if text.startswith("{"):  # a JSON text, such as {"user": "...", "password": "..."}: each value in it
+        return any(_looks_generated(inner) for inner in re.findall(r':\s*"([^"{]*)"', text))
     if "${" in text or "#[" in text or text.startswith("![") or NOT_SECRET.search(text):
         return False
     return len(text) >= 16 and all(re.search(p, text) for p in ("[a-z]", "[A-Z]", "[0-9]"))
+
+
+def _holds_secret(value: str) -> bool:
+    """A value that holds a secret whatever its key is named: a private key, or a password in a JDBC URL."""
+    if PRIVATE_KEY.search(value):
+        return True
+    password = URL_PASSWORD.search(value)
+    return bool(password and not LOCAL_URL.search(value) and len(password[1]) >= 8 and re.search(r"\d", password[1]))
 
 
 def _plain_secrets(read: PropertyFile, relative: str) -> list[Finding]:
     """Keys named like a secret whose literal value looks generated, in a plain property file."""
     findings = []
     for key, value in read.values.items():
-        if _secret_name(key) and _looks_generated(value):
+        named = _secret_name(key) and _looks_generated(value) and not (KEY_ID.search(key) and "-" in value)
+        if named or _holds_secret(value):
             findings.append(
                 Finding(
                     "warning",
                     "plain-secret",
-                    f"'{key}' looks like a secret written in plain text, so it is stored in the application and in "
-                    "its repository. Put it in a secure properties file as an encrypted value, or let the platform "
-                    "or a secrets manager supply it, and change the secret if the repository was shared.",
+                    f"'{key}' {'looks like' if named else 'holds'} a secret written in plain text, so it is stored "
+                    "in the application and in its repository. Put it in a secure properties file as an encrypted "
+                    "value, or let the platform or a secrets manager supply it, and change the secret if the "
+                    "repository was shared.",
                     relative,
                     read.keys[key],
                 )
             )
     return findings
+
+
+def _value_reads(
+    project: Path, sources: list[Source], environments: list[str], read: set[str]
+) -> dict[str, dict[str, tuple[str, str, int]]]:
+    """The properties that a value of a plain property file reads with ${...}, when the configuration reads that value,
+    also through another one: {property: {environment: (key of the value, file, line)}}."""
+    found: dict[str, dict[str, tuple[str, str, int]]] = {}
+    for env in environments or ["*"]:
+        files = [f for s in sources if not s.secure for name, f in s.files.items() if name in (env, "*")]
+        queue, seen = sorted(read), set(read)
+        while queue:
+            key = queue.pop()
+            for file in files:
+                relative = file.path.relative_to(project).as_posix()
+                for match in PLACEHOLDER.finditer(file.values.get(key, "")):
+                    name = match.group(1).strip()
+                    found.setdefault(name, {}).setdefault(env, (key, relative, file.keys[key]))
+                    if name not in seen:
+                        seen.add(name)
+                        queue.append(name)
+    return found
 
 
 def check_sources(
@@ -868,16 +1527,19 @@ def check_sources(
     findings: list[Finding] = []
     dynamic = dynamic_ports(project)
     environments = sorted({env for source in sources if not source.static for env in source.files})
+    plain_paths = {f.path for s in sources if not s.secure for f in s.files.values()}
     for source in sources:
+        if source.encrypted:
+            for prop in source.files.values():
+                prop.partial = True  # its keys are not known
+            continue
         for env, prop in sorted(source.files.items()):
-            read, problems = (
-                read_yaml(prop.path, project) if prop.path.suffix in (".yaml", ".yml") else read_properties(prop.path)
-            )
+            read, problems = _read_file(prop.path, project)
             source.files[env] = read
             findings += problems
             if not source.secure and prop.path.is_relative_to(project / "src" / "main" / "resources"):
                 findings += _plain_secrets(read, prop.path.relative_to(project).as_posix())
-            if source.secure:
+            if source.secure and prop.path not in plain_paths:  # else its plain values are read without secure::
                 relative = prop.path.relative_to(project).as_posix()
                 for key, value in read.values.items():
                     if not (value.startswith("![") and value.endswith("]")):
@@ -915,7 +1577,9 @@ def check_sources(
     plain_partial = any(f.partial for s in sources if not s.secure for f in s.files.values())
     secure_partial = any(f.partial for s in sources if s.secure for f in s.files.values())
     for name, config in keys:
-        holder = next((f for s in sources if not s.secure for f in s.files.values() if name in f.keys), None)
+        plain_files = (f for s in sources if not s.secure for f in s.files.values() if name in f.keys)
+        test_only = project / "src" / "test"  # a file there is not in the packaged application
+        holder = next((f for f in plain_files if not f.path.is_relative_to(test_only)), None)
         if holder is not None:
             findings.append(
                 Finding(
@@ -930,10 +1594,21 @@ def check_sources(
     secure = {key for s in sources if s.secure for f in s.files.values() for key in f.keys}
     used: set[tuple[bool, str]] = set()
     reported: set[tuple[str, str]] = set()
-    for key, file, line in refs:
+    needs = _value_reads(project, sources, environments, {key for key, _, _ in refs})
+    by_value = [(key, file, line) for key, reads in needs.items() for _, file, line in reads.values()]
+    encrypted = {
+        key: f.path.relative_to(project).as_posix()
+        for s in sources
+        if not s.secure
+        for f in s.files.values()
+        for key, value in f.values.items()
+        if value.startswith("![") and value.endswith("]")
+    }
+    for index, (key, file, line) in enumerate([*refs, *by_value]):
         prefix, separator, rest = key.partition("::")
+        if index < len(refs):
+            used.add((prefix == "secure", rest) if separator else (False, key))
         if separator and prefix == "secure":
-            used.add((True, rest))
             analysed = any(s.secure and s.files for s in sources) and not secure_partial
             if analysed and rest not in secure and (rest, "missing") not in reported:
                 reported.add((rest, "missing"))
@@ -947,13 +1622,25 @@ def check_sources(
                     )
                 )
         elif not separator:
-            used.add((False, key))
-            if key in secure and key not in plain and not plain_partial and (key, "prefix") not in reported:
+            if key in encrypted and (key, "prefix") not in reported:
+                reported.add((key, "prefix"))
+                findings.append(
+                    Finding(
+                        "error",
+                        "secure-prefix",
+                        f"'{key}' is encrypted in {encrypted[key]}, but it is read without secure::, which gives the "
+                        f"text ![...] as it stands in the file (measured on Mule 4.9.22). Read 'secure::{key}', and "
+                        "load the file with secure-properties:config.",
+                        file,
+                        line,
+                    )
+                )
+            elif key in secure and key not in plain and not plain_partial and (key, "prefix") not in reported:
                 reported.add((key, "prefix"))
                 how = (
-                    "p() then returns null without an error"
-                    if "p(" in _line(project, file, line)
-                    else "the application then does not start"
+                    "the application then does not start"
+                    if "placeholder" in (read_kinds or {}).get(key, {"placeholder"})
+                    else "p() then returns null without an error"
                 )
                 findings.append(
                     Finding(
@@ -965,10 +1652,11 @@ def check_sources(
                         line,
                     )
                 )
+    key_names = {name for name, _ in keys}  # the platform passes the encryption key, so no file has to hold it
     everywhere = {(s.secure, key) for s in sources if s.static for f in s.files.values() for key in f.keys}
     everywhere |= {(False, name) for name in globals_ or set()}  # a global-property is a default everywhere
     for source in [s for s in sources if not s.static]:
-        if any(f.partial for f in source.files.values()):
+        if not source.encrypted and any(f.partial for f in source.files.values()):
             continue  # anchors or aliases: the keys per environment are not known
         for env in environments:
             if env not in source.files:
@@ -984,15 +1672,33 @@ def check_sources(
         rows = []  # (key, how it is read, environments that lack it)
         checked = 0  # keys of this source that the configuration reads and the check compares
         for key in sorted({k for f in source.files.values() for k in f.keys}):
-            if (source.secure, key) not in used or (source.secure, key) in everywhere:
+            name = f"secure::{key}" if source.secure else key
+            direct = (source.secure, key) in used
+            if not (direct or name in needs) or (source.secure, key) in everywhere:
                 continue
-            if not source.secure and key in dynamic:
+            if not source.secure and (key in dynamic or key in key_names):
                 continue
-            kinds = (read_kinds or {}).get(f"secure::{key}" if source.secure else key, {"placeholder"})
-            if kinds == {"p-default"}:
+            kinds = (read_kinds or {}).get(name, {"placeholder"})
+            missing = [env for env in environments if env in source.files and key not in source.files[env].keys]
+            for env in [
+                env for env in missing if env in needs.get(name, {}) and (not direct or kinds == {"p-default"})
+            ]:
+                reader, file, line = needs[name][env]
+                findings.append(
+                    Finding(
+                        "warning",
+                        "env-parity",
+                        f"The value of '{reader}' for {env} reads '{name}', which is set for another environment and "
+                        f"missing for {env}. Unless the platform sets it there (for example as a Runtime Manager "
+                        f"property), ${{{reader}}} stops the start there, and p('{reader}') returns null without an "
+                        "error (measured on Mule 4.9.22).",
+                        file,
+                        line,
+                    )
+                )
+            if not direct or kinds == {"p-default"}:
                 continue  # every read is p('key') default ...: the default applies where the key is missing
             checked += 1
-            missing = [env for env in environments if env in source.files and key not in source.files[env].keys]
             if missing:
                 rows.append((key, kinds, missing))
         summarized = set()  # environments whose file lacks most keys: one finding lists them
@@ -1455,7 +2161,8 @@ def check_aws_secrets_manager(
                     "warning",
                     "asm-key-extra",
                     f"'{key}' reads the secret '{name}': the provider ignores '::{rest}'. AWS secret names never "
-                    "contain '::'. Write aws-secrets::<secret-name>, and read a JSON field with #[${...}.field].",
+                    "contain '::'. Write aws-secrets::<secret-name>, and read a JSON field with "
+                    "#[read(p('<key>'), 'application/json').field].",
                     file,
                     line,
                 )
@@ -1495,19 +2202,132 @@ def check_aws_secrets_manager(
     return findings
 
 
-def _first_line(path: Path, pattern: str, start: int = 0) -> int | None:
-    """The number of the first line from line index start on that matches pattern, or None."""
+def _first_line(path: Path, pattern: str) -> int | None:
+    """The number of the first line that matches pattern, or None."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
         return None
-    return next((number for number, text in enumerate(lines, 1) if number > start and re.search(pattern, text)), None)
+    return next((number for number, text in enumerate(lines, 1) if re.search(pattern, text)), None)
+
+
+def _element_lines(path: Path, root: ET.Element) -> dict[ET.Element, int]:
+    """The line of each element of a parsed file: ElementTree does not keep it."""
+    lines: list[int] = []
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = lambda _name, _attributes: lines.append(parser.CurrentLineNumber)
+    with contextlib.suppress(*XML_ERRORS):
+        parser.Parse(path.read_bytes(), True)
+    return dict(zip(root.iter(), lines))
+
+
+def _value_in(text: str, files: list[PropertyFile], depth: int = 0) -> tuple[str, PropertyFile | None, int] | None:
+    """The text with the values that the files give to its ${...}, and the place of the last value. None when a value is
+    not known: two files set the key, no file does, or it is secure::."""
+    place: tuple[PropertyFile | None, int] = (None, 0)
+    for match in PLACEHOLDER.finditer(text):
+        key = match.group(1).strip()
+        holders = [file for file in files if key in file.values]
+        if len(holders) != 1 or depth > 5 or any(file.partial for file in files):
+            return None
+        inner = _value_in(holders[0].values[key], files, depth + 1)
+        if inner is None:
+            return None
+        text = text.replace(match.group(0), inner[0])
+        place = (inner[1], inner[2]) if inner[1] else (holders[0], holders[0].keys[key])
+    return text, *place
+
+
+def _settled(
+    written: str, project: Path, sources: list[Source], globals_: set[str]
+) -> dict[tuple[str, str | None, int | None], list[str]]:
+    """{(value, property file and line that hold it, or None): environments ("*" without any)} for a text with ${...}.
+    An environment whose value is not known is left out. The files must be read."""
+    if any(match.group(1).strip() in globals_ for match in PLACEHOLDER.finditer(written)):
+        return {}  # a global-property and a file: which one wins is not judged here
+    main = project / "src" / "main" / "resources"  # a file for the tests is not in the packaged application
+    found: dict[tuple[str, str | None, int | None], list[str]] = {}
+    for env in sorted({env for s in sources if not s.static for env in s.files}) or ["*"]:
+        files = [f for s in sources for name, f in s.files.items() if name in (env, "*") and not s.secure]
+        value = _value_in(written, files)
+        if value is None or (value[1] and not value[1].path.is_relative_to(main)):
+            continue
+        place = (value[1].path.relative_to(project).as_posix(), value[2]) if value[1] else (None, None)
+        found.setdefault((value[0].strip(), *place), []).append(env)
+    return found
+
+
+def _server_url(element: ET.Element) -> str:
+    """The JDBC URL of a Database connection without any login, as far as its server; "" for any other element."""
+    attributes = {name.lower() for name in element.attrib}
+    if attributes & {"user", "password", "connectionproperties", "tlscontext"}:
+        return ""
+    if any(
+        "connection-properties" in str(child.tag) or str(child.tag).endswith("}context") for child in element.iter()
+    ):
+        return ""
+    if element.tag == DB + "generic-connection":
+        return element.get("url", "")
+    start, host = TYPED_URLS.get(str(element.tag)), element.get("host")
+    return start + host if start and host else ""
+
+
+def check_connections(
+    project: Path, configs: list[tuple[Path, ET.Element]], sources: list[Source], globals_: set[str]
+) -> list[Finding]:
+    """Settings of a connection that are right in one environment and wrong in another. The files must be read."""
+    findings: list[Finding] = []
+    urls = {e.get("config-ref") for _, root in configs for e in root.iter(HTTP + "request") if e.get("url")}
+    connections: list[tuple[str, str, str, int | None]] = []  # (rule, value as written, file, line)
+    for path, root in configs:
+        lines = _element_lines(path, root)
+        relative = path.relative_to(project).as_posix()
+        for element in root.iter():
+            if element.tag.startswith(DB):
+                values = (("memory-database", element.get("url", "")), ("database-login", _server_url(element)))
+                connections += [(rule, value, relative, lines.get(element)) for rule, value in values if value]
+        connections += [
+            ("plain-http-port", element.get("port", ""), relative, lines.get(element))
+            for config in root.iter(HTTP + "request-config")
+            if config.get("name") not in urls  # an operation with its own url takes the protocol from there
+            for element in config.iter(HTTP + "request-connection")
+            if element.get("protocol") is None and element.get("port")
+        ]
+    for rule, written, relative, line in connections:
+        for (value, holder, at), known in _settled(written, project, sources, globals_).items():
+            file, at = (holder, at) if holder else (relative, line)
+            envs = known if rule == "plain-http-port" else [env for env in known if LASTING_ENVIRONMENT.search(env)]
+            where = "" if envs == ["*"] else f" for {', '.join(envs)}"
+            if not envs:
+                continue
+            if rule == "memory-database" and MEMORY_URL.match(value):
+                message = (
+                    f"A Database connection uses a database in the memory of the runtime{where}: its data is gone "
+                    "after a restart, and each replica has its own. Set the URL of the real database, or ask for it."
+                )
+                findings.append(Finding("warning", "memory-database", message, file, at))
+            elif rule == "database-login" and SERVER_URL.match(value) and not LOGIN_WORD.search(value):
+                message = (
+                    f"The Database connection in {relative}, line {line}, has no user and no password{where}, and its "
+                    "URL has none either. Unless the server lets this machine in without them, add them, from "
+                    "properties that the platform or a secure file sets."
+                )
+                findings.append(Finding("warning", "database-login", message, file, at))
+            elif rule == "plain-http-port" and value == "443":
+                message = (
+                    f"An http:request-connection ({relative}, line {line}) has port 443{where} but no protocol, and "
+                    'the default is HTTP, so the request goes to an HTTPS port without TLS. Write protocol="HTTPS", '
+                    "or read it from a property when another environment uses HTTP."
+                )
+                findings.append(Finding("warning", "plain-http-port", message, file, at))
+    return findings
 
 
 def check_global_property_secrets(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
     """A global-property named like a secret whose literal value looks generated: stored in the application."""
     findings = []
     for path, root in configs:
+        lines = _element_lines(path, root)
         for element in root.iter(CORE + "global-property"):
             name = element.get("name", "")
             if not (_secret_name(name) and _looks_generated(element.get("value", ""))):
@@ -1521,7 +2341,7 @@ def check_global_property_secrets(project: Path, configs: list[tuple[Path, ET.El
                     "value and let the platform or a secrets manager supply it, and change the secret if the "
                     "repository was shared.",
                     path.relative_to(project).as_posix(),
-                    _first_line(path, r'name\s*=\s*["\']' + re.escape(name) + r'["\']'),
+                    lines.get(element),
                 )
             )
     return findings
@@ -1549,12 +2369,54 @@ def check_runtime(project: Path) -> list[Finding]:
     ]
 
 
+def check_deployment_java(project: Path) -> list[Finding]:
+    """A CloudHub 2.0 deployment of a Mule version for Java 17 that does not name the Java version."""
+    chain, missing = pom_walk(project / "pom.xml", local_repository(project))
+    sections = [
+        (section, element is chain[0])
+        for element in chain
+        for section in element.iter()
+        if isinstance(section.tag, str) and section.tag.rpartition("}")[2] == "cloudhub2Deployment"
+    ]
+    names = {item.tag.rpartition("}")[2] for section, _ in sections for item in section if isinstance(item.tag, str)}
+    if missing or not any(own for _, own in sections) or "javaVersion" in names:
+        return []  # a parent that cannot be read, or one that only offers the section, decides
+    written = " ".join(section.findtext(f"{section.tag[:-19]}muleVersion") or "" for section, _ in sections)
+    deployed = runtime_versions(project, "cloudhub2Deployment").get("muleVersion", "")
+    version = version_numbers(deployed)
+    if "java" in (written + deployed).lower() or version is None or version < OLDEST_MULE:
+        return []  # a version such as 4.9.22:5e-java17 names it
+    return [
+        Finding(
+            "warning",
+            "deployment-java",
+            f"cloudhub2Deployment deploys Mule {deployed}, which runs on Java 17, without <javaVersion>. The MuleSoft "
+            "documentation of the mule-maven-plugin gives Java 8 as its default, and EDGE as the default of "
+            "<releaseChannel> (not measured here). Write both, such as <javaVersion>17</javaVersion> and "
+            "<releaseChannel>LTS</releaseChannel>.",
+            "pom.xml",
+            _first_line(project / "pom.xml", r"<cloudhub2Deployment\b"),
+        )
+    ]
+
+
+def check_team_file(project: Path) -> list[Finding]:
+    """A team file that cannot be read: none of its settings counts, so the checks below would say nothing."""
+    problem = conventions.team_file_problem(project)
+    if problem:
+        return [Finding("warning", "conventions-invalid", *problem)]
+    return [
+        Finding("warning", "conventions-ignored", f"A part of the team's conventions has no effect: {warning}.", None)
+        for warning in conventions.effective(project)["warnings"]
+    ]
+
+
 def check_deployment_target(project: Path) -> list[Finding]:
     """A deployment section of the mule-maven-plugin for another target than the team's deployment.target."""
     try:
         result = conventions.effective(project)
     except conventions.ConventionsError:
-        return []  # conventions.py reports an invalid team file
+        return []  # check_team_file reports it
     if "deployment.target" not in result["team_keys"]:
         return []
     chosen = result["conventions"]["deployment"]["target"]
@@ -1582,8 +2444,9 @@ def check_deployment_secrets(project: Path) -> list[Finding]:
     for pom in conventions.project_poms(project):
         try:
             root = ET.parse(pom).getroot()  # noqa: S314  # a POM of the project, read only
-        except (OSError, ET.ParseError):
+        except XML_ERRORS:
             continue
+        lines = _element_lines(pom, root)
         for section in root.iter():
             name = section.tag.rpartition("}")[2]
             if name not in ENCRYPTING_DEPLOYMENTS:
@@ -1593,10 +2456,8 @@ def check_deployment_secrets(project: Path) -> list[Finding]:
                     continue
                 for item in holder:
                     key = item.tag.rpartition("}")[2] if isinstance(item.tag, str) else ""
-                    if not _secret_name(key):
+                    if not _secret_name(key) or (item.text or "").strip().lower() in ("true", "false"):
                         continue
-                    start = _first_line(pom, rf"<{name}\b") or 0
-                    properties = _first_line(pom, r"<properties\s*>", start) or start
                     findings.append(
                         Finding(
                             "warning",
@@ -1606,17 +2467,10 @@ def check_deployment_secrets(project: Path) -> list[Finding]:
                             "Fabric to encrypt the values before they store them. Move it to <secureProperties> of "
                             "the same section.",
                             pom.relative_to(project).as_posix(),
-                            _first_line(pom, rf"<{re.escape(key)}\s*>", properties),
+                            lines.get(item),
                         )
                     )
     return findings
-
-
-def _line(project: Path, file: str, line: int) -> str:
-    try:
-        return (project / file).read_text(encoding="utf-8").splitlines()[line - 1]
-    except (OSError, UnicodeDecodeError, IndexError):
-        return ""
 
 
 def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
@@ -1629,7 +2483,7 @@ def check_secrets_provider(project: Path, configs: list[tuple[Path, ET.Element]]
     try:
         result = conventions.effective(project)
     except conventions.ConventionsError:
-        return []  # conventions.py reports an invalid team file
+        return []  # check_team_file reports it
     if "configuration.secrets-provider" not in result["team_keys"]:
         return []  # the default gives way to the project's own pattern
     chosen = result["conventions"].get("configuration", {}).get("secrets-provider")
@@ -1668,9 +2522,9 @@ def _holds(jars: list[Path], entries: list[str]) -> Path | None:
     return None
 
 
-def _coordinates(jar: Path) -> tuple[str, str]:
+def _coordinates(jar: Path, project: Path) -> tuple[str, str]:
     """groupId and artifactId of a jar in the local Maven repository."""
-    parts = jar.parent.parent.relative_to(local_repository()).parts
+    parts = jar.parent.parent.relative_to(local_repository(project)).parts
     return ".".join(parts[:-1]), parts[-1]
 
 
@@ -1679,10 +2533,10 @@ def _namespace(root: ET.Element) -> str:
     return root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
 
 
-def _may_bring(listed: list[Path], entries: list[str]) -> bool:
+def _may_bring(listed: list[Path], entries: list[str], project: Path) -> bool:
     """Whether a dependency of the listed jars may hold one of the entries. Mule loads those too (measured), in the
     version that Maven chooses: here every local version counts, and an artifact that is not local may hold it."""
-    repository = local_repository()
+    repository = local_repository(project)
     queue = [jar.with_suffix(".pom") for jar in listed]
     seen: set[tuple[str, str]] = set()
     while queue:
@@ -1709,9 +2563,9 @@ def _may_bring(listed: list[Path], entries: list[str]) -> bool:
     return False
 
 
-def _other_jar(holder: Path | None, classes: tuple[str, ...]) -> tuple[str, str]:
+def _other_jar(holder: Path | None, classes: tuple[str, ...], project: Path) -> tuple[str, str]:
     """The artifact that a driver needs beside the jar with its class, and a class in it."""
-    if holder and _coordinates(holder) == ("org.apache.derby", "derbytools"):
+    if holder and _coordinates(holder, project) == ("org.apache.derby", "derbytools"):
         return next((SPLIT_DRIVERS[name] for name in classes if name in SPLIT_DRIVERS), ("", ""))
     return "", ""
 
@@ -1720,16 +2574,28 @@ def _shared_library(group: str, artifact: str) -> str:
     return f"<sharedLibrary><groupId>{group}</groupId><artifactId>{artifact}</artifactId></sharedLibrary>"
 
 
-def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list[Finding]:
+def check_drivers(
+    project: Path, configs: list[tuple[Path, ET.Element]], sources: list[Source], globals_: set[str]
+) -> list[Finding]:
     """A Database connection whose JDBC driver class is in no library that the application shares with the connector."""
-    wanted: list[tuple[Path, str, tuple[str, ...]]] = []  # (file, element, driver classes)
+    # (file, line, element, driver classes, environments whose property file names the class)
+    wanted: list[tuple[str, int | None, str, tuple[str, ...], list[str]]] = []
     for path, root in configs:
+        lines = _element_lines(path, root)
         for element in root.iter():
             name = str(element.tag)
             driver = (element.get("driverClassName") or "").strip() if name == DB + "generic-connection" else ""
+            place, shown_name = (path.relative_to(project).as_posix(), lines.get(element)), name.removeprefix(DB)
             if name in DRIVERS or (driver and "${" not in driver and "#[" not in driver):
-                wanted.append((path, name.removeprefix(DB), DRIVERS.get(name) or (driver,)))
-    chain, missing = pom_walk(project / "pom.xml", local_repository())
+                wanted.append((*place, f"db:{shown_name}", DRIVERS.get(name) or (driver,), []))
+            elif "${" in driver:
+                shown_name = f"db:{shown_name} ({place[0]}, line {place[1]})"
+                wanted += [
+                    (file, at, shown_name, (value,), envs)
+                    for (value, file, at), envs in _settled(driver, project, sources, globals_).items()
+                    if file and value and "${" not in value and "#[" not in value
+                ]
+    chain, missing = pom_walk(project / "pom.xml", local_repository(project))
     if not wanted or missing or not chain:
         return []
     shared = set()
@@ -1745,28 +2611,29 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
     if any("${" in part for library in shared for part in library):
         return []
     every = dependency_jars(project)
-    if shared - {_coordinates(jar) for jar in every}:
+    if shared - {_coordinates(jar, project) for jar in every}:
         return []  # a library that is not in the local repository, or comes through another dependency
     jars = dependency_jars(project, without=("test", "provided", "system"))  # Maven packages only these
-    listed = [jar for jar in jars if _coordinates(jar) in shared]
+    listed = [jar for jar in jars if _coordinates(jar, project) in shared]
     outside = [jar for jar in dependency_jars(project, without=("test",)) if jar not in jars]
     findings = []
-    for path, connection, classes in wanted:
+    for file, line, connection, classes, envs in wanted:
         entries = [name.replace(".", "/") + ".class" for name in classes]
         names = " or ".join(classes)
-        file, line = path.relative_to(project).as_posix(), _first_line(path, rf"<[\w.-]+:{connection}\b")
+        if envs and envs != ["*"]:
+            names += f" for {', '.join(envs)}"
         shown = "a test that mocks the operation does not show it."
         found = _holds(listed, entries)
-        if found or (listed and _may_bring(listed, entries)):
-            other, entry = _other_jar(found, classes)
-            if other and not _holds([*listed, *outside], [entry]) and not _may_bring(listed, [entry]):
+        if found or (listed and _may_bring(listed, entries, project)):
+            other, entry = _other_jar(found, classes, project)
+            if other and not _holds([*listed, *outside], [entry]) and not _may_bring(listed, [entry], project):
                 step, error = "Add it as a <dependency>, and list", ""
                 if _holds(jars, [entry]):
                     step, error = "List", ' with DB:CONNECTIVITY ("No suitable driver found")'
                 elif _holds(every, [entry]):
                     step = "Its scope is test, so the packaged application lacks it. Remove that scope, and list"
                 message = (
-                    f"db:{connection} loads the driver class {names} from the listed derbytools, but the rest of this "
+                    f"{connection} loads the driver class {names} from the listed derbytools, but the rest of this "
                     f"driver is in {other}, which is not listed. The application starts, and the first database "
                     f"operation fails{error}; {shown} {step} "
                     f"{_shared_library('org.apache.derby', other)} too, in the configuration of the mule-maven-plugin."
@@ -1777,6 +2644,8 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
             continue
         holder = _holds(jars, entries)
         unpackaged = None if holder else _holds(every, entries)
+        if unpackaged and envs and not any(LASTING_ENVIRONMENT.search(env) for env in envs):
+            continue  # a driver for tests, and an environment that can be for them
         holder = holder or unpackaged
         if holder is None:  # a library in several jars, such as the Derby client: look beside those of the project
             beside = {jar.parent.parent.parent for jar in listed or jars if not jar.stem.endswith("-mule-plugin")}
@@ -1789,7 +2658,7 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
         if unpackaged:
             where = "its library has the scope test, so it is not in the packaged application"
         if holder:
-            group, artifact = _coordinates(holder)
+            group, artifact = _coordinates(holder, project)
             step = "Add it as a <dependency>, and list"
             if holder in every:
                 step = "Remove that scope from its <dependency>, and list" if unpackaged else "List"
@@ -1797,8 +2666,12 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
                 f"{artifact} holds it. {step} "
                 f"{_shared_library(group, artifact)} in the configuration of the mule-maven-plugin."
             )
-            other, entry = _other_jar(holder, classes)
-            if other and not _holds([*listed, *outside], [entry]) and not (listed and _may_bring(listed, [entry])):
+            other, entry = _other_jar(holder, classes, project)
+            if (
+                other
+                and not _holds([*listed, *outside], [entry])
+                and not (listed and _may_bring(listed, [entry], project))
+            ):
                 fix += f" This driver needs {other} in the same way: with derbytools alone, the operation still fails."
         else:
             fix = (
@@ -1809,13 +2682,30 @@ def check_drivers(project: Path, configs: list[tuple[Path, ET.Element]]) -> list
             Finding(
                 "error",
                 "driver-library",
-                f"db:{connection} loads the driver class {names}, but {where}. The application starts, and the first "
+                f"{connection} loads the driver class {names}, but {where}. The application starts, and the first "
                 f'database operation fails with DB:CONNECTIVITY ("Cannot load class"); {shown} {fix}',
                 file,
                 line,
             )
         )
     return findings
+
+
+def _imported(project: Path, listed: set[str]) -> set[str]:
+    """The files of src/main/mule that the listed ones import, also through one another: Mule loads them (measured on
+    Mule 4.9.22)."""
+    mule, resources = (project / "src" / "main" / name for name in ("mule", "resources"))
+    found: set[Path] = set()
+    queue = [mule / name for name in sorted(listed)]
+    while queue:
+        root = _parse(queue.pop())
+        for element in root.iter(CORE + "import") if root is not None else []:
+            name = element.get("file", "")
+            file = None if not name or "${" in name else local_file(project, (resources, mule), name)
+            if file is not None and file not in found:
+                found.add(file)
+                queue.append(file)
+    return {file.relative_to(mule).as_posix() for file in found if file.is_relative_to(mule)}
 
 
 def check_artifact(project: Path) -> list[Finding]:
@@ -1879,6 +2769,7 @@ def check_artifact(project: Path) -> list[Finding]:
             )
             for name in [str(n) for n in listed if str(n) not in names]
         )
+        loaded = _imported(project, {str(n) for n in listed})
         findings.extend(
             Finding(
                 "error",
@@ -1886,7 +2777,7 @@ def check_artifact(project: Path) -> list[Finding]:
                 f"\"configs\" leaves out '{name}', so Mule does not load it. Add it, or remove the list.",
                 "mule-artifact.json",
             )
-            for name in sorted(names - {str(n) for n in listed})
+            for name in sorted(names - {str(n) for n in listed} - loaded)
         )
     return findings
 
@@ -1897,39 +2788,24 @@ def check_artifact(project: Path) -> list[Finding]:
 def _munit_in_parents(project: Path) -> bool | None:
     """Whether a parent POM declares the munit-maven-plugin (in plugins or pluginManagement); None when a parent
     is neither next to the project nor in the local Maven repository."""
-    chain, missing = pom_walk(project / "pom.xml", local_repository())
+    chain, missing = pom_walk(project / "pom.xml", local_repository(project))
     for parent in chain[1:]:
         if any(plugin.findtext(POM + "artifactId") == "munit-maven-plugin" for plugin in parent.iter(POM + "plugin")):
             return True
     return None if missing else False
 
 
-def _keep_parent(root: ET.Element, project: Path, pom: Path) -> None:
-    """Point the copied pom's parent at the project's parent file: the copy lives in another folder."""
-    parent = root.find(POM + "parent")
-    if parent is None:
-        return
-    element = parent.find(POM + "relativePath")
-    relative = "../pom.xml" if element is None else (element.text or "").strip()
-    if not relative:
-        return  # an empty relativePath: only the local repository
-    original = project / relative
-    original = original / "pom.xml" if original.is_dir() else original
-    if not original.is_file():
-        return
-    if element is None:
-        element = ET.SubElement(parent, POM + "relativePath")
-    element.text = Path(os.path.relpath(original.resolve(), pom.parent.resolve())).as_posix()
-
-
 def _start_pom(pom: Path, properties: dict[str, str], project: Path | None = None) -> None:
     """Write the properties into the MUnit plugin's systemPropertyVariables of a copied pom. When only a parent
     POM declares the plugin, declare it in the copy too, so the properties reach it."""
     ET.register_namespace("", POM[1:-1])
-    tree = ET.parse(pom)  # noqa: S314  # the project's own pom, in a throwaway copy
+    try:
+        tree = ET.parse(pom)  # noqa: S314  # the project's own pom, in a throwaway copy
+    except XML_ERRORS as err:
+        raise UsageError(f"pom.xml cannot be read as XML: {err}") from err
     root = tree.getroot()
     if project is not None:
-        _keep_parent(root, project, pom)
+        keep_parent(root, project, pom)
     active = root.findall(f"{POM}build/{POM}plugins/{POM}plugin")  # not pluginManagement or profiles
     plugin = next((p for p in active if p.findtext(POM + "artifactId") == "munit-maven-plugin"), None)
     if plugin is None:
@@ -1983,6 +2859,7 @@ def start(
     *,
     offline: bool,
     env_property: str = "mule.env",
+    timeout: int = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     work = project / "target" / f"project-check-{secrets.token_hex(6)}"
     secret = dict(properties)  # masked in every message; mule.env stays readable
@@ -1991,8 +2868,7 @@ def start(
         for name in ("pom.xml", "mule-artifact.json"):
             if (project / name).is_file():
                 shutil.copy2(project / name, work / name)
-        if (project / ".mvn").is_dir():
-            shutil.copytree(project / ".mvn", work / ".mvn")
+        copy_maven_folder(project, work)
         shutil.copytree(project / "src" / "main", work / "src" / "main")
         if (project / "src" / "test" / "resources").is_dir():  # the test environment's files may live there
             shutil.copytree(project / "src" / "test" / "resources", work / "src" / "test" / "resources")
@@ -2000,7 +2876,9 @@ def start(
         (work / "src" / "test" / "munit" / "project-check-start.xml").write_text(START_SUITE, encoding="utf-8")
         _start_pom(work / "pom.xml", {env_property: env, **properties}, project)
         # The secrets also go to the runner, so it masks them before it shortens a message.
-        result = run_tests(work, maven, offline=offline, check_all_flows=True, test=None, properties=secret)
+        result = run_tests(
+            work, maven, offline=offline, check_all_flows=True, test=None, properties=secret, timeout=timeout
+        )
     except MavenEnvironmentError as err:
         return {"environment": env, "status": "environment", "message": _masked(str(err), secret)}
     finally:
@@ -2025,7 +2903,7 @@ RULE_REFERENCES = (
     (("hcv-",), "hashicorp-vault.md"),
     (("asm-",), "aws-secrets-manager.md"),
     (("secure-", "plain-secret"), "secure-properties.md"),
-    (("env-", "yaml-"), "properties-and-environments.md"),
+    (("env-", "yaml-", "file-name", "properties-"), "properties-and-environments.md"),
     (("artifact", "deploy-", "driver-"), "pom-and-artifact.md"),
 )
 
@@ -2047,32 +2925,43 @@ def check(
     maven: list[str] | None = None,
     maven_error: str | None = None,
     offline: bool = False,
+    timeout: int = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     configs = _configs(project)
     env_property = environment_property(configs)
     if starts and env_property in (properties or {}):
         raise UsageError(f"--property cannot set {env_property} (use --start)")
     sources, findings, keys = find_sources(project, configs, "${" + env_property + "}")
-    refs = _references(project, configs)
-    findings += check_sources(project, sources, refs, keys, global_properties(configs), _read_kinds(project, configs))
+    reads = _property_reads(project, configs)
+    refs = [(key, file, line) for key, _, file, line in reads]
+    kinds: dict[str, set[str]] = {}
+    for key, kind, _, _ in reads:
+        kinds.setdefault(key, set()).add(kind)
+    findings += check_unread_configs(project, configs)
+    findings += check_sources(project, sources, refs, keys, global_properties(configs), kinds)
     findings += check_no_property_files(project, configs, sources, refs)
+    findings += check_connections(project, configs, sources, global_properties(configs))
     settings = _project_settings(project, configs, sources)  # after check_sources has read the files
     findings += check_key_vault(project, configs, refs, settings)
     findings += check_hashicorp_vault(project, configs, refs, settings)
     findings += check_aws_secrets_manager(project, configs, refs, settings)
+    findings += check_team_file(project)
     findings += check_secrets_provider(project, configs)
     findings += check_global_property_secrets(project, configs)
     findings += check_deployment_secrets(project)
     findings += check_deployment_target(project)
-    findings += check_drivers(project, configs)
+    findings += check_drivers(project, configs, sources, global_properties(configs))
     findings += check_artifact(project)
     findings += check_runtime(project)
+    findings += check_deployment_java(project)
     _point_to_references(findings)
     if maven_error:
         started = [{"environment": env, "status": "environment", "message": maven_error} for env in starts or []]
     else:
         started = [
-            start(project, maven or [], env, properties or {}, offline=offline, env_property=env_property)
+            start(
+                project, maven or [], env, properties or {}, offline=offline, env_property=env_property, timeout=timeout
+            )
             for env in starts or []
         ]
     if any(f.severity == "error" for f in findings) or any(s["status"] == "failed" for s in started):
@@ -2090,7 +2979,7 @@ def check(
             s.pattern: {env: f.path.relative_to(project).as_posix() for env, f in sorted(s.files.items())}
             for s in sources
         },
-        "findings": [f.as_dict() for f in findings],
+        "findings": [f.as_dict() for f in {repr(f): f for f in findings}.values()],
         "starts": started,
     }
 
@@ -2108,6 +2997,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
+    add_timeout(parser)
     args = parser.parse_args(argv)
     project: Path = args.project.resolve()
     if not (project / "pom.xml").is_file():
@@ -2132,6 +3022,7 @@ def main(argv: list[str] | None = None) -> int:
             maven=maven,
             maven_error=maven_error,
             offline=args.offline,
+            timeout=args.timeout,
         )
     except UsageError as err:
         parser.error(str(err))
