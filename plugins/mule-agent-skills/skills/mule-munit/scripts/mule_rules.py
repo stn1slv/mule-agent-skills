@@ -1029,11 +1029,29 @@ def logs_secret(message: str) -> bool:
     )
 
 
+def _selects_field(code: str, start: int, end: int) -> bool:
+    """Whether brackets around this part of the code are followed by a selector of one field, as in
+    (attributes.headers default {})['x-request-id']. (attributes default {}).headers is still a whole."""
+    if not re.search(r"(?:^|[^\w\s])\s*\(\s*$", code[:start]):
+        return False  # no brackets, or the ones of a call
+    depth = 0
+    for index in range(end, len(code)):
+        depth += (code[index] in "([{") - (code[index] in ")]}")
+        if depth < 0:
+            selector = re.match(r"\)\s*\??\s*(?:\[|\.\s*\*?\s*(?P<name>\w*))", code[index:])
+            if selector is None:
+                return False
+            more = re.match(r"\s*\??[.\[]", code[index + selector.end() :])
+            return selector["name"] not in ("headers", "queryParams") or more is not None
+    return False
+
+
 def logs_attributes(message: str) -> bool:
     """Whether a logger message writes the whole attributes, headers or query parameters, itself or with write()."""
     codes = [mask(_without_calls(code, r"(?!(?:write|log|if)\b)[A-Za-z_][\w:]*")) for code in expressions(message)]
     return any(
         not re.match(r"\s*\)*\s*(?:==|!=)", code[found.end() :])
+        and not _selects_field(code, found.start(), found.end())
         for code in codes
         for found in _WHOLE_ATTRIBUTES.finditer(code)
     )

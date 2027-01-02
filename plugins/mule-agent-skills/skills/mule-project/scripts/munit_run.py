@@ -1272,9 +1272,9 @@ def stale_matchers(project: Path) -> list[Finding]:
     matchers = [(path, matcher) for path in suites for matcher in _matchers_in_suite(path)]
     if not matchers:
         return []
-    elements, unreadable = mule_lint.application_elements(project)
+    configs, unreadable = mule_lint.application_configs(project)
     by_name: dict[str, list[dict[str, str]]] = {}
-    for local, attributes in elements:
+    for local, attributes in (element for config in configs for element in config.elements):
         by_name.setdefault(local, []).append(attributes)
     other = (
         f" It can still match a processor of an imported file that could not be read ({', '.join(unreadable[:3])})."
@@ -1311,8 +1311,7 @@ def stale_matchers(project: Path) -> list[Finding]:
 def mock_and_event_problems(project: Path) -> list[Finding]:
     """The rules event-before-spy, mock-target, mock-scope and test-variable of mule_lint.py: they explain a null value
     in a failed test, or a test that calls something else than it says."""
-    elements, _ = mule_lint.application_elements(project)
-    found = mule_lint.check_mocks_and_events(project, elements)
+    found = mule_lint.check_mocks_and_events(project)
     mule_lint.point_to_references(found)
     return [Finding(CHECK, f.severity, f.message, f.file, f.line) for f in found]
 

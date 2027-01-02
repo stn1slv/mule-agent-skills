@@ -791,11 +791,14 @@ def check_mock_targets(suites: list[Suite], elements: list[tuple[str, dict[str, 
     return findings
 
 
-def check_mocks_and_events(project: Path, elements: list[tuple[str, dict[str, str]]]) -> list[Finding]:
+def check_mocks_and_events(project: Path) -> list[Finding]:
     """The rules event-before-spy, mock-target, mock-scope and test-variable, for munit_run.py."""
+    configs, _ = application_configs(project)
+    elements = [element for config in configs for element in config.elements]
+    application = [config for config in configs if not config.path.startswith("src/test/")]
     suites, _ = read_suites(project)
     found = check_lost_events(suites) + check_mock_targets(suites, elements)
-    return found + check_mock_scopes(suites) + check_test_variables(suites)
+    return found + check_mock_scopes(suites) + check_test_variables(suites, application)
 
 
 def _schema_findings(file: str, problems: list[tuple[str, str, int]]) -> list[Finding]:
@@ -2344,6 +2347,10 @@ MISREAD_ZONES = {
 }
 
 
+# Java 17 knows this name of 2022 (measured with 17.0.21), and older time zone data has only the similar Europe/Kiev.
+RENAMED_ZONE = "Europe/Kyiv"
+
+
 @functools.cache
 def _zones() -> frozenset[str]:
     """The region IDs of this computer; empty where Python has no time zone data, as on some Windows computers."""
@@ -2356,7 +2363,7 @@ def _unknown_zone(zone: str) -> str:
     if offset:
         hours, minutes = int(offset.group(1)), offset.group(2) or "00"
         return f" (an offset is written GMT{hours:+d}{'' if minutes == '00' else ':' + minutes})" if hours else ""
-    if "/" not in zone or zone in _zones() or zone.startswith("SystemV/"):
+    if "/" not in zone or zone in _zones() or zone == RENAMED_ZONE or zone.startswith("SystemV/"):
         return ""
     # A name that is not similar to a known one can be newer than the time zone data of this computer.
     similar = min(((edits(zone.lower(), known.lower()), known) for known in _zones()), default=(9, ""))
@@ -3055,9 +3062,9 @@ RULE_REFERENCES = {
 }
 
 
-def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]], list[str]]:
-    """Every element of the configuration files in src/main/mule and src/test/munit and of the files they import,
-    also from dependency jars, as (local name, attributes); and the imports that could be read from neither."""
+def application_configs(project: Path) -> tuple[list[ConfigFile], list[str]]:
+    """The configuration files in src/main/mule and src/test/munit and the files they import, also from dependency
+    jars; and the imports that could be read from neither."""
     configs: list[ConfigFile] = []
     for folder in (project / "src" / "main" / "mule", project / "src" / "test" / "munit"):
         for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
@@ -3066,8 +3073,7 @@ def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]
                 configs.append(parsed)
     with tempfile.TemporaryDirectory(prefix="mule-lint-") as copies:
         found, library_configs, unreadable = read_imports(project, configs, Library(project, Path(copies).resolve()))
-    every = configs + [config for config in found if isinstance(config, ConfigFile)] + library_configs
-    return [element for config in every for element in config.elements], unreadable
+    return configs + [config for config in found if isinstance(config, ConfigFile)] + library_configs, unreadable
 
 
 def point_to_references(findings: list[Finding]) -> None:
