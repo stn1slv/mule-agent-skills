@@ -1,0 +1,10 @@
+{
+  "description": "A plugin of the POM writes a file with a sub-flow into src/main/mule in the phase initialize. The build of mule-maven-plugin 4.10.3 accepts a flow-ref to that sub-flow, although the file is not there before the build. So mule_lint.py gives a warning and no error for such a name.",
+  "claims": [
+    "shared/scripts/mule_lint.py",
+    "skills/mule-flows/references/check-ladder.md"
+  ],
+  "check": "validate",
+  "status": "clean",
+  "findings": []
+}

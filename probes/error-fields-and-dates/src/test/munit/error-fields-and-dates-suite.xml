@@ -16,6 +16,11 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <munit-tools:assert-equals actual="#[payload.errorMessage]" expected="404"/>
       <munit-tools:assert-equals actual="#[payload.errorMessageUpper]" expected="404"/>
       <munit-tools:assert-equals actual="#[payload.errors]" expected="null"/>
+      <munit-tools:assert-equals actual="#[payload.muleMessageInBrackets]" expected="null"/>
+      <munit-tools:assert-equals actual="#[payload.errorsInQuotes]" expected="null"/>
+      <munit-tools:assert-equals actual="#[payload.statusInBrackets]" expected="404"/>
+      <munit-tools:assert-equals actual="#[payload.statusIsText]" expected="#[false]"/>
+      <munit-tools:assert-equals actual="#[payload.statusIsTextAsNumber]" expected="#[true]"/>
       <munit-tools:assert-equals actual="#[payload.childErrors]" expected="0"/>
     </munit:validation>
   </munit:test>
@@ -28,6 +33,9 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
       <munit-tools:assert-equals actual="#[payload.year31]" expected="2024-12-31"/>
       <munit-tools:assert-equals actual="#[payload.hourOf12]" expected="03:04"/>
       <munit-tools:assert-equals actual="#[payload.dayOfYear]" expected="365"/>
+      <munit-tools:assert-equals actual="#[payload.minuteAsMonth]" expected="30/04/2024"/>
+      <munit-tools:assert-that expression="#[payload.minuteAsMonthOfDate]" is="#[MunitTools::startsWith('error: ')]"/>
+      <munit-tools:assert-equals actual="#[payload.monthAsMinute]" expected="15:12:05"/>
       <munit-tools:assert-that expression="#[payload.unquotedT]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
       <munit-tools:assert-that expression="#[payload.readUnquotedT]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>
       <munit-tools:assert-that expression="#[payload.writeCarried]" is="#[MunitTools::containsString('Unknown pattern letter: T')]"/>

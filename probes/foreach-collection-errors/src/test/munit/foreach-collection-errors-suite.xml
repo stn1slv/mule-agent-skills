@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="foreach-collection-errors-suite.xml"/>
+  <munit:dynamic-port propertyName="api.port" min="20000" max="50000"/>
+  <munit:test name="try-around-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="try-around"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/try-around"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="flow-handler-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="flow-handler"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/flow-handler"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="java-output-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="java-output"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/java-output"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="batch-size-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="batch-size"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/batch-size"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="sub-flow-in-try-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="sub-flow-in-try"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/sub-flow-in-try"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="flow-in-try-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="flow-in-try"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/flow-in-try"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="until-successful-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="until-successful"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/until-successful"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="scatter-gather-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="scatter-gather"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/scatter-gather"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="in-filter-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="in-filter"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/in-filter"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="in-flat-map-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="in-flat-map"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/in-flat-map"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="in-order-by-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="in-order-by"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/in-order-by"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="inside-the-loop-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="inside-the-loop"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/inside-the-loop"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="from-a-variable-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="from-a-variable"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/from-a-variable"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="parallel-foreach-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="parallel-foreach"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/parallel-foreach"><http:response-validator><http:success-status-code-validator values="200..599"/></http:response-validator></http:request><set-payload value="#[output application/java --- {status: attributes.statusCode, handled: (payload.^raw as String default '') == 'handled'}]"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[output application/java --- payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+</mule>

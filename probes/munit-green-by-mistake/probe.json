@@ -1,0 +1,10 @@
+{
+  "description": "MUnit 3.7.5 tests that pass or change for a reason that is easy to miss: not(...) around a matcher for a JSON payload, a mock of every flow-ref, mocks and variables of munit:before-suite, a general mock behind an exact one, variables set before munit:set-event, expectedErrorType MULE:ANY, and dw::Crypto functions without an algorithm.",
+  "claims": [
+    "shared/scripts/mule_rules.py",
+    "skills/mule-munit/references/mocking.md",
+    "skills/mule-munit/references/assertions-and-errors.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

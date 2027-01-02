@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <!-- A YAML key that is a number: the application does not start (measured on Mule 4.9.22). -->
+  <configuration-properties file="plain.yaml"/>
+  <flow name="read-p"><set-payload value="#[p('errors.404')]"/></flow>
+</mule>

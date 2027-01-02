@@ -1,0 +1,9 @@
+{
+  "description": "On Mule 4.9.22 with MUnit 3.7.5, each case alone in a suite: a wrong assertion in the before-call of a spy passes when the flow has on-error-continue type=\"ANY\", because the handler takes the assertion error; without a handler, or with one for HTTP:CONNECTIVITY, the error leaves the flow as MUNIT-TOOLS:ASSERTION_ERROR. A value stored in the spy can be checked in munit:validation although the flow handles ANY. expectedErrorType=\"ANY\" also takes a failed assertion in munit:execution.",
+  "claims": [
+    "skills/mule-munit/references/mocking.md",
+    "skills/mule-munit/references/assertions-and-errors.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

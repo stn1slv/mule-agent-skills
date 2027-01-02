@@ -36,6 +36,22 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
     <os:contains key="k" objectStore="clearStore"/>
   </flow>
 
+  <!-- The value takes the format of the payload: without output application/java a JSON null is stored, no error. -->
+  <flow name="store-json-null">
+    <set-payload value="[]" mimeType="application/json"/>
+    <os:store key="json-null" objectStore="plainStore"><os:value>#['old']</os:value></os:store>
+    <os:store key="json-null" objectStore="plainStore" failOnNullValue="false">
+      <os:value>#[max(payload map $.updated)]</os:value>
+    </os:store>
+    <os:retrieve key="json-null" objectStore="plainStore" target="withoutOutput"/>
+    <os:store key="java-null" objectStore="plainStore"><os:value>#['old']</os:value></os:store>
+    <os:store key="java-null" objectStore="plainStore" failOnNullValue="false">
+      <os:value>#[output application/java --- max(payload map $.updated)]</os:value>
+    </os:store>
+    <os:retrieve key="java-null" objectStore="plainStore" target="withOutput"/>
+    <set-payload value="#[output application/java --- {withoutOutput: vars.withoutOutput, withOutput: vars.withOutput}]"/>
+  </flow>
+
   <!-- A watermark as the docs show it: read with a default, process the newer records, store the newest. -->
   <flow name="watermark-run">
     <os:retrieve key="wm" objectStore="watermarkStore" target="watermark">
@@ -46,7 +62,7 @@ http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/cu
       <choice><when expression="#[payload.fail default false]"><raise-error type="APP:PROCESSING"/></when></choice>
     </foreach>
     <os:store key="wm" objectStore="watermarkStore" failOnNullValue="false">
-      <os:value>#[max(payload map $.updated)]</os:value>
+      <os:value>#[output application/java --- max(payload map $.updated)]</os:value>
     </os:store>
     <os:retrieve key="wm" objectStore="watermarkStore"/>
   </flow>

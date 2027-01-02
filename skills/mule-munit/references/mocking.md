@@ -23,6 +23,15 @@ A mock replaces one processor: `processor` is the element name with its prefix, 
 - Loggers and `ee:transform` cannot be mocked (MUnit documentation).
 - **Take the names of mocked attributes from the connector, not from memory.** MUnit accepts any name, so a flow that reads a field that does not exist passes its test and gets null in production. `python3 <skill-dir>/scripts/mule_schema.py describe sftp:list --project .` prints what an operation returns. When every call of a connector is mocked, say in your answer that the tests did not run the real connector: applications with green tests have failed on a real server because of one wrong field or type.
 
+### Which calls a mock takes
+
+Measured on Mule Kernel 4.9.22 with MUnit 3.7.5 (probe `munit-green-by-mistake`); `mule_lint.py` and `munit_run.py` report these as `mock-scope` and `test-variable`:
+
+- A mock of `flow-ref` without a `name` also takes the `flow-ref` in `munit:execution`. The flow under test did not run, and an error that it raises stayed hidden. Always give the `name` of the flow to replace, also in a `verify-call`, which counts the call of the test too.
+- The last mock that matches wins, also when an earlier one names more attributes. Put the mock without attributes first and the exact ones after it.
+- A mock in `munit:before-suite` was there only for the first test that ran, which was not the first one in the file. A variable set there reached no test. Use `munit:behavior` or `munit:before-test`.
+- `munit:set-event` starts a new event: a variable that a `set-variable` before it set was gone. Set it after the event, or write `cloneOriginalEvent="true"`.
+
 ## What then-return can return
 
 ```xml
@@ -166,7 +175,7 @@ A mock without `then-return` leaves the event unchanged. A real `http:request` w
 
 ## spy
 
-A spy runs assertions right before or after a processor, without changing it. Use it to check what a processor receives, for example the payload a transformation produced.
+A spy runs processors right before or after a processor, without changing it. Use it to see what a processor receives, for example the payload a transformation produced. Store the value in the spy and assert it in `munit:validation`:
 
 ```xml
 <munit-tools:spy processor="set-payload">
@@ -174,10 +183,21 @@ A spy runs assertions right before or after a processor, without changing it. Us
     <munit-tools:with-attribute attributeName="doc:name" whereValue="Done"/>
   </munit-tools:with-attributes>
   <munit-tools:before-call>
-    <munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('original')]"/>
+    <munit-tools:store key="done-input">
+      <munit-tools:value>#[payload]</munit-tools:value>
+    </munit-tools:store>
   </munit-tools:before-call>
 </munit-tools:spy>
 ```
+
+```xml
+<munit:validation>
+  <munit-tools:retrieve key="done-input" target="doneInput"/>
+  <munit-tools:assert-that expression="#[vars.doneInput]" is="#[MunitTools::equalTo('original')]"/>
+</munit:validation>
+```
+
+**Do not assert inside the spy.** The error handler of the flow also takes the assertion error. With `on-error-continue type="ANY"` in the flow, a test with a wrong assertion in `before-call` passed, also with a `verify-call`; without a handler, or with one for `HTTP:CONNECTIVITY`, it failed (measured on Mule Kernel 4.9.22 with MUnit 3.7.5, each case alone in a suite).
 
 `munit-tools:after-call` checks the state after the processor ran without an error. When the processor failed, MUnit skipped the assertions in `after-call`, and the test passed (Mule 4.9.22, MUnit 3.7.5).
 
@@ -199,13 +219,13 @@ Put a spy where the checked property could still break. A check that the payload
 </munit-tools:verify-call>
 ```
 
-- `times="0"` checks that a call did not happen, for example that a cancelled order sends no notification.
+- `times="0"` checks that a call did not happen, for example that a cancelled order sends no notification. Right after a `vm:publish` it proves nothing, because the flow behind the queue runs on its own; MUnit waits for an `async` scope of the flow. An error inside `async` does not fail the test, so check its effect.
 - `atLeast` and `atMost` give a range (measured with MUnit 3.4.0 and 3.7.5, although the documentation calls them mutually exclusive).
 - A wrong count fails the test: `On http:request. Expected 2 but got 1 calls`.
-- Every attribute of the matcher must equal the processor's attribute exactly. Measured with MUnit 3.7.5: a prefix, a suffix or a regular expression of `doc:name` matched nothing, and the right `doc:id` together with a wrong `doc:name` matched nothing. A `doc:id` that two processors share counted both (`Expected 1 but got 2 calls`).
-- MUnit compares a parameter with `whereValue` by `equals` (its code). Measured on Mule 4.9.22 with MUnit 3.7.5: `topic`, `path`, `method`, an object for `queryParams` and the `key` of `os:store` matched. The key and the message of `kafka:publish` and the value of `os:store` never matched, and a matcher such as `notNullValue()` matched nothing, also for `queryParams`. The `emailId` of `email:mark-as-read` matched only as a Long, `#[7 as Number {class: 'java.lang.Long'}]`, not as `#[7]` or `7` (Email connector 1.8.0). To check a published record, put the assertion in the `before-call` of a spy on the `kafka:publish` (see "spy" above). Compare a binary payload as `#[output application/java --- payload as String {encoding: 'UTF-8'}]`: without `output application/java`, the value stayed binary and the right record failed the test (Mule 4.9.22, MUnit 3.7.5). The spy sees the payload and the variables, but not a message or a key that the operation builds with its own expression: say in your answer that no test checks such an expression.
+- Every attribute of the matcher must equal the processor's attribute exactly. Measured with MUnit 3.7.5: a prefix, a suffix or a regular expression of `doc:name` matched nothing, and the right `doc:id` together with a wrong `doc:name` matched nothing. `#['Log one']` matched like `Log one`. A `doc:id` that two processors share counted both (`Expected 1 but got 2 calls`).
+- MUnit compares a parameter with `whereValue` by `equals` (its code). Measured on Mule 4.9.22 with MUnit 3.7.5: `topic`, `path`, `method`, an object for `queryParams` and the `key` of `os:store` matched. The key and the message of `kafka:publish` and the value of `os:store` never matched, and a matcher such as `notNullValue()` matched nothing, also for `queryParams`. The `emailId` of `email:mark-as-read` matched only as a Long, `#[7 as Number {class: 'java.lang.Long'}]`, not as `#[7]` or `7` (Email connector 1.8.0). To check a published record, store it in the `before-call` of a spy on the `kafka:publish` and assert it in `munit:validation` (see "spy" above). Compare a binary payload as `#[output application/java --- payload as String {encoding: 'UTF-8'}]`: without `output application/java`, the value stayed binary and the right record failed the test (Mule 4.9.22, MUnit 3.7.5). The spy sees the payload and the variables, but not a message or a key that the operation builds with its own expression: say in your answer that no test checks such an expression.
 - A matcher with only `doc:name` does not notice a request that goes to the wrong system. When the application has more than one `http:request-config`, add `<munit-tools:with-attribute attributeName="config-ref" whereValue="orders-sys"/>` to the `verify-call`. Measured on Mule 4.9.22 with MUnit 3.7.5: the right name matched, also in a `mock-when`, and another name failed `times="1"`.
-- A matcher that matches nothing fails `times="1"` and `atLeast="1"`, but passes `times="0"` without checking anything. A `spy` that matches nothing never runs its assertions. `munit_run.py` warns about such a `mock-when`, `spy` or `verify-call`.
+- A matcher that matches nothing fails `times="1"` and `atLeast="1"`, but passes `times="0"` without checking anything. A `spy` that matches nothing never runs its processors. `munit_run.py` warns about such a `mock-when`, `spy` or `verify-call`.
 
 ## One test without a mock
 
@@ -221,7 +241,7 @@ A mocked `http:request` never sends anything, so a test with a mock does not pro
 </munit:config>
 
 <http:listener-config name="orders-sys-stub-listener">
-  <http:listener-connection host="0.0.0.0" port="${orders.sys.port}"/>
+  <http:listener-connection host="localhost" port="${orders.sys.port}"/>
 </http:listener-config>
 
 <flow name="orders-sys-stub">

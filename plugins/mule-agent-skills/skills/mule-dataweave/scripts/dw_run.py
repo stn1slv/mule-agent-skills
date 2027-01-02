@@ -5,7 +5,7 @@ Usage:
                       --input FILE [--input FILE ...] [--input-type MIME]
                       [--var NAME=FILE ...] [--attributes FILE]
                       [--maven PATH] [--offline] [--property KEY=VALUE ...]
-                      [--output-dir DIR]
+                      [--output-dir DIR] [--timeout SECONDS]
 
 The script runs in a throwaway copy of the project under its build folder
 (target/), which is deleted afterwards: the project's own files never change.
@@ -37,15 +37,16 @@ the media type application/java has no text form; it is shown as DataWeave
 --output-dir DIR also writes each full output to DIR/case-N.txt and names the
 file in the case ("output_file"), so a large result can be read in full.
 
-Output: {"check", "status", "cases", "error", "maven", "findings"}.
+Output: {"check", "status", "cases", "error", "maven", "log", "findings"}. "log"
+names the file with Maven's full output, target/dw-run.log, with the --property
+values masked.
 status: "ok" (every input produced output), "error" (the script does not
 compile, or it failed on an input: see "error" or the case's "error", with the
 line and column in the script; kind "input" means the input itself could not
 be read with its media type) or "environment" (Maven, credentials or the
 machine). Known limits: p() and secure properties have no values unless
 --property gives them; Java classes of the project (src/main/java) and
-other Mule configuration files are not in the copy; a parent pom found only
-through a local <relativePath> is not found from the copy, two folders deeper.
+other Mule configuration files are not in the copy.
 
 Exit codes: 0 ok, 1 error, 2 usage error, 3 environment problem.
 """
@@ -75,13 +76,16 @@ from mule_validate import (
     MavenEnvironmentError,
     _cap,
     _run,
+    add_timeout,
     classify_failure,
     maven_version,
     select_maven,
 )
-from munit_run import MASK, NO_SKIP, RESERVED_PROPERTIES, _masked, _property, summary
+from munit_run import MASK, NO_SKIP, RESERVED_PROPERTIES, _masked, _property, _write_log, start_problem, summary
+from project_files import XML_ERRORS, copy_maven_folder, keep_parent
 
 CHECK = "dw-run"
+LOG_FILE = "target/dw-run.log"
 MAX_OUTPUT = 16_000
 MEDIA_TYPES = {
     ".json": "application/json",
@@ -183,7 +187,7 @@ def transform_script(config: Path, doc_name: str, project: Path, variable: str |
     """The payload script (or the script of one variable) of the ee:transform with that doc:name."""
     try:
         root = ET.parse(config).getroot()  # noqa: S314  # the project's own configuration file
-    except (OSError, ET.ParseError) as err:
+    except XML_ERRORS as err:
         raise UsageError(f"--config: cannot read {config.name}: {err}") from None
     found = [t for t in root.iter(EE + "transform") if t.get(DOC_NAME) == doc_name]
     if len(found) != 1:
@@ -206,7 +210,7 @@ def transform_script(config: Path, doc_name: str, project: Path, variable: str |
         path = project / "src" / "main" / "resources" / resource
         if not path.is_file():
             raise UsageError(f"--doc-name: the transform's resource {resource} is not in src/main/resources")
-        return path.read_text(encoding="utf-8")
+        return _script(path, "--doc-name")
     return (payload.text or "").strip("\n")
 
 
@@ -222,6 +226,27 @@ def _artifact(project: Path) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
+def _copy_pom(project: Path, copy: Path) -> None:
+    """Copy pom.xml; a parent next to the project is found from the copy too."""
+    shutil.copy2(project / "pom.xml", copy)
+    try:
+        tree = ET.parse(copy)  # noqa: S314  # the project's own pom.xml
+    except XML_ERRORS:
+        return  # Maven says what is wrong with it
+    root = tree.getroot()
+    if keep_parent(root, project, copy):
+        if root.tag.startswith("{"):
+            ET.register_namespace("", root.tag[1 : root.tag.index("}")])
+        tree.write(copy, encoding="UTF-8", xml_declaration=True)
+
+
+def _script(path: Path, option: str) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as err:
+        raise UsageError(f"{option}: {path.name} is not valid UTF-8 (byte {err.start}): save it as UTF-8") from None
+
+
 def build_copy(
     project: Path,
     work: Path,
@@ -232,9 +257,8 @@ def build_copy(
     token: str,
 ) -> None:
     """Write the throwaway project that runs the script once per input."""
-    shutil.copy2(project / "pom.xml", work / "pom.xml")
-    if (project / ".mvn").is_dir():
-        shutil.copytree(project / ".mvn", work / ".mvn")  # the Maven wrapper and maven.config
+    _copy_pom(project, work / "pom.xml")
+    copy_maven_folder(project, work)
     (work / "mule-artifact.json").write_text(_artifact(project), encoding="utf-8")
     resources = project / "src" / "main" / "resources"
     if resources.is_dir():
@@ -407,14 +431,18 @@ def run(
     try:
         work.mkdir(parents=True)
         build_copy(project, work, script, inputs, variables or [], attributes, token)
-        version = maven_version(maven, work)
+        version = maven_version(maven, work, timeout, from_option=True)
         try:
             completed = _run(command, work, timeout)
         except MavenEnvironmentError as err:
-            raise MavenEnvironmentError(_masked(str(err), properties)) from err
+            stopped = MavenEnvironmentError(_masked(str(err), properties))
+            if err.output:
+                stopped.log = _write_log(project, _masked(err.output, properties), LOG_FILE)
+            raise stopped from err
     finally:
         shutil.rmtree(work, ignore_errors=True)
     output = completed.stdout + completed.stderr
+    log = _write_log(project, _masked(output, properties), LOG_FILE)
     cases, error = parse_output(output, token, len(inputs))
     findings: list[str] = []
     counts = summary(output)
@@ -423,9 +451,12 @@ def run(
     elif all(case["status"] == "ok" for case in cases) and completed.returncode == 0 and counts:
         status = "ok"
     else:
-        kind, failure = classify_failure(_masked(output, properties), version)
-        status = "environment" if kind == "environment" else "error"
-        findings = [f.message for f in failure] or ["MUnit ran, but the script's output was not found."]
+        findings, machine = start_problem(output, project, properties, offline=offline)
+        if not findings:
+            kind, failure = classify_failure(_masked(output, properties), version)
+            machine = kind == "environment"
+            findings = [f.message for f in failure] or ["MUnit ran, but the script's output was not found."]
+        status = "environment" if machine else "error"
     for number, (case, (path, kind)) in enumerate(zip(cases, inputs), start=1):
         case["input"] = path.name
         case["input_type"] = kind
@@ -451,6 +482,7 @@ def run(
         "cases": cases,
         "error": error,
         "maven": {"command": " ".join(shown), "version": version, "exit_code": completed.returncode},
+        "log": log,
         "findings": [_masked(f, properties) for f in findings],
     }
 
@@ -489,6 +521,7 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--offline", action="store_true", help="run Maven in offline mode (-o)")
+    add_timeout(parser)
     parser.add_argument("--property", action="append", type=_property, default=[], metavar="KEY=VALUE")
     parser.add_argument("--output-dir", type=Path, help="also write each full output to DIR/case-N.txt")
     args = parser.parse_args(argv)
@@ -516,7 +549,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.script:
             if not args.script.is_file():
                 parser.error(f"--script: not a file: {args.script}")
-            script = args.script.read_text(encoding="utf-8")
+            script = _script(args.script, "--script")
         else:
             script = transform_script(args.config, args.doc_name, project, args.variable)
     except UsageError as err:
@@ -532,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
             attributes=args.attributes,
             offline=args.offline,
             properties=dict(args.property),
+            timeout=args.timeout,
             output_dir=args.output_dir.resolve() if args.output_dir else None,
         )
     except MavenEnvironmentError as err:
@@ -541,9 +575,12 @@ def main(argv: list[str] | None = None) -> int:
             "cases": [],
             "error": None,
             "maven": None,
+            "log": err.log,
             "findings": [_cap(str(err))],
         }
-    sys.stdout.write(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    # A console with another encoding, such as cp1252 on Windows, cannot print every character of the output.
+    plain = (sys.stdout.encoding or "").lower().replace("-", "").replace("_", "") != "utf8"
+    sys.stdout.write(json.dumps(result, indent=2, ensure_ascii=plain) + "\n")
     return {"ok": 0, "error": 1, "environment": 3}[result["status"]]
 
 

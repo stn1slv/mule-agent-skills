@@ -1,6 +1,6 @@
 {
-  "description": "A fixed-frequency scheduler starts a new run while the previous one still runs (runs of 600 ms every 100 ms overlap); with disallowConcurrentExecution=\"true\" runs do not overlap.",
-  "claims": ["skills/mule-flows/references/flows-and-properties.md", "shared/scripts/mule_lint.py"],
+  "description": "A fixed-frequency scheduler starts a new run while the previous one still runs (runs of 600 ms every 100 ms overlap); with disallowConcurrentExecution=\"true\" runs do not overlap, unless the work of the flow stands in an async scope.",
+  "claims": ["skills/mule-flows/references/flows-and-properties.md", "shared/scripts/mule_lint.py", "shared/scripts/mule_rules.py"],
   "check": "munit",
   "status": "passed"
 }

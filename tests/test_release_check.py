@@ -36,6 +36,9 @@ def repo(tmp_path: Path) -> Path:
     git(root, "init", "-q")
     git(root, "add", ".")
     git(root, "commit", "-q", "-m", "init")
+    git(root, "branch", "-M", "main")
+    git(tmp_path, "clone", "-q", "--bare", str(root), "origin.git")
+    git(root, "remote", "add", "origin", str(tmp_path / "origin.git"))
     return root
 
 
@@ -77,6 +80,26 @@ def test_an_existing_tag_and_uncommitted_changes_are_problems(repo, built):
     ]
 
 
+def test_the_state_of_origin_is_read(repo, built):
+    git(repo, "tag", "v0.5.1")
+    git(repo, "push", "-q", "origin", "v0.5.1")
+    git(repo, "tag", "-d", "v0.5.1")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "newer")
+    assert release_check.check(repo, "0.5.1", built) == ["The tag v0.5.1 already exists on origin."]
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    problems = release_check.check(repo, "0.5.1", built)
+    assert problems[1:] == [
+        "The branch lacks the newest commit of main on origin: run git fetch, then rebase or merge."
+    ]
+
+
+def test_an_origin_that_cannot_be_read_is_a_problem(repo, built, tmp_path):
+    shutil.rmtree(tmp_path / "origin.git")
+    problems = release_check.check(repo, "0.5.1", built)
+    assert problems == ["Git could not read origin, so its tags and its main are not known."]
+
+
 def test_a_version_that_is_not_major_minor_patch_is_a_usage_error():
     with pytest.raises(SystemExit) as info:
         release_check.main(["v0.5.1"])
@@ -88,6 +111,7 @@ def test_a_folder_that_git_cannot_read_is_not_ready(repo, built, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(repo.parent))  # no repository above the fixture either
     assert release_check.check(repo, "0.5.1", built) == [
         "Git could not list the tags, so an existing tag cannot be ruled out.",
+        "Git could not read origin, so its tags and its main are not known.",
         "Git could not read the working tree, so uncommitted changes cannot be ruled out.",
     ]
 

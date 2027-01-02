@@ -113,6 +113,49 @@ def test_team_rules_add_replace_and_disable(tmp_path):
     assert result["team_keys"] == ["ERR-01", "TEAM-01", "MSG-02"]
 
 
+def team_rule(rule_id: str, severity: str, text: str = "") -> str:
+    return f"version: 1\nerrors:\n  rules:\n    - id: {rule_id}\n      severity: {severity}\n" + (
+        f"      text: {text}\n" if text else ""
+    )
+
+
+def test_a_rule_that_is_off_needs_no_text(tmp_path):
+    write_team_file(tmp_path, team_rule("ERR-01", "off"))
+    result = conventions.effective(tmp_path)
+    assert "ERR-01" not in rule_ids(result["conventions"])
+    assert (result["disabled_rules"], result["warnings"]) == (["ERR-01"], [])
+
+
+@pytest.mark.parametrize(
+    ("rule", "part"),
+    [
+        (team_rule("ERR-1", "off"), "so it does not change ERR-01. To change that rule, write ERR-01"),
+        (team_rule("ERR-001", "must", "Another text."), "so it does not change ERR-01"),
+        (team_rule("ERR-77", "off"), "ERR-77 is off, but no rule has this id"),
+        (team_rule("TEAM-07", "off", "A rule of the team, not used now."), ""),
+        (team_rule("ERR-10", "must", "A rule of the team."), ""),
+        (team_rule("ERR-1", "off").replace("version: 1", "version: 1\nextends: none"), ""),
+    ],
+)
+def test_a_rule_id_that_no_rule_has_is_a_warning(tmp_path, rule, part):
+    write_team_file(tmp_path, rule)
+    warnings = conventions.effective(tmp_path)["warnings"]
+    assert len(warnings) == bool(part)
+    assert all(part in warning for warning in warnings)
+
+
+def test_a_team_file_with_the_ending_yml_is_a_warning(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    (tmp_path / "mule-conventions.yml").write_text("version: 1\n", encoding="utf-8")
+    result = conventions.effective(app)
+    assert result["team_file"] is None
+    [warning] = result["warnings"]
+    assert "mule-conventions.yml is not read: rename it to mule-conventions.yaml" in warning
+    write_team_file(app, "version: 1\n")
+    assert conventions.effective(app)["warnings"] == []
+
+
 def test_extends_none_ignores_the_default(tmp_path):
     write_team_file(tmp_path, "version: 1\nextends: none\nruntime:\n  java: 17\n")
     effective = conventions.effective(tmp_path)["conventions"]
@@ -146,6 +189,9 @@ def test_merge_does_not_change_the_default():
         ("errors:\n  custom-namespace: APP\n", "'version: 1' is required"),
         ("version: 1\ntesting:\n  coverage-application: high\n", "whole number"),
         ("version: 1\nruntime:\n  java: " + "9" * 5000 + "\n", "at most 9 digits"),
+        ("version: 1\ntesting:\n  coverage-application: 180\n", "expected a number from 0 to 100, got 180"),
+        ("version: 1\ntesting:\n  coverage-application: -5\n", "expected a number from 0 to 100, got -5"),
+        ("version: 1\nruntime:\n  java: -7\n", "expected a number of 1 or more, got -7"),
         ("version: 1\nmessaging:\n  vm-queues: yes\n", "true or false"),
         ("version: 1\nlogging:\n  correlation-id-outbound: sometimes\n", "expected one of"),
         ("version: 1\ntesting:\n  secrets: vault\n", "expected one of test-properties, provider"),

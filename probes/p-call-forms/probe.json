@@ -1,0 +1,7 @@
+{
+  "description": "The forms in which an expression reads a property with p(): a space before the bracket, several lines, backticks, XML entities, Mule::p, inside $(...) and in a condition without #[ ]. An escaped \\${key} and p('key') inside a text are not reads.",
+  "claims": ["skills/mule-project/scripts/project_check.py"],
+  "check": "munit",
+  "args": ["--check-all-flows"],
+  "status": "passed"
+}

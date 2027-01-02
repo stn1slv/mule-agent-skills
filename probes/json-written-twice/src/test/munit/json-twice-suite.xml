@@ -8,6 +8,11 @@
     <munit:execution><flow-ref name="http-json-of-json"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
   </munit:test>
+  <munit:test name="t-http-json-output-of-text">
+    <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="http-json-output-of-text"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;{\\&quot;a\\&quot;: 1}&quot;']"/></munit:validation>
+  </munit:test>
   <munit:test name="t-http-text-output">
     <munit:enable-flow-sources><munit:enable-flow-source value="echo"/></munit:enable-flow-sources>
     <munit:execution><flow-ref name="http-text-output"/></munit:execution>

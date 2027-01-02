@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:os="http://www.mulesoft.org/schema/mule/os"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd
+        http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+
+  <munit:config name="cleared-suite.xml"/>
+
+  <munit:before-test name="clear-store">
+    <os:clear objectStore="cleared-store"/>
+  </munit:before-test>
+
+  <munit:test name="cleared-one">
+    <munit:execution><flow-ref name="cleared-flow"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.cleared]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="cleared-two">
+    <munit:execution><flow-ref name="cleared-flow"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[vars.cleared]" is="#[MunitTools::equalTo(0)]"/>
+    </munit:validation>
+  </munit:test>
+
+</mule>

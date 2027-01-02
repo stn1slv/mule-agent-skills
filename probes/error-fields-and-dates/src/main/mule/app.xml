@@ -35,7 +35,12 @@ fun show(f) = do {
   muleMessage: show(() -> error.muleMessage.attributes.statusCode),
   errorMessage: show(() -> error.errorMessage.attributes.statusCode),
   errorMessageUpper: show(() -> error.errorMessage.attributes.StatusCode),
+  muleMessageInBrackets: show(() -> error['muleMessage'].attributes.statusCode),
   errors: show(() -> error.errors),
+  errorsInQuotes: show(() -> error.'errors'),
+  statusInBrackets: show(() -> error['errorMessage'].attributes['statusCode']),
+  statusIsText: error.errorMessage.attributes['statusCode'] == "404",
+  statusIsTextAsNumber: error.errorMessage.attributes.'statusCode' == "404" as Number,
   childErrors: show(() -> sizeOf(error.childErrors))
 }]]></ee:set-payload></ee:message>
           </ee:transform>
@@ -58,6 +63,9 @@ fun show(f) = do { var r = try(f) --- if (r.success) r.result else "error: " ++ 
   year31: |2024-12-31| as String {format: "yyyy-MM-dd"},
   hourOf12: |2024-12-30T15:04:00| as String {format: "hh:mm"},
   dayOfYear: |2024-12-30| as String {format: "DD"},
+  minuteAsMonth: |2024-12-30T15:04:05| as String {format: "dd/mm/yyyy"},
+  minuteAsMonthOfDate: show(() -> |2024-12-30| as String {format: "yyyy-mm-dd"}),
+  monthAsMinute: |2024-12-30T15:04:05| as String {format: "HH:MM:ss"},
   unquotedT: show(() -> |2024-12-30T15:04:00| as String {format: "yyyy-MM-ddTHH:mm:ss"}),
   readUnquotedT: show(() -> "2024-12-30T15:04:00" as LocalDateTime {format: "yyyy-MM-ddTHH:mm:ss"}),
   writeCarried: show(() -> write(|2024-12-30T15:04:00Z| as DateTime {format: "yyyy-MM-ddTHH:mm:ssZ"}, "application/json")),

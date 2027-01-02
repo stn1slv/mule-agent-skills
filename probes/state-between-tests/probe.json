@@ -1,0 +1,8 @@
+{
+  "description": "On Mule 4.9.22 with MUnit 3.7.5 and Object Store connector 1.3.4, a key stored in one test is there in the next test of the suite, in every store. In a store with persistent=\"true\" and in the default store it is also there in the next suite of the run; in a store with persistent=\"false\" it is not. munit:before-test with os:clear removes it. MUnit chooses the order of the tests, so each test compares the stores with the number of tests that ran before it.",
+  "claims": [
+    "skills/mule-munit/references/suites-and-events.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

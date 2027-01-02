@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+  <munit:config name="customers-suite.xml"/>
+
+  <!-- MUnit chooses the order of the tests and suites, so each test compares the stores with the number of tests that ran before it. -->
+  <munit:test name="customers-one">
+    <munit:execution>
+      <set-variable variableName="inSuite" value="#[output application/java --- (java!java::lang::System::getProperty('ran-customers') default '0') as Number]"/>
+      <set-variable variableName="inRun" value="#[output application/java --- (java!java::lang::System::getProperty('ran-all') default '0') as Number]"/>
+      <set-variable variableName="ignored" value="#[output application/java --- [java!java::lang::System::setProperty('ran-customers', (vars.inSuite + 1) as String), java!java::lang::System::setProperty('ran-all', (vars.inRun + 1) as String)]]"/>
+      <flow-ref name="count-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[[vars.inMemory, vars.onDisk, vars.unnamed]]" is="#[MunitTools::equalTo([vars.inSuite, vars.inRun, vars.inRun])]"/>
+    </munit:validation>
+  </munit:test>
+
+  <munit:test name="customers-two">
+    <munit:execution>
+      <set-variable variableName="inSuite" value="#[output application/java --- (java!java::lang::System::getProperty('ran-customers') default '0') as Number]"/>
+      <set-variable variableName="inRun" value="#[output application/java --- (java!java::lang::System::getProperty('ran-all') default '0') as Number]"/>
+      <set-variable variableName="ignored" value="#[output application/java --- [java!java::lang::System::setProperty('ran-customers', (vars.inSuite + 1) as String), java!java::lang::System::setProperty('ran-all', (vars.inRun + 1) as String)]]"/>
+      <flow-ref name="count-flow"/>
+    </munit:execution>
+    <munit:validation>
+      <munit-tools:assert-that expression="#[[vars.inMemory, vars.onDisk, vars.unnamed]]" is="#[MunitTools::equalTo([vars.inSuite, vars.inRun, vars.inRun])]"/>
+    </munit:validation>
+  </munit:test>
+
+</mule>

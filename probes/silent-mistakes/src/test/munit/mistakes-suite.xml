@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:munit="http://www.mulesoft.org/schema/mule/munit" xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+  <munit:config name="mistakes-suite.xml"/>
+  <munit:dynamic-port propertyName="api.port" min="20000" max="50000"/>
+  <munit:test name="attributes-after-http-request">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-http-request"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/http-request/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-db-select">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-db-select"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/db-select/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-db-insert">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-db-insert"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/db-insert/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-file-read">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-file-read"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/file-read/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-os-retrieve">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-os-retrieve"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/os-retrieve/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-vm-publish-consume">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="reply"/><munit:enable-flow-source value="after-vm-publish-consume"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/vm-publish-consume/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-parallel-foreach">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-parallel-foreach"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/parallel-foreach/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-scatter-gather">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-scatter-gather"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/scatter-gather/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: null, method: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-file-write">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-file-write"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/file-write/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: '5', method: 'GET'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-os-store">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-os-store"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/os-store/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: '5', method: 'GET'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-vm-publish">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-vm-publish"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/vm-publish/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: '5', method: 'GET'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-foreach">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-foreach"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/foreach/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: '5', method: 'GET'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="attributes-after-target">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="after-target"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/after/target/5"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[{id: payload.id, method: payload.method}]" is="#[MunitTools::equalTo({id: '5', method: 'GET'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="property-comparison-test">
+    <munit:execution><flow-ref name="property-comparison"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({a: false, b: true, c: false, d: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="list-after-parallel-foreach-test">
+    <munit:execution><flow-ref name="list-after-parallel-foreach"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({id: null, mapped: [null, null], messages: [1, 2]})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="object-after-scatter-gather-test">
+    <munit:execution><flow-ref name="object-after-scatter-gather"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({id: null, a: null, first: 1})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-in-parallel-foreach-test">
+    <munit:execution><flow-ref name="variable-in-parallel-foreach"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({n: 0, inner: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-in-async-test">
+    <munit:execution><flow-ref name="variable-in-async"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({n: 0})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-in-foreach-test">
+    <munit:execution><flow-ref name="variable-in-foreach"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({n: 2})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="sql-name-in-quotes-test">
+    <munit:execution><flow-ref name="sql-name-in-quotes"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(0)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="sql-joined-list-test">
+    <munit:execution><flow-ref name="sql-joined-list"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(0)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="sql-parameter-for-each-value-test">
+    <munit:execution><flow-ref name="sql-parameter-for-each-value"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(1)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="uri-parameter-missing-test">
+    <munit:execution><try><flow-ref name="uri-parameter-missing"/><set-payload value="no error"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('MULE:UNKNOWN')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="hyphen-without-quotes-test">
+    <munit:execution><try><flow-ref name="hyphen-without-quotes"/><set-payload value="no error"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('MULE:EXPRESSION')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="unknown-module-path-test">
+    <munit:execution><try><flow-ref name="unknown-module-path"/><set-payload value="no error"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('MULE:EXPRESSION')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="sql-parameter-missing-test">
+    <munit:execution><try><flow-ref name="sql-parameter-missing"/><set-payload value="no error"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('MULE:UNKNOWN')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="sql-list-in-one-parameter-test">
+    <munit:execution><try><flow-ref name="sql-list-in-one-parameter"/><set-payload value="no error"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('DB:QUERY_EXECUTION')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="undeclared-queue-test">
+    <munit:execution><try><flow-ref name="undeclared-queue"/><set-payload value="no error"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.namespace ++ ':' ++ error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('MULE:UNKNOWN')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="a-repeated-request-without-a-correlation-header-passes">
+    <munit:enable-flow-sources><munit:enable-flow-source value="idempotent"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/idempotent" sendCorrelationId="NEVER"><http:response-validator><http:success-status-code-validator values="0..599"/></http:response-validator></http:request><http:request config-ref="self" method="GET" path="/idempotent" sendCorrelationId="NEVER"><http:response-validator><http:success-status-code-validator values="0..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(200)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="a-repeated-correlation-header-is-a-duplicate">
+    <munit:enable-flow-sources><munit:enable-flow-source value="idempotent"/></munit:enable-flow-sources>
+    <munit:execution><http:request config-ref="self" method="GET" path="/idempotent" sendCorrelationId="ALWAYS" correlationId="same"><http:response-validator><http:success-status-code-validator values="0..599"/></http:response-validator></http:request><http:request config-ref="self" method="GET" path="/idempotent" sendCorrelationId="ALWAYS" correlationId="same"><http:response-validator><http:success-status-code-validator values="0..599"/></http:response-validator></http:request></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[attributes.statusCode]" is="#[MunitTools::equalTo(500)]"/></munit:validation>
+  </munit:test>
+  <munit:test name="text-with-expression-in-path-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="text-with-expression-in-path"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('/echo/')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="text-with-expression-in-key-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="text-with-expression-in-key"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo([2])]"/></munit:validation>
+  </munit:test>
+  <munit:test name="text-with-expression-in-description-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="text-with-expression-in-description"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('EXPRESSION')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-after-scatter-gather-target-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="variable-after-scatter-gather-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({step: null})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-after-scatter-gather-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="variable-after-scatter-gather"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({step: 'done'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="variable-after-flow-ref-target-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="variable-after-flow-ref-target"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({inner: null, outer: 'old'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="target-with-vars-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="target-with-vars"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({answer: null, names: ['vars.answer']})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="validator-in-foreach-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="validator-in-foreach"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo([1])]"/></munit:validation>
+  </munit:test>
+  <munit:test name="validator-in-until-successful-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="validator-in-until-successful"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('RETRY_EXHAUSTED DUPLICATE_MESSAGE')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="validator-before-until-successful-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="validator-before-until-successful"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('DOWN')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="reconnect-on-request-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="reconnect-on-request"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({kind: 'CONNECTIVITY', quick: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="fixed-content-length-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="fixed-content-length"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('{&quot;a&quot;:')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="default-header-and-header-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="default-header-and-header"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo(['own', 'default'])]"/></munit:validation>
+  </munit:test>
+  <munit:test name="forwarded-headers-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="forwarded-headers"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({length: '8', body: '{&quot;a&quot;: 1,'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="whole-error-as-answer-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="whole-error-as-answer"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({large: true, source: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="pool-first-row-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="pool-first-row"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({item: 4, kind: 'CONNECTIVITY'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="pool-max-rows-row-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="pool-max-rows-row"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({item: 4, kind: 'CONNECTIVITY'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="pool-in-memory-row-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="pool-in-memory-row"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({item: 4, kind: 'CONNECTIVITY'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="pool-is-empty-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="pool-is-empty"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({item: 4, kind: 'CONNECTIVITY'})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="pool-all-rows-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="pool-all-rows"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('ok')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="pool-in-a-transaction-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="pool-in-a-transaction"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('ok')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="global-property-twice-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="global-property-twice"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('second')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="dollar-with-backslash-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="dollar-with-backslash"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({'\$top': 5})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="call-foreach-over-map-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-foreach-over-map"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="call-foreach-over-variable-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-foreach-over-variable"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({status: 200, handled: true})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="call-foreach-over-elements-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-foreach-over-elements"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({status: 500, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="call-foreach-over-java-elements-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><flow-ref name="call-foreach-over-java-elements"/></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo({status: 200, handled: false})]"/></munit:validation>
+  </munit:test>
+  <munit:test name="target-value-with-vars-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><try><flow-ref name="target-value-with-vars"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('EXPRESSION')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="target-value-with-correlation-id-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><try><flow-ref name="target-value-with-correlation-id"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('EXPRESSION')]"/></munit:validation>
+  </munit:test>
+  <munit:test name="dollar-without-backslash-test">
+    <munit:enable-flow-sources><munit:enable-flow-source value="ok"/><munit:enable-flow-source value="echo"/><munit:enable-flow-source value="forward"/><munit:enable-flow-source value="whole-error"/><munit:enable-flow-source value="foreach-over-map"/><munit:enable-flow-source value="foreach-over-variable"/><munit:enable-flow-source value="foreach-over-elements"/><munit:enable-flow-source value="foreach-over-java-elements"/></munit:enable-flow-sources>
+    <munit:execution><try><flow-ref name="dollar-without-backslash"/><error-handler><on-error-continue logException="false"><set-payload value="#[error.errorType.identifier]"/></on-error-continue></error-handler></try></munit:execution>
+    <munit:validation><munit-tools:assert-that expression="#[payload]" is="#[MunitTools::equalTo('EXPRESSION')]"/></munit:validation>
+  </munit:test>
+</mule>

@@ -5,9 +5,11 @@ jars of its dependencies, its MUnit suites, and the DataWeave text in them. Shar
 from __future__ import annotations
 
 import contextlib
+import functools
 import re
 import xml.parsers.expat
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,8 +53,10 @@ SENT_CONTENT = {
     (FILE, "content"): "file:content",
     (VM, "content"): "vm:content",
 }
-OUTPUT_DIRECTIVE = re.compile(r"\boutput\s+[\w*]+/")
+OUTPUT_DIRECTIVE = re.compile(r"\boutput\s+(?P<format>[\w*]+(?:/[\w.*+-]+)?)")
 WRITE_CALL = re.compile(r"\s*write\s*\(")
+WRITE_INFIX = re.compile(r"\s*[\w.]+\s+write\b(?!\s*\()")
+JSON_TYPE = re.compile(r"([\"'])(?:application/json(?:\s*;[^\"']*)?|json)\1")
 # The format of "as Binary", the start of a DataWeave map, and the key of a Kafka record as the listener gave it, with
 # the field of the map that holds it.
 NULL_DEFAULT = re.compile(r"\s*#\[\s*(?:output\s+application/java\s*---\s*)?null\s*\]\s*")
@@ -127,7 +131,11 @@ UNBOUND_PREFIX = xml.parsers.expat.errors.codes[xml.parsers.expat.errors.XML_ERR
 SEPARATOR = " "  # expat joins the namespace URI and the local name with it
 
 # A value that looks like a DataWeave selector, such as vars.orderId, in an attribute without #[ ].
-BARE_EXPRESSION = re.compile(r"(?:vars|payload|attributes|message|error)\.[A-Za-z_][\w.]*")
+BARE_EXPRESSION = re.compile(
+    r"(?:(?:vars|payload|attributes|message|error)\.[A-Za-z_][\w.]*"
+    r"|(?:vars|payload|attributes)(?:\.[A-Za-z_]\w*|\[(?:-?\d+|'[^'\]]+'|\"[^\"\]]+\")\])+)"
+    r"(?:\s+(?:default\s+(?:'[^']*'|\"[^\"]*\"|[\w.]+)|as\s+[A-Z]\w+))?"
+)
 # Attributes that Mule reads as an expression also without #[ ] (measured on Mule 4.9.22 for foreach collection and
 # choice when expression), and attributes that hold names, not values.
 IMPLICIT_EXPRESSIONS = frozenset(
@@ -148,6 +156,11 @@ NAME_ATTRIBUTES = frozenset(
         "objectStore",
         "path",
     }
+)
+# Attributes that hold a name with dots, such as error.orders: only vars. and attributes. are then
+# an expression.
+DOTTED_NAMES = frozenset(
+    {"queueName", "destination", "topic", "key", "exchangeName", "routingKey", "channel", "subject"}
 )
 # A value that names a file, such as error.yaml or payload.json, is not an expression.
 FILE_NAME = re.compile(r"\.(?:xml|ya?ml|properties|dwl|json|csv|txt|log|raml|wsdl|xsd|jks|p12|pem)$", re.IGNORECASE)
@@ -185,7 +198,7 @@ TRANSFORM_SCRIPTS = ("set-payload", "set-attributes", "set-variable")  # the scr
 ANY_TYPES = frozenset({"ANY", "MULE:ANY"})
 
 # Modules whose operations take a config-ref but call no other system.
-LOCAL_MODULES = ("/validation", "/os", "/json-logger")
+LOCAL_MODULES = ("/validation", "/os", "/json-logger", "/crypto")
 
 # A variable read: vars.name, vars."name" or vars["name"]. Not a longer path such as payload.vars.name.
 VARIABLE_READ = re.compile(
@@ -219,11 +232,39 @@ class Finding:
         return {name: value for name, value in vars(self).items() if name not in {"subject", "keys", "unreadable"}}
 
 
+@dataclass(eq=False)
+class Element:
+    """One element of a configuration file or a suite, with its place in the tree."""
+
+    uri: str
+    local: str
+    attributes: dict[str, str]  # as expat gives them: "uri name" for an attribute with a namespace
+    line: int
+    parent: Element | None = field(default=None, repr=False)
+    children: list[Element] = field(default_factory=list, repr=False)
+    text: str = ""
+    text_line: int = 0  # the line where the text starts
+
+    @property
+    def name(self) -> str:
+        """The name with the usual prefix, such as http:request; no prefix for the core."""
+        if self.uri == CORE:
+            return self.local
+        return f"{'ee' if self.uri == EE else self.uri.rpartition('/')[2]}:{self.local}"
+
+    def walk(self) -> Iterator[Element]:
+        """This element and everything inside it, in the order of the file."""
+        yield self
+        for child in self.children:
+            yield from child.walk()
+
+
 @dataclass
 class ConfigFile:
     """What the checks need from one configuration file."""
 
     path: str
+    tree: list[Element] = field(default_factory=list)  # every element, in the order of the file
     globals: dict[str, str] = field(default_factory=dict)  # name -> namespace URI
     references: list[tuple[str, str, int]] = field(default_factory=list)  # (target, namespace URI, line)
     placeholders: list[tuple[str, int]] = field(default_factory=list)  # (key, line)
@@ -268,6 +309,7 @@ class ConfigFile:
     unbounded_parallel: list[int] = field(default_factory=list)  # lines of parallel-foreach to report
     overlapping_schedulers: list[int] = field(default_factory=list)  # lines of scheduler to report
     flows: dict[str, tuple[str, bool]] = field(default_factory=dict)  # name -> (flow or sub-flow, http:listener source)
+    flow_references: list[tuple[str, int]] = field(default_factory=list)  # (name, line) per flow-ref
     # (flowRef, line) per api-gateway:autodiscovery
     autodiscoveries: list[tuple[str, int]] = field(default_factory=list)
     # Kafka consumer configuration name -> (maximumPollingInterval, maximumPollingIntervalTimeUnit) of its connection
@@ -277,8 +319,8 @@ class ConfigFile:
     http_protocols: list[tuple[str, str, int]] = field(default_factory=list)  # (element, protocol property, line)
     soap_addresses: list[tuple[str, int]] = field(default_factory=list)  # (address of a wsc:connection, line)
     null_defaults: list[int] = field(default_factory=list)  # lines of an os:default-value that is null
-    # Per value that is only a write() to JSON without an output directive: (element, line)
-    json_texts: list[tuple[str, int]] = field(default_factory=list)
+    # Per value that is only a write() to JSON, with JSON or nothing as its output: (element, the output, line)
+    json_texts: list[tuple[str, str, int]] = field(default_factory=list)
     # Per kafka:additional-property that names a class of the Kafka client: (key, class, line)
     kafka_serializers: list[tuple[str, str, int]] = field(default_factory=list)
     # Per value that a retried kafka:publish sends only once: (headers or key, variable, line)
@@ -289,10 +331,6 @@ class ConfigFile:
     # inside async), and the flows it calls as (name, inside async)
     flow_requests: dict[str, list[tuple[str | None, str | None, int, bool]]] = field(default_factory=dict)
     flow_calls: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
-    # Per until-successful that retries an http:request on every error: (line, the requests' methods)
-    unfiltered_retries: list[tuple[int, list[str]]] = field(default_factory=list)
-    # Per on-error-continue that takes every error of a try inside an until-successful: (scope line, handler line)
-    swallowed_retries: list[tuple[int, int]] = field(default_factory=list)
     # Every element: (local name, what _plain_attributes keeps)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     # What the schemas refuse: (what is wrong, message, line)
@@ -305,14 +343,6 @@ class _UnsupportedError(Exception):
 
 def path_in(project: Path, path: Path) -> str:
     return path.relative_to(project).as_posix()
-
-
-def _directly_retried(tags: list[str]) -> bool:
-    """The try that holds the current handler stands in the body of the innermost until-successful, not inside an
-    error handler or an async scope there (their errors never reach the until-successful)."""
-    scope = max(i for i, tag in enumerate(tags) if tag == CORE + SEPARATOR + "until-successful")
-    between = tags[scope + 1 : -3]
-    return not any(tag in (CORE + SEPARATOR + "error-handler", CORE + SEPARATOR + "async") for tag in between)
 
 
 class _SchemaReader:
@@ -374,19 +404,39 @@ class _SchemaReader:
         self.problems.append((subject, f"{problem}, so Mule refuses the file. {fix}.", line))
 
 
-def _json_text_only(expression: str) -> bool:
-    """Whether the expression is nothing but write(..., "application/json") and names no output: Mule then writes the
-    JSON text once more, as a JSON string."""
-    script = expression.strip()
-    if not (script.startswith("#[") and script.endswith("]")):
-        return False
-    script = script[2:-1]
+def _without_brackets(body: str) -> str:
+    """The masked text with the brackets around all of it replaced by spaces."""
+    while body.strip().startswith("("):
+        depth, start = 0, body.index("(")
+        for end in range(start, len(body)):
+            depth += (body[end] == "(") - (body[end] == ")")
+            if depth == 0:
+                break
+        if depth or body[end + 1 :].strip():
+            break
+        body = f"{body[:start]} {body[start + 1 : end]} {body[end + 1 :]}"
+    return body
+
+
+def _json_text_only(script: str) -> str:
+    """The output that a script names, or "no output", when the script is nothing but write(..., "application/json")
+    and that output is JSON or missing: Mule then writes the JSON text once more, as a JSON string. Else empty."""
+    if "write" not in script:
+        return ""
     masked = mask(script)
     header, separator, body = masked.rpartition("---")
-    call = WRITE_CALL.match(body)
-    if OUTPUT_DIRECTIVE.search(header) or not call:
-        return False
     first = len(header) + len(separator)
+    body = _without_brackets(body)
+    output = OUTPUT_DIRECTIVE.search(header)
+    if output and output.group("format").lower() not in ("application/json", "json"):
+        return ""
+    result = output.group(0) if output else "no output"
+    infix = WRITE_INFIX.match(body)
+    if infix:  # payload write "application/json"
+        return result if JSON_TYPE.fullmatch(script[first + infix.end() :].strip(" )\t\r\n")) else ""
+    call = WRITE_CALL.match(body)
+    if not call:
+        return ""
     depth, start, arguments = 1, call.end(), []
     for index in range(call.end(), len(body)):
         character = body[index]
@@ -395,8 +445,15 @@ def _json_text_only(expression: str) -> bool:
             arguments.append(script[first + start : first + index].strip())
             start = index + 1
         if depth == 0:  # the call must end where the script ends
-            return not body[start:].strip() and arguments[1:2] in (["'application/json'"], ['"application/json"'])
-    return False
+            only = not body[start:].strip() and len(arguments) > 1 and JSON_TYPE.fullmatch(arguments[1])
+            return result if only else ""
+    return ""
+
+
+def _json_text_expression(expression: str) -> str:
+    """The same for an expression in #[ ]."""
+    script = expression.strip()
+    return _json_text_only(script[2:-1]) if script.startswith("#[") and script.endswith("]") else ""
 
 
 class _KafkaReader:
@@ -482,6 +539,15 @@ class _KafkaReader:
                 self.found.append((use, name, self.lines[-1]))
 
 
+TEXT_EXPRESSION = re.compile(r"""\s*#\[\s*(?:'([^'\\$]*)'|"([^"\\$]*)")\s*\]\s*""")
+
+
+def fixed_text(value: str) -> str:
+    """The value of an attribute, also when it is written as an expression with one text, such as #['Get order']."""
+    text = TEXT_EXPRESSION.fullmatch(value)
+    return value if text is None else text.group(1) or text.group(2) or ""
+
+
 def _plain_attributes(uri: str, attributes: dict[str, str]) -> dict[str, str]:
     """The attributes without a namespace, doc:name and doc:id as written, and the namespace of the element (xmlns)."""
     plain = {
@@ -510,6 +576,7 @@ class Suite:
     lost_events: list[tuple[str, int, int]] = field(default_factory=list)  # (test, line of the event, of the spy)
     mocks: list[_Mock] = field(default_factory=list)
     elements: list[tuple[str, dict[str, str]]] = field(default_factory=list)  # as in ConfigFile, for its own flows
+    tree: list[Element] = field(default_factory=list)  # every element, in the order of the file
 
 
 STEPS_OF_TEST = ((MUNIT, "behavior"), (MUNIT, "execution"))
@@ -542,7 +609,7 @@ class _TestReader:
         if element == (MUNIT_TOOLS, "mock-when"):
             self.mock, self.usable, self.returns = _Mock(attributes.get("processor", ""), {}, line), True, set()
         elif self.mock and element == (MUNIT_TOOLS, "with-attribute"):
-            name, value = attributes.get("attributeName", ""), attributes.get("whereValue", "#[]")
+            name, value = attributes.get("attributeName", ""), fixed_text(attributes.get("whereValue", "#[]"))
             if "#[" in value or "${" in value or ":" in name.replace("doc:", "", 1):
                 self.usable = False  # an expression, a placeholder or another namespace
             self.mock.attributes[name] = value
@@ -574,6 +641,17 @@ class _TestReader:
         self.event = self.lost = None
 
 
+def _open(
+    tree: list[Element], branch: list[Element], uri: str, local: str, attributes: dict[str, str], line: int
+) -> None:
+    """Add an element to the tree, inside the last of the open elements."""
+    element = Element(uri, local, attributes, line, branch[-1] if branch else None)
+    if branch:
+        branch[-1].children.append(element)
+    tree.append(element)
+    branch.append(element)
+
+
 def parse_config(path: Path, project: Path) -> ConfigFile:
     """Read one configuration file; raise ExpatError when it is not well-formed, _UnsupportedError for a
     DOCTYPE or an encoding that Python cannot read."""
@@ -590,13 +668,10 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
     parallel: list[list[Any]] = []  # the open parallel-foreach elements: [line, has maxConcurrency, calls out]
     flow: list[str] = []  # the open top-level flow or sub-flow, by name
     consumer: list[str] = []  # the open kafka:consumer-config, by name
-    # The open until-successful scopes: [line, has a try, methods of requests without a response validator]
-    retries: list[list[Any]] = []
-    # The open on-error-continue elements of a try inside an until-successful: [line, takes every error, raises]
-    continues: list[list[Any]] = []
     in_async = 0  # how many async scopes are open
     schema = _SchemaReader(config.schema_problems)
     kafka = _KafkaReader(config.kafka_values_once)
+    branch: list[Element] = []  # the open elements
 
     def doctype(*_: object) -> None:
         raise _UnsupportedError("a DOCTYPE declaration")
@@ -608,6 +683,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
         parent = tags[-1] if tags else ""
         tags.append(tag)
         depth += 1
+        _open(config.tree, branch, uri, local, attributes, line)
         schema.start(uri, local, attributes, line)
         kafka.start(uri, local, attributes, line)
         if (uri, local) == (WSC, "connection") and "address" in attributes:
@@ -616,8 +692,11 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             protocol = PLACEHOLDER.fullmatch(attributes.get("protocol", "").strip())
             if protocol:
                 config.http_protocols.append((local, protocol.group(1), line))
-        if (uri, local) == (CORE, "set-payload") and _json_text_only(attributes.get("value", "")):
-            config.json_texts.append(("set-payload", line))
+        json_output = (
+            _json_text_expression(attributes.get("value", "")) if (uri, local) == (CORE, "set-payload") else ""
+        )
+        if json_output:
+            config.json_texts.append(("set-payload", json_output, line))
         if uri == KAFKA and local == "additional-property" and attributes.get("key", "").strip() in KAFKA_SERIALIZERS:
             chosen = attributes.get("value", "").strip()
             if chosen.startswith(KAFKA_CLIENT_CLASSES):
@@ -642,7 +721,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             flow[:] = [f"error-handler {attributes.get('name', '')}"]  # not a flow name: no flow-ref reaches it
         elif depth == 2:
             flow.clear()
-        elif depth == 3 and flow and uri == HTTP and local == "listener":
+        elif depth == 3 and flow and flow[0] in config.flows and uri == HTTP and local == "listener":
             config.flows[flow[0]] = (config.flows[flow[0]][0], True)
         if depth == 2:
             consumer[:] = [attributes.get("name", "")] if uri == KAFKA and local == "consumer-config" else []
@@ -661,29 +740,6 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                     line,
                 )
             )
-        if uri == CORE and local == "until-successful":
-            retries.append([line, False, []])
-        elif retries and uri == CORE and local == "try":
-            retries[-1][1] = True
-        elif retries and uri == HTTP and local == "request":
-            retries[-1][2].append(attributes.get("method", "GET"))
-        elif retries and uri == HTTP and local == "response-validator" and parent == HTTP + SEPARATOR + "request":
-            retries[-1][2].pop()  # the request decides which statuses fail: not judged
-        if (
-            retries
-            and uri == CORE
-            and local == "on-error-continue"
-            and len(tags) >= 3
-            and tags[-3] == CORE + SEPARATOR + "try"
-            and _directly_retried(tags)
-        ):
-            types = {t.strip().upper() for t in (attributes.get("type") or "ANY").split(",")}
-            # An earlier on-error-propagate (or a shared handler) lets some errors reach the until-successful.
-            earlier = any(handler[0] != "on-error-continue" for handler in (handlers[-1] if handlers else []))
-            every = "when" not in attributes and bool(types & ANY_TYPES) and not earlier
-            continues.append([line, every, False])
-        elif continues and uri == CORE and local == "raise-error":
-            continues[-1][2] = True
         if depth == 2 and uri == CORE and local == "configuration" and "defaultResponseTimeout" in attributes:
             config.default_response_timeout = attributes["defaultResponseTimeout"]
         if depth == 2 and uri == HTTP and local == "request-config" and "responseTimeout" in attributes:
@@ -694,6 +750,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             )
         if flow and depth > 2 and uri == CORE and local == "flow-ref" and "name" in attributes:
             config.flow_calls.setdefault(flow[0], []).append((attributes["name"], in_async > 0))
+        if uri == CORE and local == "flow-ref" and "name" in attributes:
+            config.flow_references.append((attributes["name"], line))
         if uri == CORE and local == "async":
             in_async += 1
         config.elements.append((local, _plain_attributes(uri, attributes)))
@@ -717,6 +775,7 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 and (local, attribute) not in IMPLICIT_EXPRESSIONS
                 and BARE_EXPRESSION.fullmatch(value.strip())
                 and not FILE_NAME.search(value.strip())
+                and (attribute not in DOTTED_NAMES or value.strip().startswith(("vars", "attributes")))
             ):
                 prefix = "" if uri == CORE else "ee:" if uri == EE else f"{uri.rstrip('/').rsplit('/', 1)[-1]}:"
                 config.bare_expressions.append((f"{prefix}{local}", attribute, value.strip(), line))
@@ -796,6 +855,8 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
                 config.scripts.extend((expression, line) for expression in expressions(value))
             elif value.startswith("#["):
                 config.scripts.append((value[2:-1] if value.endswith("]") else value[2:], line))
+            elif uri == CORE and (local, name) in IMPLICIT_EXPRESSIONS and "#[" not in value:
+                config.scripts.append((value, line))  # Mule reads it as an expression too
 
     def text(data: str) -> None:
         if bodies:
@@ -816,27 +877,27 @@ def parse_config(path: Path, project: Path) -> ConfigFile:
             request_config.pop()
         elif tag == EE + SEPARATOR + "transform":
             config.transforms.append(transforms.pop())
-        elif tag == CORE + SEPARATOR + "on-error-continue" and continues:
-            handler_line, every, raises = continues.pop()
-            if every and not raises and retries:
-                config.swallowed_retries.append((retries[-1][0], handler_line))
-        elif tag == CORE + SEPARATOR + "until-successful" and retries:
-            scope_line, has_try, methods = retries.pop()
-            if methods and not has_try:
-                config.unfiltered_retries.append((scope_line, methods))
-            if retries and has_try:
-                retries[-1][1] = True
         elif tag == CORE + SEPARATOR + "parallel-foreach":
             line, bounded, calls = parallel.pop()
             if calls and not bounded:
                 config.unbounded_parallel.append(line)
         first, body = starts.pop(), "".join(bodies.pop())
+        element = branch.pop()
+        element.text, element.text_line = body, first or 0
         uri, _, local = tag.rpartition(SEPARATOR)
         kafka.end(uri, local, body)
         if (uri, local) == (OS, "default-value") and first is not None and NULL_DEFAULT.fullmatch(body):
             config.null_defaults.append(first)
-        if (uri, local) in SENT_CONTENT and first is not None and _json_text_only(body):
-            config.json_texts.append((SENT_CONTENT[(uri, local)], first))
+        if (uri, local) in SENT_CONTENT and first is not None and BARE_EXPRESSION.fullmatch(body.strip()):
+            start = first + body[: len(body) - len(body.lstrip())].count("\n")
+            config.bare_expressions.append((SENT_CONTENT[(uri, local)], "", body.strip(), start))
+        json_output = _json_text_expression(body) if (uri, local) in SENT_CONTENT and first is not None else ""
+        if json_output and first is not None:
+            config.json_texts.append((SENT_CONTENT[(uri, local)], json_output, first))
+        if tag == EE + SEPARATOR + "set-payload" and first is not None:
+            json_output = _json_text_only(body)
+            if json_output.startswith("output"):  # without the directive the payload is a String, not JSON
+                config.json_texts.append(("ee:set-payload", json_output, first))
         if tag == DB + SEPARATOR + "sql" and first is not None and body.strip():
             config.sql_texts.append((body, first))
         if transforms and tag in {EE + SEPARATOR + name for name in TRANSFORM_SCRIPTS} and first is not None:
@@ -904,7 +965,10 @@ def matching_files(resources: Path, name: str) -> list[Path] | None:
 
 
 def property_values(configs: list[ConfigFile], project: Path) -> dict[str, set[str]]:
-    """Every value that the project's property files give each key, in any environment; unreadable files are skipped."""
+    """Every value that the project's property files give each key, in any environment, or else a global-property.
+
+    Unreadable files are skipped.
+    """
     values: dict[str, set[str]] = {}
     for config in configs:
         for name in config.property_files:
@@ -916,6 +980,14 @@ def property_values(configs: list[ConfigFile], project: Path) -> dict[str, set[s
                         continue
                     for key, value in entries.items():
                         values.setdefault(key, set()).add(value)
+    defaults: dict[str, str] = {}
+    for config in configs:
+        for element in config.tree:
+            if (element.uri, element.local) == (CORE, "global-property") and "value" in element.attributes:
+                defaults.setdefault(element.attributes.get("name", ""), element.attributes["value"])
+    for key, value in defaults.items():
+        if key not in values and "${" not in value:
+            values[key] = {value}
     return values
 
 
@@ -984,20 +1056,31 @@ def read_suites(project: Path) -> tuple[list[Suite], list[Finding]]:
 def _read_suite(path: Path, file: str) -> Suite:
     suite = Suite(file)
     schema, tests = _SchemaReader(suite.schema_problems), _TestReader(suite)
+    branch: list[Element] = []  # the open elements
+    texts: dict[Element, list[str]] = {}  # the parts of their texts
     parser = xml.parsers.expat.ParserCreate(namespace_separator=SEPARATOR)
 
     def start(tag: str, attributes: dict[str, str]) -> None:
         uri, _, local = tag.rpartition(SEPARATOR)
         schema.start(uri, local, attributes, parser.CurrentLineNumber)
         tests.start(uri, local, attributes, parser.CurrentLineNumber)
+        _open(suite.tree, branch, uri, local, attributes, parser.CurrentLineNumber)
         suite.elements.append((local, _plain_attributes(uri, attributes)))
 
+    def text(data: str) -> None:
+        if branch:
+            branch[-1].text_line = branch[-1].text_line or parser.CurrentLineNumber
+            texts.setdefault(branch[-1], []).append(data)
+
     def end(_: str) -> None:
+        element = branch.pop()
+        element.text = "".join(texts.pop(element, []))
         schema.end()
         tests.end()
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
+    parser.CharacterDataHandler = text
     _parse_all(parser, path)
     return suite
 
@@ -1152,38 +1235,62 @@ def _regex_end(script: str, index: int) -> int | None:
     return None
 
 
+def _string_part_end(script: str, index: int, quote: str) -> tuple[int, bool]:
+    """Where the text of a string ends that goes on at index: after the closing quote, or at the bracket of the next
+    interpolation $(...), and whether it is an interpolation."""
+    while index < len(script):
+        if script[index] == quote:
+            return index + 1, False
+        if script.startswith("$(", index):
+            return index + 1, True
+        index += 2 if script[index] == "\\" else 1
+    return len(script), False
+
+
+def _blank(out: list[str], start: int, end: int) -> None:
+    for index in range(start, end):
+        if out[index] != "\n":
+            out[index] = " "
+
+
+@functools.lru_cache(maxsize=4096)  # many rules read the same scripts
 def mask(script: str, keep_strings: bool = False) -> str:
-    """Blank the strings, regex literals and comments of a DataWeave script, keeping every line break in place.
-    With keep_strings, string literals stay as they are."""
+    """Blank the strings, regex literals and comments of a DataWeave script, keeping every line break in place. The code
+    in an interpolation, "$(...)", stays with its brackets. With keep_strings, string literals stay as they are."""
     out = list(script)
-    i = 0
+    interpolations: list[tuple[str, int]] = []  # (quote of the string, brackets open around it) per open $(...)
+    i = brackets = 0
     while i < len(script):
         end: int | None
+        char = script[i]
         if script.startswith("//", i):
             end = script.find("\n", i)
             end = len(script) if end < 0 else end
         elif script.startswith("/*", i):
             end = script.find("*/", i + 2)
             end = len(script) if end < 0 else end + 2
-        elif script[i] in "\"'`":
-            end = i + 1
-            while end < len(script) and script[end] != script[i]:
-                end += 2 if script[end] == "\\" else 1
-            end = min(end + 1, len(script))
-            if keep_strings:
-                i = end
-                continue
-        elif script[i] == "/" and _regex_allowed(script, out, i):
+        elif char in "\"'`" or (char == ")" and interpolations and brackets == 1):
+            first, quote = i, char
+            if char == ")":  # the string around the interpolation goes on
+                first, (quote, brackets) = i + 1, interpolations.pop()
+            end, interpolated = _string_part_end(script, i + 1, quote)
+            if interpolated:
+                interpolations.append((quote, brackets))
+                brackets = 1
+            if not keep_strings:
+                _blank(out, first, end)
+            i = end + interpolated  # behind the bracket of $(
+            continue
+        elif char == "/" and _regex_allowed(script, out, i):
             end = _regex_end(script, i)
             if end is None:
                 i += 1
                 continue
         else:
+            brackets += (char == "(") - (char == ")")
             i += 1
             continue
-        for k in range(i, end):
-            if out[k] != "\n":
-                out[k] = " "
+        _blank(out, i, end)
         i = end
     return "".join(out)
 

@@ -91,7 +91,7 @@ Start every inline expression in a test or a stub that reads `attributes` with `
 
    `passed` needs every test to pass and at least one test to run. `environment` means a problem outside the application (Maven, credentials, a port in use): report it rather than change the tests.
 
-Before a Maven run, the static lint finds common schema mistakes in the suites in a second. If you changed files in `src/main/mule`, also run the Maven validation. Run each as a separate call, and fix what they report:
+Before a Maven run, the static lint finds common schema mistakes in the suites in a second. If you changed files in `src/main/mule`, also run the Maven validation. Run each as a separate call. Fix what they report on code you add or change; leave the other findings, and list them in your answer:
 
 ```
 python3 <skill-dir>/scripts/mule_lint.py --project .

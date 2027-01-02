@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -153,7 +155,7 @@ def fake_maven(monkeypatch, output: str, exit_code: int) -> list[Path]:
         return subprocess.CompletedProcess(command, exit_code, output, "")
 
     monkeypatch.setattr(dw_run, "_run", run)
-    monkeypatch.setattr(dw_run, "maven_version", lambda maven, project: "3.9.16")
+    monkeypatch.setattr(dw_run, "maven_version", lambda *_, **__: "3.9.16")
     monkeypatch.setattr("dw_run.secrets.token_hex", lambda n: "TOKEN")
     return folders
 
@@ -230,6 +232,30 @@ def test_the_cli_refuses_two_script_sources(project, capsys):
             ]
         )
     assert stopped.value.code == 2
+
+
+def test_the_log_stays_after_the_copy_is_deleted(project, monkeypatch):
+    fake_maven(monkeypatch, "[ERROR] near s3cr3t-value\n", 1)
+    inputs = [(project / "in/order.json", "application/json")]
+    result = dw_run.run(project, ["mvn"], SCRIPT, inputs, properties={"a.token": "s3cr3t-value"})
+    assert result["log"] == "target/dw-run.log"
+    assert (project / result["log"]).read_text(encoding="utf-8") == "[ERROR] near ****\n"
+
+
+@pytest.mark.parametrize(
+    ("log", "status", "start"),
+    [
+        ("startup-property.log", "error", "The application did not start: "),
+        ("container-create.log", "error", "MUnit could not create"),
+        ("container-create-offline.log", "environment", "MUnit could not create the runtime that runs the tests: "),
+    ],
+)
+def test_a_failed_start_names_its_cause(project, monkeypatch, log, status, start):
+    fake_maven(monkeypatch, (FIXTURES.parent / "munit" / log).read_text(encoding="utf-8"), 1)
+    inputs = [(project / "in/order.json", "application/json")]
+    result = dw_run.run(project, ["mvn"], SCRIPT, inputs, offline=True)
+    assert result["status"] == status
+    assert result["findings"][0].startswith(start)
 
 
 def test_the_cli_exit_code_follows_the_status(project, monkeypatch, capsys):
@@ -428,3 +454,46 @@ def test_a_structured_file_read_as_text_gets_a_warning(project, monkeypatch, nam
     if warned:
         assert "arrives parsed" in case["warning"]
         assert "write(payload, " in case["warning"]
+
+
+def test_the_copy_finds_a_parent_next_to_the_project(project, tmp_path):
+    parent = tmp_path / "parent" / "pom.xml"
+    parent.parent.mkdir()
+    parent.write_text("<project/>", encoding="utf-8")
+    (project / "pom.xml").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><parent><artifactId>p</artifactId>'
+        "<relativePath>../parent</relativePath></parent></project>",
+        encoding="utf-8",
+    )
+    work = project / "target" / "dw-run-x"
+    work.mkdir(parents=True)
+    dw_run.build_copy(project, work, SCRIPT, [(project / "in/order.json", "application/json")], [], None, "x")
+    text = (work / "pom.xml").read_text(encoding="utf-8")
+    relative = text.partition("<relativePath>")[2].partition("<")[0]
+    assert (work / relative).resolve() == parent.resolve()
+    assert '<project xmlns="http://maven.apache.org/POM/4.0.0">' in text
+
+
+def test_a_script_in_another_encoding_is_a_usage_error(project, capsys):
+    (project / "s.dwl").write_bytes('%dw 2.0\n---\n"caf\u00e9"\n'.encode("latin-1"))
+    with pytest.raises(SystemExit) as stopped:
+        dw_run.main(["--project", str(project), "--script", "s.dwl", "--input", "in/order.json"])
+    assert stopped.value.code == 2
+    assert "--script: s.dwl is not valid UTF-8 (byte 16): save it as UTF-8" in capsys.readouterr().err
+
+
+def test_every_output_can_be_printed_on_a_console_with_another_encoding(project, monkeypatch):
+    result = {"check": "dw-run", "status": "ok", "cases": [{"output": "\u4e2d \u20ac"}]}
+    monkeypatch.setattr(dw_run, "run", lambda *_, **__: result)
+    monkeypatch.setattr(dw_run, "select_maven", lambda *_: ["mvn"])
+    for encoding in ("cp1252", "ascii", "utf-8"):
+        printed = io.BytesIO()
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(printed, encoding=encoding))
+        assert (
+            dw_run.main(
+                ["--project", str(project), "--script", "src/main/resources/dw/Formats.dwl", "--input", "in/order.json"]
+            )
+            == 0
+        )
+        sys.stdout.flush()
+        assert json.loads(printed.getvalue().decode("utf-8")) == result

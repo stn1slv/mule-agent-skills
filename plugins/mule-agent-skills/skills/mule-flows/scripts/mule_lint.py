@@ -30,7 +30,21 @@ cheap to find before Maven runs:
   one warning lists every missing name instead of one per reference.
   mule_validate.py checks the same thing with certainty after a clean Maven
   build.
-- ``property``: a ``${key}`` placeholder in a configuration file is not defined
+  An expression, ``config-ref="#[...]"``, is an error: Mule takes it as a name
+  and does not start (measured on Mule 4.9.22).
+- ``flow-ref``: a literal name in a ``flow-ref`` of the application names no
+  flow or sub-flow in the project's configuration files or the files they
+  import. Error: the build stops, also for a name in another case, with a space
+  around it or with text before an expression (measured with mule-maven-plugin
+  4.10.3). The build accepts another global element, such as an
+  ``error-handler``, but then the application does not start or the call fails
+  (measured on Mule Kernel 4.9.22). A placeholder or an expression is not
+  judged, and nothing is reported when an imported file cannot be read. One
+  warning for all names, when a plugin of the POM or of a parent writes files
+  into ``src/main/mule``, or a parent is missing from the local repository: the
+  flows can come from there when the build runs.
+- ``property``: a ``${key}`` placeholder in a configuration file, or a fixed key
+  in ``p('key')`` that has no ``default`` and no comparison with null, is not defined
   in any property file that the configuration loads, in a global-property or
   as a built-in property. Every file that matches a file name with a
   placeholder counts (``${mule.env}.yaml`` matches every .yaml, .yml or
@@ -47,6 +61,8 @@ cheap to find before Maven runs:
   unless the runtime supplies it, the application does not start (measured
   on Mule 4.9.22). The message names a parent POM missing from the local
   repository, whose dependencies were then not read.
+  Also a warning: a global-property that one file sets to two values; the last
+  one wins (measured on Mule 4.9.22).
 - ``autodiscovery-flow``: the ``flowRef`` of an ``api-gateway:autodiscovery``
   names no flow, a sub-flow, or a flow without an ``http:listener`` source.
   Error: API Manager enforces policies only on a flow with an HTTP Listener
@@ -61,10 +77,14 @@ cheap to find before Maven runs:
   ``dw::Mule``) nor a .dwl file in src/main/resources, nor
   in the jar of a dependency (also one from a parent POM) in the local Maven
   repository. Warning: a dependency that is not there can supply the module. One warning per module, at its
-  first import; when a parent POM is missing from the local repository, one
+  first use, an import or a full path such as
+  ``dw::core::Strings::capitalize(...)``; when a parent POM is missing from the local repository, one
   warning lists the modules and names that parent. An imported module name with a hyphen is an error: DataWeave
   cannot parse it. Inline DataWeave is the text of
-  the ee: elements and ``#[...]`` expressions. The module list is the one of
+  the ee: elements, ``#[...]`` expressions, and the attributes that Mule reads
+  as an expression without ``#[ ]``: ``when expression``, ``foreach
+  collection`` and ``parallel-foreach collection``. The other rules for
+  DataWeave read the same texts. The module list is the one of
   DataWeave 2.9, the version in Mule 4.9: on an older Mule 4 runtime a module
   added after its DataWeave version is not reported.
 
@@ -76,8 +96,11 @@ cheap to find before Maven runs:
   the measured parents count: ``HTTP:UNAUTHORIZED`` and ``HTTP:FORBIDDEN`` are
   under ``HTTP:CLIENT_SECURITY``, ``MULE:CLIENT_SECURITY`` and
   ``MULE:SECURITY``; ``HTTP:CONNECTIVITY`` is under ``MULE:CONNECTIVITY``
-  (Mule 4.9.9, HTTP connector 1.11.1). Other parents, a type with ``*`` or a
-  property placeholder, and an ``on-error ref`` are not judged.
+  (Mule 4.9.9, HTTP connector 1.11.1); ``MULE:RETRY_EXHAUSTED`` is under
+  ``MULE:CONNECTIVITY``, ``MULE:COMPOSITE_ROUTING`` under ``MULE:ROUTING`` and
+  ``MULE:DUPLICATE_MESSAGE`` under ``MULE:VALIDATION`` (Mule 4.9.22). Other
+  parents, a type with ``*`` or a property placeholder, and an ``on-error
+  ref`` are not judged.
 
 - ``concat-default``: ``a ++ b default c`` without parentheses, where ``b``
   is not a literal. Warning: ``++`` and ``default`` group from left to right,
@@ -87,8 +110,9 @@ cheap to find before Maven runs:
   operand is not judged.
 
 - ``status-code-text``: ``attributes.statusCode`` (also through ``message.``
-  or ``error.errorMessage.``) compared with ``==`` or ``!=`` to a string, such
-  as ``attributes.statusCode == '401'``. Error: the status code is a Number,
+  or ``error.errorMessage.``, or as ``attributes['statusCode']``) compared with ``==`` or ``!=`` to a string, such
+  as ``attributes.statusCode == '401'``, or searched in a list of only strings
+  (``['401', '403'] contains attributes.statusCode``). Error: the status code is a Number,
   and a Number never equals a string (measured on Mule 4.9.9), so the
   condition is always false (``!=``: always true). ``~=``, ``as String`` and
   other paths, such as ``payload.statusCode``, are not reported.
@@ -96,10 +120,19 @@ cheap to find before Maven runs:
 - ``infix-precedence``: ``contains``, ``startsWith``, ``endsWith``,
   ``matches`` or ``mod`` written between two operands, with an ``and``, ``or``
   or ``not`` beside it that is not inside parentheses, such as
-  ``payload.tags contains "a" and vars.ok`` or ``vars.ok and vars.t matches
-  /a/``; for ``mod`` also a comparison or a calculation, such as ``vars.n mod
+  ``payload.tags contains "a" and vars.ok``, ``payload.tags contains("a") and
+  vars.ok`` or ``vars.ok and vars.t matches /a/``; for ``mod`` also a comparison or a calculation, such as ``vars.n mod
   2 == 0``. Error: the call takes all of it as its operand, so the expression
   fails or gives a wrong value (measured on Mule 4.9.9 and 4.9.22).
+  Also ``not`` before an ``and`` or ``or`` at the same level: ``not a and b``
+  is ``not (a and b)``, while ``!a and b`` negates only ``a`` (4.9.22).
+  Also a comparison after ``contains``, ``startsWith``, ``endsWith``,
+  ``matches``, ``joinBy``, ``splitBy``, ``find``, ``scan`` or ``replace ...
+  with`` between two operands, such as ``vars.l joinBy "," == "a,b"``.
+  Also ``default`` with a literal and an operator after it: ``vars.n default
+  0 > 1`` is ``vars.n default (0 > 1)``. A fallback that is a calculation of
+  its own, such as ``default 60 * 1000``, and one that is no literal, such as
+  ``default vars.a == 1``, are not reported.
 
 - ``error-mapping-any``: an ``error-mapping`` without ``sourceType`` (or with
   an empty one). Warning: the mapping then takes every error of the operation
@@ -154,7 +187,8 @@ cheap to find before Maven runs:
   collection opens as many calls at the same time.
 
 - ``retry-unfiltered``: an ``until-successful`` that holds an
-  ``http:request`` and no ``try``. Warning: it retries every error, also a 4xx
+  ``http:request`` and no ``try`` with an ``on-error-continue`` or a shared
+  handler. Warning: it retries every error, also a 4xx
   that a retry cannot fix, and ends with ``MULE:RETRY_EXHAUSTED`` (measured on
   Mule 4.9.9). A request with its own ``http:response-validator`` is not
   judged. The message adds the duplicate risk of a POST or PATCH.
@@ -165,9 +199,10 @@ cheap to find before Maven runs:
   4.9.22). Spaces at the start and the end are removed, so they are not
   reported.
 
-- ``retry-catch-all``: an ``on-error-continue`` without ``when`` whose type
-  is missing or ``ANY``, in a ``try`` inside an ``until-successful``, that
-  does not raise an error again. Warning: the ``try`` then ends without an
+- ``retry-catch-all``: an ``on-error-continue`` without ``when`` (or with
+  ``#[true]``) whose type is missing or ``ANY``, in a ``try`` inside an
+  ``until-successful``, also in a shared ``error-handler``, that does not raise
+  an error again. Warning: the ``try`` then ends without an
   error, so the scope never retries (measured on Mule 4.9.22: the body ran
   once).
 
@@ -176,7 +211,13 @@ cheap to find before Maven runs:
   ``#[ ]``. Warning: Mule takes it as plain text (measured on Mule 4.9.22).
   ``foreach collection``, ``parallel-foreach collection`` and ``when
   expression``, which Mule reads as expressions anyway, are not reported,
-  nor attributes that hold names, such as ``doc:name`` or ``variableName``.
+  nor attributes that hold names, such as ``doc:name`` or ``variableName``;
+  a queue, a topic or a key only for ``vars.`` and ``attributes.``. Also
+  ``payload[0].id``, ``vars['id']``, ``vars.a default 1`` and the text of an
+  ``http:body`` or a similar element.
+  Also an attribute, or the text of an ``http:body``, with a ``#[...]`` inside
+  a longer text. The ``message`` of a logger and the ``content`` of a
+  parse-template are templates and are not reported, nor MUnit elements.
 
 - ``oauth-refresh-condition``: a ``refreshTokenWhen`` of an OAuth grant
   that is always true, reads the body (``payload``), or does not compare
@@ -187,14 +228,19 @@ cheap to find before Maven runs:
   response and without an error. A property placeholder is not judged.
 
 - ``sql-from-values``: a ``db:sql`` whose text carries values: an
-  interpolation ``$(...)`` inside SQL quotes, ``++`` in the SQL expression, a
-  whole statement that is only ``#[payload]`` or a variable, or an ``#[...]``
-  inside plain SQL text. Warning: the Database Connector documentation says to
-  pass values as input parameters. An interpolation outside quotes, such as a
-  table name, is not reported.
+  interpolation ``$(...)`` inside SQL quotes or in the place of a value (after
+  a comparison, ``LIKE`` or ``BETWEEN``, or in the list of ``IN`` or
+  ``VALUES``), ``++`` in the SQL expression with more than fixed texts and
+  properties, a whole statement that is only
+  ``#[payload]`` or a variable, or an ``#[...]`` inside plain SQL text.
+  Warning: the Database Connector documentation says to pass values as input
+  parameters. Another interpolation, such as the name of a table, names of
+  parameters, a value ``as Number`` or a property, is not reported.
 
 - ``cron-time-zone``: a ``cron`` ``timeZone`` (also one that a property
-  file gives) that Java does not know, such as ``CEST`` or ``EDT``, or that
+  file gives) that Java does not know, such as ``CEST`` or ``EDT``, an
+  offset with ``UTC`` (``UTC+2``) or a region ID with a typing mistake or
+  another case (``Europe/Amstredam``), or that
   Java reads in another way than many people expect: ``EST``, ``MST`` and
   ``HST`` are fixed offsets without daylight saving time, ``IST`` is India and
   ``BST`` is Bangladesh. Warning: Mule 4.9.22 passes the value to
@@ -203,14 +249,15 @@ cheap to find before Maven runs:
 
 - ``logger-secret``: a core ``logger`` whose message reads a ``secure::``
   property (``${secure::...}`` or ``p('secure::...')``). Warning: the log
-  gets the value in clear text. A check whether the value is set, such as
-  ``p('secure::key') != null``, is not reported.
+  gets the value in clear text. Also a variable that the same flow set from
+  such a property. A check whether the value is set, such as
+  ``p('secure::key') != null``, and its length are not reported.
 
 - ``logger-attributes``: a core ``logger`` at INFO or above (the default
   level) without a message, or whose message is only ``#[message]``,
   ``#[attributes]``, ``#[attributes.headers]`` or
-  ``#[attributes.queryParams]``, or that writes the headers or query
-  parameters as a whole inside a longer expression. Warning: measured on Mule 4.9.22, the text of
+  ``#[attributes.queryParams]``, or that writes the attributes, the headers or
+  the query parameters as a whole inside a longer expression. Warning: measured on Mule 4.9.22, the text of
   HTTP attributes shows API key headers, cookies and query parameters, and the
   headers written as JSON show every value. DEBUG and TRACE loggers are not
   reported.
@@ -253,13 +300,16 @@ cheap to find before Maven runs:
   measured on Mule 4.9.22). Use ``error.errorMessage`` and
   ``error.childErrors``. Error when mule-artifact.json allows only Java 17 or
   later (minMuleVersion 4.9 or later, or only such javaSpecificationVersions),
-  otherwise a warning: on an older Java the fields still work.
+  otherwise a warning: on an older Java the fields still work. A script
+  with its own parameter or variable named ``error`` is not judged.
 
 - ``date-pattern``: the ``format`` of a DataWeave coercion to or from a String
   or a date type (``as String {format: ...}``), whose letters do not
   mean what they seem to: ``Y`` (week-based year) without ``w``, ``h`` (1 to
-  12) without ``a``, ``D`` (day of the year) next to ``M``, or an unquoted
-  ``T``. A pattern with ``#`` or ``0`` is a number format and is skipped.
+  12) without ``a``, ``D`` (day of the year) next to ``M``, ``m`` (minute) in
+  the place of the month, such as ``yyyy-mm-dd``, ``M`` (month) in the place
+  of the minute, such as ``HH:MM:ss``, or an unquoted ``T``. A pattern with
+  ``#`` or ``0`` is a number format and is skipped.
   Warning: measured on Mule 4.9.22, ``YYYY`` gave 2025 for 2024-12-30 and 31
   (the week-based year also depends on the locale), and an unquoted ``T`` failed with "Unknown pattern letter: T" where
   the pattern was used.
@@ -323,9 +373,12 @@ cheap to find before Maven runs:
 
 - ``json-text``: an ``http:body``, ``kafka:message``, ``file:content``,
   ``vm:content`` or ``set-payload`` that is only ``write(...,
-  "application/json")`` without an ``output`` directive. Error, and a warning
-  for ``set-payload``: Mule writes the text as JSON once more, so the receiver
-  gets a JSON string in quotes instead of the object (measured on Mule 4.9.22).
+  "application/json")``, also in brackets, as ``payload write "json"`` or with a
+  charset, without an ``output`` directive or with ``output
+  application/json``; an ``ee:set-payload`` only with that directive. Error,
+  and a warning for ``set-payload``: Mule writes the text as JSON once more, so
+  the receiver gets a JSON string in quotes instead of the object (measured on
+  Mule 4.9.22).
 
 - ``event-before-spy``: a ``munit:set-event`` with a payload or attributes
   stands before a ``munit-tools:spy`` of the same test, with no step that uses
@@ -337,7 +390,173 @@ cheap to find before Maven runs:
   variables, but every processor that it matches has a ``target``. Warning: the
   variable is not set, and the payload that the processor leaves alone is
   replaced (measured with the same versions for ``http:request`` and
-  ``flow-ref``). A matcher with an expression or a placeholder is not judged.
+  ``flow-ref``). A matcher with an expression or a placeholder is not judged;
+  one text in an expression, such as ``#['Get order']``, counts as the text.
+- ``conventions-invalid``: the team's mule-conventions.yaml cannot be read or has
+  a wrong setting. Warning: none of its settings counts then, so the rules that
+  follow them use the defaults, and ``error-namespace`` does not run.
+- ``variable-unknown``: DataWeave reads a variable that nothing in the project
+  sets, and the project sets one whose name differs in one letter (two in a
+  name of eight letters or more). Warning: the value is null, without an error.
+  Upper and lower case make no difference (measured on Mule 4.9.22). A name
+  that differs only in digits is not reported. Not judged when a variable name
+  is an expression, an imported file cannot be read or a ``flow-ref`` calls a
+  flow that is not in the project.
+- ``attributes-lost``: a flow reads a field that only the attributes of an
+  ``http:listener`` have, such as ``attributes.uriParams``, ``queryParams`` or
+  ``method``, after an operation without a ``target`` that puts its own
+  attributes, or none, in their place: ``http:request``, the ``db:``
+  operations, ``file:read`` and ``file:list``, ``os:retrieve`` and
+  ``os:contains``, ``vm:consume`` and ``vm:publish-consume``,
+  ``parallel-foreach`` and ``scatter-gather``. Warning: the value is null
+  (measured on Mule 4.9.22, also after a ``try`` or an ``until-successful``;
+  after a ``foreach`` the old attributes are back). Followed through
+  ``flow-ref``, ``try``, ``until-successful`` and ``choice``; not judged when
+  only one branch replaces them, after an operation of another connector or
+  ``ee:set-attributes``, and in a script loaded with ``resource=``.
+- ``uri-param``: the ``path`` of an ``http:request`` has a ``{name}`` that its
+  ``http:uri-params`` do not give. Error: no request is sent, "Illegal character
+  in path" (measured on Mule 4.9.22; ``customerid`` does not fill
+  ``{customerId}``). Not judged when the path is an expression or
+  ``http:uri-params`` is not one map with fixed keys.
+- ``password-literal``: a ``password``, ``passphrase``, ``clientSecret``,
+  ``token`` or a similar attribute of a global element, such as a connection, a
+  key store or an authentication, holds a fixed text. Warning: the secret is in
+  the repository and in the built application. Not reported: a ``${...}``, an
+  expression, a database in memory (``:mem`` in its ``url``) and the
+  password of a trust store. The message does not show the value.
+- ``cron-fields``: a ``cron`` ``expression`` (also one that a property file or a
+  ``global-property`` gives) with fewer than six fields, such as the five of
+  Unix, or without a ``?`` in exactly one of the two day fields. Error: the
+  application does not start (measured on Mule 4.9.22 and its Quartz 2.3.2).
+- ``listener-error-body``: an ``http:listener`` without an ``http:body`` in an
+  ``http:error-response``, in a flow that calls a connector or the APIkit
+  router. Warning: the client gets the description of the error, which can hold
+  internal details (measured on Mule 4.9.22). One finding per file. Not
+  reported when the flow, its shared handler or the default handler has an
+  ``on-error-continue`` that takes every error, when that handler is not in the
+  project, and in a flow without such a call, such as a health check.
+  Also an ``http:body`` of a listener, or the last payload of a flow with a
+  listener, that is the whole error object in JSON, XML or YAML.
+- ``property-type``: ``p('key')`` compared with ``==`` or ``!=`` to a number or
+  to ``true`` or ``false``, without ``as``. Error: a property is a text, so the
+  answer is always the same (measured on Mule 4.9.22). ``>`` and ``<`` convert
+  the text and ``~=`` too, so they are not reported.
+- ``sql-parameter``: a ``:name`` in the ``db:sql`` of a ``db:select``,
+  ``insert``, ``update`` or ``delete``. Error when ``db:input-parameters`` do
+  not give it, in the same upper and lower case: every call fails with
+  ``MULE:UNKNOWN`` (measured with Database connector 1.16.6). Warning when a
+  given name stands inside SQL quotes, where it is plain text, and for
+  ``IN (:ids)`` with a list or a joined text (measured on H2). Comments,
+  ``::type`` casts and texts such as ``'HH24:MI:SS'`` are not read. Not judged:
+  an SQL text or parameters from an expression that is not one map with fixed
+  keys.
+- ``vm-queue``: a VM listener or operation names a queue that the
+  ``vm:queues`` of its ``vm:config`` in the project do not have. Error: every
+  call fails, "queue ... is not defined" (measured on Mule 4.9.22). Not judged
+  when a name has a placeholder or an expression, or when the ``vm:config`` is
+  not in the project, as in a Mule domain.
+
+- ``time-unit``: a number that is probably meant in another unit, without a
+  unit beside it. A ``vm:consume`` or ``vm:publish-consume`` with a ``timeout``
+  of 500 or more that looks like milliseconds (1000, 30000, 500), while the
+  default is seconds; and a ``fixed-frequency`` below 100, such as 60 or 5, while
+  the default is milliseconds. Warning.
+
+- ``records-lost``: a field of the payload, such as ``payload.id``,
+  ``payload[0].id`` or ``payload map $.id``, is read after a
+  ``parallel-foreach`` or a ``scatter-gather`` without a ``target``. Warning:
+  the payload is then the messages of the items or routes, so the value is null
+  (measured on Mule 4.9.22). Followed like ``attributes-lost``, until an element
+  sets the payload.
+
+- ``variable-lost``: a variable that only a ``parallel-foreach``, an ``async`` or
+  a ``scatter-gather`` with a ``target`` sets, or that such a scope counts up
+  (``vars.n + 1``), is read after the scope in the same flow; or one that only a
+  flow sets which every ``flow-ref`` calls with a ``target``. Warning: the
+  variable keeps the value from before, or null (measured on Mule 4.9.22).
+- ``mock-literal``: a ``munit-tools:payload``, ``attributes`` or ``variable`` in
+  a ``then-return`` whose ``value`` is plain text. Error: MUnit looks for a
+  global element with that name, so the suite does not start (measured with
+  MUnit 3.7.5 on Mule 4.9.22; ``munit:set-event`` takes plain text).
+- ``nested-placeholder``: ``${host.${env}}``. Error: Mule does not resolve a
+  placeholder inside a placeholder, so the application does not start (measured
+  on Mule 4.9.22).
+
+- ``selector-hyphen``: a field with a hyphen without quotes after ``vars``,
+  ``payload``, ``attributes``, ``message`` or ``error``, such as
+  ``vars.order-id``. Error: DataWeave subtracts ``id``, and the script does not
+  compile (measured on Mule 4.9.22). Not reported when the script can define the
+  second name: a variable, a parameter, a pattern or an import.
+
+- ``duplicate-check``: an ``idempotent-message-validator`` without
+  ``idExpression`` inside a ``foreach`` or ``parallel-foreach``, where all items
+  have the same correlation ID, so every item after the first is refused; or in
+  a flow that starts with an HTTP, file, SFTP, FTP or email listener or a
+  scheduler, where a repeated message has a new one (measured on Mule 4.9.22
+  for HTTP without an ``X-Correlation-ID`` header). Also a validator inside an
+  ``until-successful`` with a step behind it that can fail: the second attempt
+  is refused. Warning. A flow of a message broker and a sub-flow are not judged.
+- ``target-value``: a ``targetValue`` that reads ``vars`` or ``correlationId``, or
+  a ``target`` that starts with ``vars.`` or ``#[``. Error: ``targetValue`` knows
+  only the result, so the operation runs and the flow then fails with
+  ``MULE:EXPRESSION``; the value of such a ``target`` is not in the variable that
+  is meant (measured on Mule 4.9.22). MUnit elements are not judged.
+
+- ``http-reconnect``: a ``reconnect`` or ``reconnect-forever`` of an
+  ``http:request`` or of its ``http:request-connection``. Warning: it repeats no
+  request, also after a refused connection (measured on Mule 4.9.22 with HTTP
+  connector 1.11.1).
+
+- ``request-headers``: the ``http:headers`` of an ``http:request`` are exactly
+  ``attributes.headers`` or hold a literal ``Content-Length``, so a longer body
+  is cut; or they set a header that ``http:default-headers`` of its
+  configuration sets too, so both are sent. Warning (measured on Mule 4.9.22
+  with HTTP connector 1.11.1). Only a map with fixed keys is read.
+
+- ``db-pool``: a ``db:select`` in a ``foreach`` or ``parallel-foreach``, on a
+  ``db:config`` with a ``db:pooling-profile``, whose rows are read only with
+  ``[0]`` or ``isEmpty(...)``. Warning: each round keeps a connection, and when
+  the pool is empty the select fails with ``DB:CONNECTIVITY`` (measured on Mule
+  4.9.22 with Database connector 1.16.6). Not judged inside a transaction, when
+  another expression reads the rows, or when a processor can take the payload.
+
+- ``dollar-name``: ``$top``, ``$filter`` or another OData name at the start of a
+  DataWeave string or of a query parameter in one, without a backslash, and
+  nothing in the script defines the name. Error: the script fails (measured on
+  Mule 4.9.22).
+- ``foreach-collection``: the ``collection`` of a ``foreach`` has a ``map`` or a
+  ``pluck`` whose lambda converts a value of the item with ``as``, or calls
+  ``fail``; or it reads repeated elements of an XML payload (``.*name``) without
+  an ``output`` directive. Warning: the error comes while the loop asks for the
+  next item, outside of what an error handler watches, so no handler of the flow
+  runs and nothing is logged (measured on Mule 4.9.22). Not reported: a
+  conversion in ``filter`` or ``flatMap``, whose error reached the handler, one
+  behind an ``if``, rows of the Database connector, a loop whose error an outer
+  scope or the caller of the flow gets, and XML only when an earlier step or an
+  attribute read shows it.
+- ``mock-scope``: a ``mock-when`` in a test takes more or fewer calls than it
+  says: of ``flow-ref`` without attributes, while ``munit:execution`` starts the
+  flow with a ``flow-ref``; with attributes, before one of the same processor
+  without attributes in the same ``munit:behavior``; or in ``munit:before-suite``.
+  Warning (measured with MUnit 3.7.5 on Mule 4.9.22; a spy is not judged).
+
+- ``test-variable``: a ``set-variable`` in ``munit:before-suite``, or in
+  ``munit:behavior`` before a ``munit:set-event`` without
+  ``cloneOriginalEvent="true"``, when nothing in between reads the variable;
+  the first form only when a test or a flow reads it.
+  Warning: the flow under test does not get it (measured with MUnit 3.7.5).
+
+- ``assert-never-fails``: an ``assert-that`` of ``#[payload]`` with ``not(...)``
+  around ``containsString``, ``hasItem``, ``hasSize`` or ``hasKey`` (the last
+  three also for ``#[payload.name]``), while the last step that sets the payload
+  says that it is JSON. Warning: it always passes (measured with MUnit 3.7.5).
+  A Java payload, and one from a connector without ``outputMimeType``, are not
+  judged.
+
+- ``default-hash``: ``HMACWith`` or ``HMACBinary`` with two arguments, or
+  ``hashWith`` with one. Warning: ``dw::Crypto`` then uses SHA-1 (measured on
+  Mule 4.9.22).
 
 Output: {"check", "status", "complete", "findings"}. Each finding has the fields
 of the other check scripts plus ``rule``, the name of the check that found it.
@@ -348,8 +567,8 @@ finding has severity error, otherwise "clean"; warnings do not change it.
 "clean" means only that these rules found nothing. The DataWeave reader is a
 light scanner, not a parser, so the MUnit run remains the certain check for
 imports and properties. Known limits: a template is read only in a logger
-message (other attributes count only when they start with ``#[``); attribute
-values reach the scanner with line breaks turned into spaces, so a ``//``
+message (other attributes count only when they start with ``#[`` or Mule reads
+them as an expression anyway); attribute values reach the scanner with line breaks turned into spaces, so a ``//``
 comment in a multi-line attribute hides the rest of it; a regex literal is
 recognised only after an operator, a keyword or a function that takes one.
 
@@ -367,10 +586,14 @@ import _python_check  # noqa: F401  # isort: skip  # before the other imports: a
 
 import argparse
 import contextlib
+import difflib
+import functools
 import json
 import re
 import tempfile
 import zipfile
+import zoneinfo
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -387,7 +610,6 @@ from mule_config import (
     Finding,
     Library,
     Suite,
-    expressions,
     keys_or_error,
     mask,
     matching_files,
@@ -397,7 +619,49 @@ from mule_config import (
     read_imports,
     read_suites,
 )
+from mule_rules import (
+    PROPERTY_CALL,
+    check_cron_fields,
+    check_default_hashes,
+    check_dollar_names,
+    check_dynamic_config_refs,
+    check_error_objects,
+    check_error_responses,
+    check_foreach_collections,
+    check_http_reconnects,
+    check_hyphen_selectors,
+    check_idempotent_validators,
+    check_literal_secrets,
+    check_logged_variables,
+    check_lost_attributes,
+    check_lost_records,
+    check_lost_variables,
+    check_mixed_expressions,
+    check_mock_literals,
+    check_mock_scopes,
+    check_negated_matchers,
+    check_nested_placeholders,
+    check_open_selects,
+    check_property_types,
+    check_repeated_globals,
+    check_request_headers,
+    check_schedulers,
+    check_sql_parameters,
+    check_swallowed_retries,
+    check_targets,
+    check_test_variables,
+    check_unfiltered_retries,
+    check_unknown_variables,
+    check_uri_params,
+    check_vm_queues,
+    defines,
+    edits,
+    logs_attributes,
+    logs_secret,
+)
 from project_files import (
+    BUILT_IN_PROPERTIES,
+    build_writes,
     dependency_jars,
     dependency_modules,
     deployment_properties,
@@ -411,8 +675,6 @@ VALIDATION = "http://www.mulesoft.org/schema/mule/validation"
 # Dependency classifiers of an API specification, fragment or Exchange asset: an archive, not a jar, whose files
 # this check does not read.
 SPEC_CLASSIFIERS = {"raml", "raml-fragment", "oas", "oas3", "json-schema", "evented-api", "wsdl", "xsd", "asyncapi"}
-# Built-in properties, from "Configuring Properties" in the Mule 4.9 documentation.
-BUILT_IN_PROPERTIES = frozenset({"app.home", "app.name", "domain.name", "api.name", "mule.home"})
 # Modules of the DataWeave 2.9 standard library (Mule 4.9), from the DataWeave reference.
 DATAWEAVE_MODULES = frozenset(
     {
@@ -448,7 +710,7 @@ DATAWEAVE_MODULES = frozenset(
 # The look-behind skips selectors of a field named import, such as payload.import or payload.@import.
 IMPORT = re.compile(
     rf"(?<![\w:!$.@*?^#&])import\s+(?:(?:\*|{NAME}(?:\s+as\s+{NAME})?(?:\s*,\s*{NAME}(?:\s+as\s+{NAME})?)*)\s+from\s+)?"
-    rf"(?P<module>(?:java!)?{NAME}(?:::{NAME})*(?:-[A-Za-z0-9_:-]*)?)"
+    rf"(?P<module>(?:\w+!)?{NAME}(?:::{NAME})*(?:-[A-Za-z0-9_:-]*)?)"
 )
 KNOWN_NAMES_LIMIT = 20
 
@@ -530,9 +792,10 @@ def check_mock_targets(suites: list[Suite], elements: list[tuple[str, dict[str, 
 
 
 def check_mocks_and_events(project: Path, elements: list[tuple[str, dict[str, str]]]) -> list[Finding]:
-    """The rules event-before-spy and mock-target, for munit_run.py."""
+    """The rules event-before-spy, mock-target, mock-scope and test-variable, for munit_run.py."""
     suites, _ = read_suites(project)
-    return check_lost_events(suites) + check_mock_targets(suites, elements)
+    found = check_lost_events(suites) + check_mock_targets(suites, elements)
+    return found + check_mock_scopes(suites) + check_test_variables(suites)
 
 
 def _schema_findings(file: str, problems: list[tuple[str, str, int]]) -> list[Finding]:
@@ -588,6 +851,55 @@ def check_config_refs(configs: list[ConfigFile], unreadable: list[str]) -> list[
     ]
 
 
+def check_flow_refs(configs: list[ConfigFile], project: Path, unreadable: list[str]) -> list[Finding]:
+    """A flow-ref to a name that nothing defines. configs include the files imported from dependency jars."""
+    if unreadable:
+        return []  # the flow can come from one of these files
+    names = {name for config in configs for name in config.globals}
+    flows = sorted({name for config in configs for name in config.flows})
+    findings = []
+    unknown: list[tuple[str, str, int]] = []  # (file, name, line) per flow-ref to a name that no file defines
+    for config in configs:
+        if "!/" in config.path:
+            continue  # a file from a dependency jar only supplies names
+        for target, line in config.flow_references:
+            if "${" in target or target.startswith("#[") or target in flows:
+                continue
+            if target in names:
+                message = (
+                    f"flow-ref '{target}' names a global element that is not a flow or sub-flow. The build accepts "
+                    "it, but with an error-handler the application does not start, and with an object the call fails "
+                    "with MULE:UNKNOWN (measured on Mule Kernel 4.9.22)."
+                )
+                findings.append(Finding(CHECK, "error", message, config.path, line, rule="flow-ref", subject=target))
+                continue
+            unknown.append((config.path, target, line))
+    parent = missing_parent(project) if unknown else None
+    if unknown and (parent or build_writes(project, "mule")):
+        missing = sorted({target for _, target, _ in unknown})
+        why = (
+            f"The parent POM {parent} is not in the local Maven repository, and it can supply them."
+            if parent
+            else "A plugin of the POM or of a parent POM writes files into src/main/mule when the build runs, and they "
+            "can come from there (measured with mule-maven-plugin 4.10.3: the build then accepts the name)."
+        )
+        message = (
+            f"{_count(missing, 'flow-ref target names', 'flow-ref targets name')} no flow or sub-flow in the project "
+            f"files: {_listed(missing)}. {why} mule_validate.py gives the certain answer."
+        )
+        file, _, first = unknown[0]
+        findings.append(Finding(CHECK, "warning", message, file, first, rule="flow-ref", keys=[*unknown]))
+    else:
+        for file, target, line in unknown:
+            similar = ", ".join(f"'{name}'" for name in difflib.get_close_matches(target, flows))
+            message = (
+                f"flow-ref '{target}' names no flow or sub-flow in the project files, so the build stops "
+                "(measured with mule-maven-plugin 4.10.3)." + (f" Similar names: {similar}." if similar else "")
+            )
+            findings.append(Finding(CHECK, "error", message, file, line, rule="flow-ref", subject=target))
+    return findings
+
+
 def _count(items: list[str], one: str, many: str) -> str:
     return f"1 {one}" if len(items) == 1 else f"{len(items)} {many}"
 
@@ -599,6 +911,27 @@ def _names_only(names: list[str], line: int) -> list[tuple[str, str, int | None]
 
 def _listed(names: list[str], limit: int = 10) -> str:
     return ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else "")
+
+
+# What shows that the key may be missing: a default, a comparison with null, a test for empty.
+_MAY_BE_MISSING = re.compile(r"\s*\)*\s*(?:default\b|(?:==|!=)\s*null\b)")
+_NULL_BEFORE = re.compile(r"(?:null\s*(?:==|!=)|\bis(?:Empty|Blank)\s*\()\s*$")
+
+
+def _property_calls(sources: list[tuple[str, str, int]]) -> list[tuple[str, str, int]]:
+    """(key, file, line) of each property that DataWeave needs: p('key') gives null for a key that nothing sets."""
+    found = []
+    for file, text, first in sources:
+        calls = list(PROPERTY_CALL.finditer(text)) if "p" in text and "(" in text else []
+        masked = mask(text) if calls else ""
+        if not calls or defines("p", masked):
+            continue
+        for call in calls:
+            if masked[call.start()] == " " or _MAY_BE_MISSING.match(masked, call.end()):
+                continue
+            if not _NULL_BEFORE.search(_tail(masked, call.start())):
+                found.append((call.group("key"), file, first + text.count("\n", 0, call.start())))
+    return found
 
 
 def check_properties(
@@ -682,15 +1015,16 @@ def check_properties(
         return problems, False
     first: dict[str, tuple[str, int]] = {}
     count: dict[str, int] = {}
-    for config in configs:
-        for key, line in config.placeholders:
-            prefix, separator, rest = key.partition("::")
-            if separator and prefix != "secure":
-                continue  # another properties provider, such as file::
-            if (rest in secure) if separator else (key in plain):
-                continue
-            first.setdefault(key, (config.path, line))
-            count[key] = count.get(key, 0) + 1
+    placeholders = [(key, config.path, line) for config in configs for key, line in config.placeholders]
+    starts = {key for key, *_ in placeholders}  # without these the application does not start
+    for key, file, line in placeholders + _property_calls(_dataweave_sources(configs, project)):
+        prefix, separator, rest = key.partition("::")
+        if separator and prefix != "secure":
+            continue  # another properties provider, such as file::
+        if (rest in secure) if separator else (key in plain):
+            continue
+        first.setdefault(key, (file, line))
+        count[key] = count.get(key, 0) + 1
     unreadable = list(dict.fromkeys(unreadable))
     deployed = deployment_properties(project)
     by_deployment = sorted(key for key in first if key in deployed)  # a secure:: key is never a deployment key
@@ -732,6 +1066,8 @@ def check_properties(
             f"Property '{key}'{uses} is not defined in {source} or a built-in property; "
             "it must come from the deployment."
         )
+        if key not in starts:
+            message += f" Without it p('{key}') is null, and the application starts (measured on Mule 4.9.22)."
         places = _names_only([key], line)
         findings.append(Finding(CHECK, "warning", message, file, line, rule="property", keys=places))
     return findings, True
@@ -748,6 +1084,9 @@ def _header_end(masked: str) -> int:
         elif depth == 0 and masked.startswith("---", index):
             return index
     return -1
+
+
+_MODULE_PATH = re.compile(r"(?<![\w.$:])(?P<module>dw(?:::\w+)+)::\w+(?!\w*::)")
 
 
 def _imports(script: str, *, module_file: bool) -> list[tuple[str, int]]:
@@ -783,15 +1122,27 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
     unknown: dict[str, tuple[str, int]] = {}
     hyphens: dict[str, tuple[str, int]] = {}
     uses: dict[str, int] = {}
+    called: set[str] = set()  # modules in a full path to a function
     for file, text, first, module_file in sources:
         for module, offset in _imports(text, module_file=module_file):
-            if "-" in module and not module.startswith("java!"):
+            if "!" in module:
+                continue  # a loader, such as java!, jsonschema!, avroschema! or xmlschema!
+            if "-" in module:
                 hyphens.setdefault(module, (file, first + offset))
                 continue
-            if module.startswith("java!") or module in DATAWEAVE_MODULES or module in local:
+            if module in DATAWEAVE_MODULES or module in local:
                 continue
             unknown.setdefault(module, (file, first + offset))
             uses[module] = uses.get(module, 0) + 1
+        code = mask(text) if "dw::" in text else ""
+        for match in _MODULE_PATH.finditer(code):  # dw::core::Strings::capitalize(...) without an import
+            module = match.group("module")
+            if re.search(r"\b(?:import|from)\s+$", code[: match.start()]):
+                continue  # the import itself names a module, not a function
+            if module not in DATAWEAVE_MODULES and module not in local:
+                called.add(module)
+                unknown.setdefault(module, (file, first + text.count("\n", 0, match.start())))
+                uses[module] = uses.get(module, 0) + 1
     supplied = dependency_modules(project) if unknown else set()
     missing = [(m, where) for m, where in sorted(unknown.items(), key=lambda item: item[1]) if m not in supplied]
     parent = missing_parent(project) if missing else None
@@ -812,10 +1163,11 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
         findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module", keys=keys))
         missing = []
     for module, (file, line) in missing:
-        count = f" (imported {uses[module]} times)" if uses[module] > 1 else ""
+        verb = "used" if module in called else "imported"
+        count = f" ({verb} {uses[module]} times)" if uses[module] > 1 else ""
         message = (
             f"DataWeave module '{module}'{count} is not in the DataWeave 2.9 standard library or in "
-            "src/main/resources; unless a dependency supplies it, the scripts that import it fail when they run."
+            "src/main/resources; unless a dependency supplies it, the scripts that use it fail when they run."
         )
         keys = _names_only([module], line)
         findings.append(Finding(CHECK, "warning", message, file, line, rule="dw-module", keys=keys))
@@ -831,16 +1183,33 @@ def check_dataweave_modules(configs: list[ConfigFile], project: Path) -> tuple[l
     return findings, read_all
 
 
+def _selector(name: str) -> str:
+    """The pattern of a selector for a field: .name, ?.name, .'name' or ['name']."""
+    return rf"""\??(?:\.(?:{name}\b|'{name}'|"{name}")|\[\s*(?:'{name}'|"{name}")\s*\])"""
+
+
 # The HTTP status code of the message attributes, a Number. Not a longer path such as payload.attributes.statusCode.
-_STATUS_PATH = r"(?<![\w.?$])(?:message\??\.)?(?:error\??\.errorMessage\??\.)?attributes\??\.statusCode\b"
+_STATUS_CODE = "attributes" + _selector("statusCode")
+_STATUS_PATH = (
+    rf"(?<![\w.?$])(?:(?:message|error{_selector('errorMessage')}){_selector('attributes')}|attributes)"
+    + _selector("statusCode")
+)
 _TEXT = r"(?P<q>[\"'])[^\"'\n]*(?P=q)"
 STATUS_TEXT = (
-    re.compile(rf"(?P<path>{_STATUS_PATH})(?:\s+default\s+\d+)?\s*\)?\s*(?P<op>==|!=)\s*{_TEXT}"),
+    re.compile(rf"(?P<path>{_STATUS_PATH})(?:\s+default\s+\d+)?\s*\)?\s*(?P<op>==|!=)\s*{_TEXT}(?!\s*as\b)"),
     re.compile(
-        rf"{_TEXT}\s*(?P<op>==|!=)\s*(?P<open>\()?\s*(?P<path>{_STATUS_PATH})"
+        rf"(?<![.@*&#^]){_TEXT}\s*(?P<op>==|!=)\s*(?P<open>\()?\s*(?P<path>{_STATUS_PATH})"
+        r"(?(open)(?:\s+default\s+\d+)?\s*\))(?!\s*(?:as\b|default\b|\.))"
+    ),
+    # A list of only strings that contains it, such as ['401', '403'] contains attributes.statusCode
+    re.compile(
+        rf"(?<![\w)\]\"'])\[\s*{_TEXT}(?:\s*,\s*(?:'[^'\n]*'|\"[^\"\n]*\"))*"
+        rf"\s*\]\s*(?P<op>contains)\s*(?P<open>\()?\s*(?P<path>{_STATUS_PATH})"
         r"(?(open)(?:\s+default\s+\d+)?\s*\))(?!\s*(?:as\b|default\b|\.))"
     ),
 )
+# A call around the path, such as toString(attributes.statusCode): its result is compared, not the status code.
+_CALLED = re.compile(r"(?!(?:and|or|not|if|else)\b)\b[A-Za-z_]\w*\s*\(\s*$")
 
 
 def _dataweave_sources(configs: list[ConfigFile], project: Path) -> list[tuple[str, str, int]]:
@@ -864,7 +1233,10 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
                 start, quote = match.start("path"), match.start("q")
                 if masked[start] == " " or masked[quote] != " ":
                     continue  # the path is inside a string or comment, or the quote does not start a string
-                outcome = "always false" if match.group("op") == "==" else "always true"
+                before = masked[max(0, start - 60) : start]
+                if match.group("op") != "contains" and quote > start and _CALLED.search(before):
+                    continue
+                outcome = "always true" if match.group("op") == "!=" else "always false"
                 message = (
                     f"'{match.group(0).strip()}' compares the HTTP status code, a Number, with a string, so it is "
                     f'{outcome} (measured on Mule 4.9.9: 401 == "401" is false). Compare with a number, such as '
@@ -879,9 +1251,11 @@ def check_status_code_text(configs: list[ConfigFile], project: Path) -> list[Fin
 # Also on an error in childErrors or suppressedErrors, such as error.suppressedErrors[0].muleMessage, and through a
 # multi-value selector such as error.childErrors.muleMessage.
 ERROR_FIELD = re.compile(
-    r"(?<![\w.$?])error\??\.(?:(?:childErrors|suppressedErrors)(?:\s*\[[^\]\n]*\])?\s*\??\.)?"
-    r"(?P<field>muleMessage|errors)\b"
+    rf"(?<![\w.$?])error(?:(?:{_selector('childErrors')}|{_selector('suppressedErrors')})(?:\s*\[[^\]\n]*\])?\s*)?"
+    r"\??(?:\.|\.[\"']|\[\s*[\"'])(?P<field>muleMessage|errors)\b"
 )
+# A parameter or a variable of the script with the name error: error.errors is then a field of its value.
+_OWN_ERROR = re.compile(r"\bvar\s+error\b|\([^()]*\berror\b[^()]*\)\s*(?::\s*\w+\s*)?(?:->|=(?!=))")
 ERROR_FIELD_FIX = {"muleMessage": "errorMessage", "errors": "childErrors"}
 
 
@@ -912,6 +1286,8 @@ def check_error_fields(configs: list[ConfigFile], project: Path) -> list[Finding
     findings = []
     for file, text, first in _dataweave_sources(configs, project):
         masked = mask(text)
+        if _OWN_ERROR.search(masked):
+            continue
         for match in ERROR_FIELD.finditer(text):
             if masked[match.start()] == " ":
                 continue  # inside a string or a comment
@@ -936,6 +1312,21 @@ DATE_FORMAT = re.compile(
 )
 
 
+# An M where the minute belongs: between the hour and the second, or right after the hour.
+_MONTH_AS_MINUTE = re.compile(r"[HhKk][^A-Za-z]*M+[^A-Za-z]*s|[HhKk]:?M+(?![A-Za-z]|[^A-Za-z]*[yud])")
+
+
+def _minute_as_month(letters: str) -> bool:
+    """Whether a date without a month has an m that stands neither after the hour nor before the second."""
+    if "M" in letters or "L" in letters or not re.search(r"[yud]", letters):
+        return False
+    runs = [match.group(0)[0] for match in re.finditer(r"([A-Za-z])\1*", letters)]
+    return any(
+        letter == "m" and (before not in "HhKk" or not before) and after != "s"
+        for before, letter, after in zip(["", *runs], runs, [*runs[1:], ""])
+    )
+
+
 def _date_pattern_problems(pattern: str) -> list[str]:
     """The problems of the letters of a java.time pattern that do not do what they seem to."""
     letters = re.sub(r"'[^']*'", "", pattern)  # text in single quotes is literal
@@ -954,11 +1345,18 @@ def _date_pattern_problems(pattern: str) -> list[str]:
         problems.append("h is the hour from 1 to 12 without AM or PM: 15:04 became 03:04; write H")
     if "D" in letters and "M" in letters:
         problems.append("D is the day of the year: 2024-12-30 gave 365 (measured); write d")
+    if _minute_as_month(letters):
+        problems.append(
+            "m is the minute, not the month: 30 December 2024 at 15:04 became 30/04/2024 with dd/mm/yyyy, and a Date "
+            "without a time fails; write M"
+        )
+    if _MONTH_AS_MINUTE.search(letters):
+        problems.append("M is the month, not the minute: 15:04:05 on 30 December became 15:12:05; write m")
     return problems
 
 
 def check_date_patterns(configs: list[ConfigFile], project: Path) -> list[Finding]:
-    """A date format in DataWeave whose letters do not mean what they seem to: Y, h, D, or an unquoted T."""
+    """A date format in DataWeave whose letters do not mean what they seem to: Y, h, D, m, M, or an unquoted T."""
     findings = []
     for file, text, first in _dataweave_sources(configs, project):
         masked = mask(text)
@@ -980,7 +1378,7 @@ def check_date_patterns(configs: list[ConfigFile], project: Path) -> list[Findin
 
 
 # Infix calls that take everything up to the end of the expression as their right operand, "and" and "or" too.
-_INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=\s)")
+_INFIX = re.compile(r"(?<![\w.$])(?P<name>contains|startsWith|endsWith|matches)(?=[\s(])")
 # What can end the left operand of an infix call: a name, a number, a closing bracket or a string or regex.
 _OPERAND_END = re.compile(r"[\w$)\]}\"'`/]")
 _NOT_OPERANDS = frozenset(
@@ -1003,13 +1401,52 @@ def _tail(text: str, end: int) -> str:
     return text[max(0, end - 40) : end]
 
 
-def _is_infix(with_strings: str, match: re.Match[str]) -> bool:
+def _has_two_arguments(masked: str, index: int) -> bool:
+    """Whether brackets with more than one argument stand here, as in the prefix call contains(a, b)."""
+    while index < len(masked) and masked[index].isspace():
+        index += 1
+    if not masked.startswith("(", index):
+        return False
+    depth = 0
+    for position in range(index, len(masked)):
+        char = masked[position]
+        depth += (char in "([{") - (char in ")]}")
+        if depth == 0 or (char == "," and depth == 1):
+            return depth > 0
+    return False
+
+
+def _is_infix(text: str, masked: str, with_strings: str, match: re.Match[str]) -> bool:
     """Whether a name is an infix call: an operand ends before it, and it is no key and no operand itself."""
     before = _tail(with_strings, match.start())
     previous = re.search(r"(\w+)$", before)
     if not before or not _OPERAND_END.match(before[-1]) or (previous and previous.group(1) in _NOT_OPERANDS):
         return False  # a prefix call such as contains(a, b), or the start of an expression
-    return not _NOT_INFIX_AFTER.match(with_strings, match.end())
+    if _has_two_arguments(masked, match.end()):
+        return False  # a prefix call after a bracket, such as if (a) contains(b, c)
+    return not _NOT_INFIX_AFTER.match(text, match.end())  # with_strings has no regex literal, such as matches /a/ == b
+
+
+def _same_level(masked: str, start: int) -> Iterator[int]:
+    """The positions from start on at its nesting level, up to the end of the expression."""
+    depth = 0
+    for index in range(start, len(masked)):
+        char = masked[index]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth < 0:
+                return
+        elif depth == 0:
+            if _ENDS.match(masked, index):
+                return
+            yield index
+
+
+def _in_name(masked: str, index: int) -> bool:
+    """Whether the character before a position makes it part of a name or a selector."""
+    return index > 0 and (masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&")
 
 
 def _infix_logical(text: str) -> list[_Call]:
@@ -1017,26 +1454,87 @@ def _infix_logical(text: str) -> list[_Call]:
     masked, with_strings = mask(text), mask(text, keep_strings=True)
     found = []
     for match in _INFIX.finditer(masked):
-        if not _is_infix(with_strings, match):
+        if not _is_infix(text, masked, with_strings, match):
             continue
-        depth, index = 0, match.end()
-        while index < len(masked):
-            char = masked[index]
-            if char in "([{":
-                depth += 1
-            elif char in ")]}":
-                depth -= 1
-                if depth < 0:
-                    break
-            elif depth == 0:
-                if _ENDS.match(masked, index):
-                    break
-                logical = _LOGICAL.match(masked, index)
-                if logical and (index == 0 or not (masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&")):
-                    if text[match.end() : index].strip():  # a right operand stands before the and / or
-                        found.append((match.start(), match.group("name"), logical.group("op"), index))
-                    break
-            index += 1
+        for index in _same_level(masked, match.end()):
+            logical = _LOGICAL.match(masked, index)
+            if logical and not _in_name(masked, index):
+                if text[match.end() : index].strip():  # a right operand stands before the and / or
+                    found.append((match.start(), match.group("name"), logical.group("op"), index))
+                break
+    return found
+
+
+# A "not" as an operator: not a key (not: ...), a selector (.not) or part of a longer name.
+_NOT = re.compile(r"(?<![\w.$@#])not\b(?!\s*:)")
+_WORD = re.compile(r"[A-Za-z_]\w*")
+# A name after one of these is an operand or a type, not an infix call.
+_BEFORE_OPERAND = _NOT_OPERANDS | {"as", "is", "default"}
+
+
+def _starts_call(masked: str, with_strings: str, index: int) -> bool:
+    """Whether ++, --, a default, a match or the name of an infix function stands here: it takes what is before it at
+    the same level as its left operand, so an operator after it belongs to its right side."""
+    if masked.startswith(("++", "--"), index):
+        return True
+    word = _WORD.match(masked, index)
+    if not word or _in_name(masked, index):
+        return False
+    if word.group(0) in ("default", "match", "update"):
+        return True
+    before = _tail(with_strings, index)
+    previous = re.search(r"\w+$", before)
+    operand = bool(before) and _OPERAND_END.match(before[-1]) and not (previous and previous[0] in _BEFORE_OPERAND)
+    return bool(operand) and word.group(0) not in _BEFORE_OPERAND
+
+
+# Infix calls whose right operand is a value, so a comparison at the same level is not meant for it. Not filter, map or
+# another call that takes a lambda: payload.lines filter $.qty == 1 is right.
+_VALUE_CALL = re.compile(
+    r"(?<![\w.$@#])(?P<name>contains|startsWith|endsWith|matches|joinBy|splitBy|find|scan|with)(?=[\s(])"
+)
+_COMPARISON = re.compile(r"==|!=|~=|<=|>=|<(?!<)|(?<![->])>(?!>)")
+_TYPE_PARAMETERS = re.compile(r"(?<=\w)<(?=[A-Z{(])")  # such as Array<String>, not a comparison
+
+
+def _infix_comparison(text: str) -> list[_Call]:
+    """Each infix call whose right operand runs into a comparison."""
+    masked, with_strings = mask(text), mask(text, keep_strings=True)
+    found = []
+    for match in _VALUE_CALL.finditer(masked):
+        if not _is_infix(text, masked, with_strings, match):
+            continue
+        operand = match.end()
+        while operand < len(text) and text[operand].isspace():
+            operand += 1
+        for index in _same_level(masked, operand):
+            if _TYPE_PARAMETERS.match(masked, index):
+                break
+            comparison = _COMPARISON.match(masked, index) if index > operand else None
+            if comparison:
+                found.append((match.start(), match.group("name"), comparison.group(0), index))
+            if comparison or (_LOGICAL.match(masked, index) and not _in_name(masked, index)):
+                break
+            if index > operand and _starts_call(masked, with_strings, index):
+                break
+    return found
+
+
+def _negations(text: str) -> list[_Call]:
+    """Each "not" whose operand runs into an "and" or "or"."""
+    masked, with_strings = mask(text), mask(text, keep_strings=True)
+    found = []
+    for match in _NOT.finditer(masked):
+        operand = match.end()
+        while operand < len(text) and text[operand].isspace():
+            operand += 1
+        for index in _same_level(masked, operand):
+            logical = _LOGICAL.match(masked, index)
+            if logical and not _in_name(masked, index):
+                found.append((match.start(), "not", logical.group("op"), index))
+                break
+            if index > operand and _starts_call(masked, with_strings, index):
+                break
     return found
 
 
@@ -1046,7 +1544,7 @@ _LEFT_STOPS = re.compile(
 )
 _CONDITION = re.compile(r"(?<![\w.$@#])(?:if|unless)\s*$")
 _LEFT_LOGICAL = re.compile(r"(?<![\w.$@#])(?:and|or|not)$")
-_MOD = re.compile(r"(?<![\w.$@#:])mod\b(?!\s*[(:.])")
+_MOD = re.compile(r"(?<![\w.$@#:])mod\b(?!\s*[:.])")
 _BEFORE_MOD = re.compile(r"(?:(?<![+-])[+-]|==|!=|<=|>=|<|(?<!-)>)$")
 _AFTER_MOD = re.compile(r"==|!=|~=|<=|>=|<|>|(?<!\+)\+(?!\+)|(?<!\.)\*|/|-(?![->])")
 
@@ -1106,26 +1604,14 @@ def _mod_right(text: str) -> list[_Call]:
     masked, with_strings = mask(text), mask(text, keep_strings=True)
     found = []
     for match in _MOD.finditer(masked):
-        if not _is_infix(with_strings, match):
+        if not _is_infix(text, masked, with_strings, match):
             continue
-        depth, index = 0, match.end()
-        while index < len(masked):
-            char = masked[index]
-            if char in "([{":
-                depth += 1
-            elif char in ")]}":
-                depth -= 1
-                if depth < 0:
-                    break
-            elif depth == 0:
-                if _ENDS.match(masked, index):
-                    break
-                named = masked[index - 1].isalnum() or masked[index - 1] in "_$.#@*&"
-                operator = _AFTER_MOD.match(masked, index) or (None if named else _LOGICAL.match(masked, index))
-                if operator and masked[match.end() : index].strip():
-                    found.append((match.start(), "mod", operator.group(0), index))
-                    break
-            index += 1
+        for index in _same_level(masked, match.end()):
+            named = _in_name(masked, index)
+            operator = _AFTER_MOD.match(masked, index) or (None if named else _LOGICAL.match(masked, index))
+            if operator and masked[match.end() : index].strip():
+                found.append((match.start(), "mod", operator.group(0), index))
+                break
     return found
 
 
@@ -1134,7 +1620,7 @@ def _infix_left(text: str) -> list[_Call]:
     masked, with_strings = mask(text), mask(text, keep_strings=True)
     found = []
     for match in sorted([*_INFIX.finditer(masked), *_MOD.finditer(masked)], key=lambda m: m.start()):
-        if not _is_infix(with_strings, match):
+        if not _is_infix(text, masked, with_strings, match):
             continue
         name = match.group(0).strip()
         operator = _left_operator(masked, match.start(), name == "mod")
@@ -1161,10 +1647,14 @@ def _parentheses(masked: str, position: int, form: str, first: bool) -> str:
 
 
 def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Finding]:
-    """An infix call such as contains or mod, without parentheses, whose operands take an operator beside the call."""
+    """An infix call such as contains or mod, without parentheses, whose operands take an operator beside the call, and
+    a "not" or a "default" that takes the operator after its operand."""
     findings = []
     for file, text, first in _dataweave_sources(configs, project):
-        right = [*_infix_logical(text), *_mod_right(text)]
+        comparisons = _infix_comparison(text)
+        compared = {position for position, *_ in comparisons}
+        logical = [call for call in _infix_logical(text) if call[0] not in compared]  # the comparison comes first
+        right = [*comparisons, *logical, *_mod_right(text)]
         left = _infix_left(text)
         masked = mask(text) if left or right else ""
         reported = {position for position, *_ in right} | {operator for *_, operator in right}
@@ -1182,18 +1672,51 @@ def check_infix_precedence(configs: list[ConfigFile], project: Path) -> list[Fin
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
         second = {position for position, *_ in left}
         for position, name, op, _ in right:
-            measured = (
-                "Measured on Mule 4.9.22: '7 mod 2 == 1' fails (\"You called the function 'mod' with these "
-                "arguments\"), and '7 mod 4 + 1' is 2"
-                if name == "mod"
-                else 'Measured on Mule 4.9.9: \'["a"] contains "a" and false\' fails ("Cannot coerce String (a) to '
-                'Boolean"), and with a Boolean operand the result is wrong without an error'
-            )
-            form = _parentheses(masked, position, f"(a {name} b) {op} c", first=position not in second)
+            if position in compared:
+                measured = (
+                    'Measured on Mule 4.9.22, without an error: \'["a"] contains "a" == true\' is false, \'"a,b" '
+                    'splitBy "," == ["a", "b"]\' is ["a,b"], and \'["a", "b"] joinBy "," == "a,b"\' is "afalseb"; '
+                    "with matches it fails"
+                )
+            elif name == "mod":
+                measured = (
+                    "Measured on Mule 4.9.22: '7 mod 2 == 1' fails (\"You called the function 'mod' with these "
+                    "arguments\"), and '7 mod 4 + 1' is 2"
+                )
+            else:
+                measured = (
+                    'Measured on Mule 4.9.9: \'["a"] contains "a" and false\' fails ("Cannot coerce String (a) to '
+                    'Boolean"), and with a Boolean operand the result is wrong without an error'
+                )
+            shown = "replace ... with" if name == "with" else name
+            call, after = ("a replace b with c", "d") if name == "with" else (f"a {name} b", "c")
+            form = _parentheses(masked, position, f"({call}) {op} {after}", first=position not in second)
             message = (
-                f"'{name} ... {op}': in DataWeave the right operand of {name} runs to the end of the expression, "
+                f"'{shown} ... {op}': in DataWeave the right operand of {name} runs to the end of the expression, "
                 f"so it takes the '{op}' and what follows. {measured}. Put parentheses around the call: "
                 f"{form}."
+            )
+            line = first + text.count("\n", 0, position)
+            findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
+        taken = reported | {operator for *_, operator in left}
+        for position, _, op, operator in _negations(text):
+            if operator in taken:
+                continue  # the infix call beside it was reported
+            message = (
+                f"'not ... {op}': in DataWeave not takes everything up to the end of the expression, so this is "
+                f"not (a {op} b). Measured on Mule 4.9.22: 'not true and false' is true, and '!true and false' is "
+                f"false. Write !(a) {op} b, or not (a {op} b) when that is what you mean."
+            )
+            line = first + text.count("\n", 0, position)
+            findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
+        for position, literal, op, operator in _default_operators(text):
+            if operator in taken:
+                continue
+            message = (
+                f"'default {literal} {op}': in DataWeave default takes everything on its right, so the '{op}' and what "
+                "follows belong to the fallback. Measured on Mule 4.9.22 with x = 5, without an error: 'x default 0 > "
+                "1' and 'x default 0 + 1' are 5, not true and 6. Put parentheses around the default: "
+                f"(a default {literal}) {op} b."
             )
             line = first + text.count("\n", 0, position)
             findings.append(Finding(CHECK, "error", message, file, line, rule="infix-precedence"))
@@ -1222,6 +1745,36 @@ def _bracketed(masked: str) -> bool:
         if depth == 0:
             return index == len(text) - 1
     return False
+
+
+# The literal after a default, and the operator after it: the default takes both. With a coercion, such as
+# default "0" as Number > 5, too.
+_DEFAULT_LITERAL = re.compile(
+    r"""\s*(?:"[^"]*"|'[^']*'|-?\d+(?:\.\d+)?\b|(?:true|false|null)\b|\[\s*\]|\{\s*\})(?:\s+as\s+\w+(?:\s*\{[^{}]*\})?)?"""
+)
+_AFTER_DEFAULT = re.compile(r"\s*(?P<op>==|!=|~=|<=|>=|<(?!<)|>(?!>)|(?:and|or)\b(?!\s*:)|\+(?!\+)|-(?![->])|\*|/)")
+_NUMBER = re.compile(r"\s*-?\d")
+
+
+def _default_operators(text: str) -> list[_Call]:
+    """Each default with a literal that takes the operator after it, such as a default 0 > 1. Only what cannot be meant
+    as the fallback: a default 60 * 1000, a default 1 * 60 * 1000 and a default 1 + sizeOf(b) are not reported, nor a
+    default b == c."""
+    masked, with_strings = mask(text), mask(text, keep_strings=True)
+    found = []
+    for match in _DEFAULT.finditer(masked):
+        literal = _DEFAULT_LITERAL.match(with_strings, match.end())
+        operator = _AFTER_DEFAULT.match(with_strings, literal.end()) if literal else None
+        if not literal or not operator:
+            continue
+        op, value = operator.group("op"), literal.group(0).strip()
+        number = _NUMBER.match(with_strings, operator.end())
+        if (op in "+-" and value != "0" and not number) or (
+            op in "*/" and (value not in ("0", "1") or (value == "1" and number))
+        ):
+            continue
+        found.append((match.start(), value, op, operator.start("op")))
+    return found
 
 
 def _concat_defaults(text: str) -> list[tuple[int, str]]:
@@ -1277,12 +1830,16 @@ def check_concat_default(configs: list[ConfigFile], project: Path) -> list[Findi
 
 # Parent error types, measured on Mule 4.9.9 with HTTP connector 1.11.1 (error.errorType.parentErrorType, and a
 # handler for the parent placed first took the child). Every other HTTP: type measured has MULE:ANY as its parent.
+# The last three were measured in the same way on Mule 4.9.22 (probe duplicates-and-loops).
 ERROR_PARENTS = {
     "HTTP:UNAUTHORIZED": "HTTP:CLIENT_SECURITY",
     "HTTP:FORBIDDEN": "HTTP:CLIENT_SECURITY",
     "HTTP:CLIENT_SECURITY": "MULE:CLIENT_SECURITY",
     "MULE:CLIENT_SECURITY": "MULE:SECURITY",
     "HTTP:CONNECTIVITY": "MULE:CONNECTIVITY",
+    "MULE:RETRY_EXHAUSTED": "MULE:CONNECTIVITY",
+    "MULE:COMPOSITE_ROUTING": "MULE:ROUTING",
+    "MULE:DUPLICATE_MESSAGE": "MULE:VALIDATION",
 }
 
 
@@ -1310,7 +1867,7 @@ def check_error_handlers(configs: list[ConfigFile]) -> list[Finding]:
             catch_all: tuple[str, int, bool] | None = None  # earlier handler for every error: name, line, untyped
             for local, type_, conditional, line in handlers:
                 types = {t.strip() for t in (type_ or "").split(",") if t.strip()}
-                judged = local != "on-error" and not any("*" in t or "${" in t for t in types)
+                judged = local != "on-error" and not any("*" in t or "${" in t or "#[" in t for t in types)
                 if judged and catch_all is not None:
                     reason = f"the {catch_all[0]} on line {catch_all[1]} has no condition and takes every error"
                     if catch_all[2]:
@@ -1386,10 +1943,11 @@ def check_json_texts(configs: list[ConfigFile]) -> list[Finding]:
     """A value to send that is only write(..., "application/json"), so the receiver gets a JSON string."""
     findings = []
     for config in configs:
-        for element, line in config.json_texts:
-            sent = element != "set-payload"
+        for element, output, line in config.json_texts:
+            sent = not element.endswith("set-payload")
+            named = "no output directive" if output == "no output" else f"{output!r}"
             message = (
-                f"{element} holds only write(..., 'application/json') and no output directive. Mule writes that text "
+                f"{element} holds only write(..., 'application/json') and {named}. Mule writes that text "
                 'as JSON once more: a JSON string in quotes is sent, such as "{\\"id\\": 1}", not the object (measured '
                 f"on Mule 4.9.22){'' if sent else ', also in the response of an http:listener'}. A test that mocks the "
                 "receiver does not show it. Give the value itself: #[output application/json --- payload]."
@@ -1413,10 +1971,10 @@ def check_http_protocols(configs: list[ConfigFile], values: dict[str, set[str]])
                 right = value.strip().upper()
                 fix = f"Write {right}" if right in ("HTTP", "HTTPS") else "Use HTTP or HTTPS"
                 message = (
-                    f"protocol on http:{element} reads ${{{key}}}, which a property file sets to {value!r}. The "
+                    f"protocol on http:{element} reads ${{{key}}}, which the project sets to {value!r}. The "
                     "connector takes only HTTP and HTTPS, in capital letters, so the application does not start "
                     f"(\"Could not transform simple value '{value}' to type 'Protocol'\", measured on Mule 4.9.22). "
-                    f"MUnit shows it only when it starts this configuration. {fix} in the property file."
+                    f"MUnit shows it only when it starts this configuration. {fix} there."
                 )
                 findings.append(
                     Finding(CHECK, "error", message, config.path, line, rule="http-protocol", subject=f"{key} {value}")
@@ -1462,12 +2020,18 @@ def check_null_defaults(configs: list[ConfigFile]) -> list[Finding]:
     ]
 
 
+def check_team_file(project: Path) -> list[Finding]:
+    """A team file that cannot be read: the rules that follow its settings then use the defaults or stay silent."""
+    problem = conventions.team_file_problem(project)
+    return [Finding(CHECK, "warning", *problem, rule="conventions-invalid")] if problem else []
+
+
 def team_error_namespaces(project: Path) -> set[str] | None:
     """errors.custom-namespace in upper case, only when the team's conventions file sets it."""
     try:
         result = conventions.effective(project)
     except conventions.ConventionsError:
-        return None  # conventions.py reports an invalid team file
+        return None  # check_team_file reports it
     if "errors.custom-namespace" not in result["team_keys"]:
         return None  # the default APP is the namespace for new types, not a rule for the existing ones
     value = result["conventions"]["errors"]["custom-namespace"]
@@ -1520,7 +2084,8 @@ def check_error_types(configs: list[ConfigFile], namespaces: set[str] | None) ->
             )
         for handlers in config.error_handlers:
             for local, type_, _, line in handlers:
-                for listed in (type_ or "").split(","):
+                # The commas of an expression separate no types.
+                for listed in (type_ or "").split(",") if "#[" not in (type_ or "") else []:
                     parts = _fixed_type(listed)
                     if parts is None or parts[1] == parts[1].upper():
                         continue
@@ -1541,17 +2106,19 @@ def check_bare_expressions(configs: list[ConfigFile]) -> list[Finding]:
         if "!/" in config.path:
             continue  # a file from a dependency jar
         for element, attribute, value, line in config.bare_expressions:
+            shown = f'{element} {attribute}="{value}"' if attribute else f"The text {value} of {element}"
+            fix = f'{attribute}="#[{value}]"' if attribute else f"#[{value}]"
             message = (
-                f'{element} {attribute}="{value}" has no #[ ], so Mule takes it as the text "{value}", not as the '
+                f'{shown} has no #[ ], so Mule takes it as the text "{value}", not as the '
                 'value it names (measured on Mule 4.9.22: correlationId="vars.myId" sent the text vars.myId). '
-                f'Write {attribute}="#[{value}]".'
+                f"Write {fix}."
             )
             findings.append(Finding(CHECK, "warning", message, config.path, line, rule="expression-brackets"))
     return findings
 
 
 # A check of the status code for 401 with a number, such as attributes.statusCode == 401 or [401, 403] contains ...
-_STATUS_401 = re.compile(r"attributes\s*\.\s*statusCode")
+_STATUS_401 = re.compile(rf"attributes(?:\s*\.\s*statusCode|{_selector('statusCode')})")
 _NUMBER_401 = re.compile(r"(?<![\w'\"])401(?![\w'\"])")
 
 
@@ -1566,7 +2133,7 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
             if not text or "${" in text:
                 continue  # a property: its value is not judged
             expression = text[2:-1] if text.startswith("#[") and text.endswith("]") else text
-            masked = mask(expression)
+            masked, with_strings = mask(expression), mask(expression, keep_strings=True)
             if masked.strip() == "true":
                 problem = (
                     "is always true, so the module fetches a new token for every request and sends each request "
@@ -1577,7 +2144,10 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
                     "reads the body: on a 401 with an empty body it failed with MULE:EXPRESSION, and on a 401 whose "
                     "body does not match it is false, and then the request got no response and no error"
                 )
-            elif not (_STATUS_401.search(masked) and _NUMBER_401.search(masked)):
+            elif not (
+                any(masked[match.start()] != " " for match in _STATUS_401.finditer(with_strings))
+                and _NUMBER_401.search(masked)
+            ):
                 problem = (
                     "is not true for a 401 (it needs attributes.statusCode compared with the number 401). Then the "
                     "module fetched a new token and left the http:request without a response and without an error, "
@@ -1598,37 +2168,86 @@ def check_refresh_rules(configs: list[ConfigFile]) -> list[Finding]:
 _DW_STRING = re.compile(r"'((?:\\.|[^'\\])*)'|\"((?:\\.|[^\"\\])*)\"", re.DOTALL)
 
 
-def _interpolation_in_sql_quotes(content: str, quote: str) -> bool:
-    """Whether a $(...) of a DataWeave string stands inside an SQL quote, read from left to right."""
-    in_quote, index = False, 0
-    while index < len(content):
-        if content.startswith("$(", index):
-            if in_quote:
-                return True
-            depth, index = 0, index + 1
-            while index < len(content):  # skip the interpolated expression, whose quotes are its own
-                depth += content[index] == "("
-                depth -= content[index] == ")"
+# SQL text after which a value stands: a comparison, LIKE, BETWEEN, or a place in the list of IN or VALUES. Not in the
+# query of IN (SELECT ...), whose table or columns can be a name.
+_SQL_VALUE_PLACE = re.compile(
+    r"(?:[=<>]|\bLIKE|\bBETWEEN|\b(?:IN|VALUES)\s*\((?!\s*(?:SELECT|WITH)\b)(?:[^()]|\([^()]*\))*)\s*\Z",
+    re.IGNORECASE | re.DOTALL,
+)
+# Interpolated code that gives no value of a caller: names of parameters (':p$(i)' or '?'), a number, a property.
+_NO_SQL_VALUE = re.compile(
+    r"""["'][:?]|placeholder|\bas\s+Number\b(?:\s*\{[^{}]*\})?(?:\s+default\s+-?\d+)?\s*\Z"""
+    r"""|\A\s*(?:Mule::)?p\(\s*(?:'[^']*'|"[^"]*")\s*\)\s*\Z""",
+    re.IGNORECASE,
+)
+
+
+def _interpolations(expression: str) -> Iterator[tuple[bool, str, str, str]]:
+    """Each $(...) in a string of the expression that builds SQL: whether it stands inside an SQL quote (\\' in a
+    DataWeave string in single quotes, ' in one in double quotes), the SQL text before it (at most 500 characters,
+    without the content of quotes and of other interpolations), its code, and the text after it."""
+    index = 0
+    while index < len(expression):
+        opening = expression[index]
+        index += 1
+        if opening not in "'\"":
+            continue
+        quote, quoted, before = "\\'" if opening == "'" else "'", False, ""
+        while index < len(expression) and not expression.startswith(opening, index):
+            if expression.startswith("$(", index):
+                start = index + 2
+                index = _end_of_code(expression, start)
+                yield quoted, before[-500:], expression[start:index], expression[index + 1 : index + 2]
+                before += "" if quoted else "0"
                 index += 1
-                if depth == 0:
-                    break
-        elif content.startswith(quote, index):
-            in_quote, index = not in_quote, index + len(quote)
-        else:
-            index += 1
-    return False
+            elif expression.startswith(quote, index):
+                quoted, index, before = not quoted, index + len(quote), before + "'"
+            else:
+                step = 2 if expression[index] == "\\" else 1
+                before += "" if quoted else expression[index : index + step].replace("\\n", " ")
+                index += step
+        index += 1
 
 
-def _quoted_interpolation(expression: str) -> bool:
-    """An interpolation $(...) inside SQL quotes: \\'...\\' in a DataWeave string in single quotes, '...' in one in
-    double quotes."""
-    for match in _DW_STRING.finditer(expression):
-        single, double = match.group(1), match.group(2)
-        if (single is not None and _interpolation_in_sql_quotes(single, "\\'")) or (
-            double is not None and _interpolation_in_sql_quotes(double, "'")
-        ):
-            return True
-    return False
+def _end_of_code(expression: str, index: int) -> int:
+    """The position of the bracket that closes an interpolation whose code starts at index."""
+    depth = 1
+    while index < len(expression):
+        string = _DW_STRING.match(expression, index)
+        if string:
+            index = string.end()
+            continue
+        depth += {"(": 1, ")": -1}.get(expression[index], 0)
+        if depth == 0:
+            return index
+        index += 1
+    return index
+
+
+def _interpolated_value(expression: str) -> str:
+    """How the expression puts a value into the SQL text with $(...), or an empty text."""
+    for quoted, before, code, after in _interpolations(expression):
+        if quoted:
+            return "puts a value into the SQL text inside quotes with $(...)"
+        name = after == "." or after == "_" or after.isalnum()  # a part of a name, such as $(vars.schema).orders
+        if not name and _SQL_VALUE_PLACE.search(before) and not _NO_SQL_VALUE.search(code):
+            return "puts a value into the SQL text with $(...)"
+    return ""
+
+
+def _only_literals(expression: str) -> bool:
+    """Whether an SQL text is put together only from texts of the expression itself and properties."""
+    masked = mask(expression)
+    rest = PROPERTY_CALL.sub(
+        "", mask(expression[masked.rfind("---") + 3 if "---" in masked else 0 :], keep_strings=True)
+    )
+    code = mask(rest)
+    while True:  # a condition chooses between two such texts, and does not reach the SQL text
+        found = re.search(r"\bif\s*\(", code)
+        if not found:
+            break
+        code = code[: found.start()] + code[_end_of_code(code, found.end()) + 1 :]
+    return not re.sub(r"\+\+|\belse\b|[\s()]", "", code)
 
 
 _WHOLE_VALUE = re.compile(r"#\[\s*(?:payload|vars\.[A-Za-z_][\w.]*)\s*\]")
@@ -1646,12 +2265,11 @@ def check_sql_texts(configs: list[ConfigFile]) -> list[Finding]:
                 problem = "is only a value, so the whole statement is built somewhere else from data"
             elif text.startswith("#[") and text.endswith("]"):
                 expression = text[2:-1]
-                if _quoted_interpolation(expression):
-                    problem = "puts a value into the SQL text inside quotes with $(...)"
-                elif "++" in mask(expression):
+                problem = _interpolated_value(expression)
+                if not problem and "++" in mask(expression) and not _only_literals(expression):
                     problem = "is built with ++"
-                else:
-                    continue  # an interpolation outside quotes, such as a table name, is a dynamic query
+                if not problem:
+                    continue  # another interpolation, such as the name of a table, is a dynamic query
             elif "#[" in text:
                 problem = "has an expression inside the SQL text"
             else:
@@ -1726,6 +2344,25 @@ MISREAD_ZONES = {
 }
 
 
+@functools.cache
+def _zones() -> frozenset[str]:
+    """The region IDs of this computer; empty where Python has no time zone data, as on some Windows computers."""
+    return frozenset(zoneinfo.available_timezones())
+
+
+def _unknown_zone(zone: str) -> str:
+    """Why Java reads this ID as GMT, for the message; empty when it knows the ID or this check cannot tell."""
+    offset = re.fullmatch(r"(?:UTC?|Z)?([+-]?\d{1,2})(?::?(\d{2}))?", zone)
+    if offset:
+        hours, minutes = int(offset.group(1)), offset.group(2) or "00"
+        return f" (an offset is written GMT{hours:+d}{'' if minutes == '00' else ':' + minutes})" if hours else ""
+    if "/" not in zone or zone in _zones() or zone.startswith("SystemV/"):
+        return ""
+    # A name that is not similar to a known one can be newer than the time zone data of this computer.
+    similar = min(((edits(zone.lower(), known.lower()), known) for known in _zones()), default=(9, ""))
+    return f" (it knows {similar[1]})" if similar[0] <= 2 else ""
+
+
 def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> list[Finding]:
     """A cron timeZone that Java does not know (the scheduler then runs in GMT) or reads in another way."""
     findings = []
@@ -1744,6 +2381,11 @@ def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> 
                         "is not a time zone that Java knows, so the scheduler runs in GMT; Mule only logs "
                         '"Configured timezone ... is invalid"'
                     )
+                elif _unknown_zone(candidate):
+                    problem = (
+                        f"is not a time zone that Java knows{_unknown_zone(candidate)}, so the scheduler runs in GMT; "
+                        'Mule only logs "Configured timezone ... is invalid"'
+                    )
                 else:
                     continue
                 message = (
@@ -1757,7 +2399,7 @@ def check_cron_zones(configs: list[ConfigFile], values: dict[str, set[str]]) -> 
 
 def _has_spec_dependency(project: Path) -> bool:
     """Whether the POM or a local parent declares a dependency with an API specification classifier."""
-    for root in pom_chain(project / "pom.xml", local_repository()):
+    for root in pom_chain(project / "pom.xml", local_repository(project)):
         ns = root.tag[: root.tag.index("}") + 1] if root.tag.startswith("{") else ""
         for dependency in root.iter(f"{ns}dependency"):
             if (dependency.findtext(f"{ns}classifier") or "").strip().lower() in SPEC_CLASSIFIERS:
@@ -1819,18 +2461,7 @@ def check_schema_files(configs: list[ConfigFile], project: Path, values: dict[st
 
 # A logger message that writes the whole message, its attributes or its HTTP headers.
 WHOLE_LOGGED = re.compile(r"#\[\s*(?:message|attributes|attributes\.headers|attributes\.queryParams)\s*\]")
-# Inside a longer expression: the headers or query parameters as a whole, not one field of them.
-WHOLE_HEADERS = re.compile(
-    r"(?<!sizeOf\()(?<!keysOf\()(?<!isEmpty\()(?<!namesOf\()"
-    r"\battributes\.(?:headers|queryParams)\b(?!\s*(?:[.\[]|==|!=|\)\s*(?:==|!=|>|<)))"
-)
 QUIET_LEVELS = {"DEBUG", "TRACE"}
-# A secure property read into the message: a placeholder, or p() / Mule::p() in an expression.
-SECRET_READ = re.compile(r"\$\{\s*secure::|\bp\s*\(\s*['\"]secure::")
-# Only whether the value is set: p('secure::x') == null, != null, or isEmpty(p('secure::x')).
-SECRET_PRESENCE = re.compile(
-    r"\bp\s*\(\s*['\"]secure::[^'\"]*['\"]\s*\)\s*(?:==|!=)\s*null|isEmpty\s*\(\s*(?:Mule::)?p\s*\(\s*['\"]secure::"
-)
 
 
 def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
@@ -1840,7 +2471,7 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
         if "!/" in config.path:
             continue  # a file from a dependency jar
         for message, level, line in config.loggers:
-            if message is not None and SECRET_READ.search(message) and not SECRET_PRESENCE.search(message):
+            if message is not None and logs_secret(message):
                 text = (
                     "This logger writes a secure property: the log gets its value in clear text. Log that the value "
                     "is set, never the value."
@@ -1848,8 +2479,7 @@ def check_loggers(configs: list[ConfigFile]) -> list[Finding]:
                 findings.append(Finding(CHECK, "warning", text, config.path, line, rule="logger-secret"))
             if level in QUIET_LEVELS:
                 continue
-            inside = " ".join(expressions(message)) if message is not None else ""
-            if message is None or WHOLE_LOGGED.fullmatch(message.strip()) or WHOLE_HEADERS.search(inside):
+            if message is None or WHOLE_LOGGED.fullmatch(message.strip()) or logs_attributes(message):
                 what = (
                     "has no message, so it writes the whole message" if message is None else f"writes {message.strip()}"
                 )
@@ -2066,49 +2696,6 @@ def check_kafka_poll_timeouts(configs: list[ConfigFile], values: dict[str, set[s
     return findings
 
 
-def check_unfiltered_retries(configs: list[ConfigFile]) -> list[Finding]:
-    """An until-successful around an http:request without a try inside: every error is retried, a 4xx too."""
-    findings = []
-    for config in configs:
-        for line, methods in config.unfiltered_retries:
-            unsafe = sorted({m.upper() for m in methods if m.upper() in ("POST", "PATCH")})
-            duplicate = (
-                f" A {' or '.join(unsafe)} that timed out or lost its connection may already have been applied, so a "
-                "retry can create a duplicate unless the target ignores repeats."
-                if unsafe
-                else ""
-            )
-            message = (
-                "This until-successful retries its http:request on every error, also on a 4xx that a retry cannot "
-                "fix, and after the last try the flow gets MULE:RETRY_EXHAUSTED instead of the HTTP error "
-                "(measured on Mule 4.9.9). Catch the errors that a retry cannot fix inside the scope with a try and "
-                f"on-error-continue, and raise them after it.{duplicate}"
-            )
-            subject = " ".join(["until-successful", *unsafe])
-            findings.append(
-                Finding(CHECK, "warning", message, config.path, line, rule="retry-unfiltered", subject=subject)
-            )
-    return findings
-
-
-def check_swallowed_retries(configs: list[ConfigFile]) -> list[Finding]:
-    """An on-error-continue inside an until-successful that takes every error, so the scope never retries."""
-    findings = []
-    for config in configs:
-        for scope_line, line in config.swallowed_retries:
-            message = (
-                f"This on-error-continue takes every error of its try inside the until-successful on line "
-                f"{scope_line}, so the try ends without an error and the scope never retries (measured on Mule "
-                "4.9.22: the body ran once). Give it the types that a retry cannot fix, or raise the error again "
-                "inside it, so that the other errors reach the until-successful."
-            )
-            subject = "on-error-continue"
-            findings.append(
-                Finding(CHECK, "warning", message, config.path, line, rule="retry-catch-all", subject=subject)
-            )
-    return findings
-
-
 def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | None = None) -> list[Finding]:
     """An http:request that carries credentials and follows redirects, so a redirect sends them to another host.
 
@@ -2180,21 +2767,34 @@ def check_redirects(configs: list[ConfigFile], values: dict[str, set[str]] | Non
     return findings
 
 
+# Whose setting a finding quotes.
+TEAM_CONVENTIONS = "the team's conventions"
+OUR_DEFAULTS = "the default conventions of this plugin"
+
 # producerAck values from the weakest to the strongest; a connection without the attribute uses NONE.
 PRODUCER_ACKS = ("NONE", "LEADER_ONLY", "ALL")
 
 
-def http_timeout_setting(project: Path) -> str:
-    """resilience.http-timeout of the team's conventions: from-properties (the default), literal or default."""
+def _convention(project: Path, section: str, key: str, default: str) -> tuple[str, str]:
+    """(value, whose it is) of one setting of the conventions: the team's, or the plugin's default."""
     try:
-        chosen = conventions.effective(project)["conventions"].get("resilience", {}).get("http-timeout")
+        result = conventions.effective(project)
     except conventions.ConventionsError:
-        chosen = None  # conventions.py reports an invalid team file
-    return chosen or "from-properties"
+        return default, OUR_DEFAULTS  # check_team_file reports it
+    source = TEAM_CONVENTIONS if f"{section}.{key}" in result["team_keys"] else OUR_DEFAULTS
+    return result["conventions"].get(section, {}).get(key) or default, source
 
 
-def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[str, set[str]]) -> list[Finding]:
+def http_timeout_setting(project: Path) -> tuple[str, str]:
+    """resilience.http-timeout, from-properties (the default), literal or default, and whose setting it is."""
+    return _convention(project, "resilience", "http-timeout", "from-properties")
+
+
+def check_http_timeouts(
+    configs: list[ConfigFile], convention: tuple[str, str], values: dict[str, set[str]]
+) -> list[Finding]:
     """An http:request without a responseTimeout, or with a literal one when the team reads it from properties."""
+    setting, source = convention
     if setting == "default":
         return []
     known: dict[str, str | None] = {}  # every http:request-config of the project and its responseTimeout
@@ -2221,7 +2821,7 @@ def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[st
                 else:
                     continue
                 message = (
-                    f"This http:request {problem}; the team's conventions ask for an explicit timeout"
+                    f"This http:request {problem}; {source} ask for an explicit timeout"
                     f"{' read from a property' if setting == 'from-properties' else ''} (resilience.http-timeout: "
                     f"{setting}, rule RES-01). Without one it fails with HTTP:TIMEOUT after 10 seconds (measured on "
                     "Mule 4.9.22). Set responseTimeout on the request or its http:request-config."
@@ -2232,19 +2832,16 @@ def check_http_timeouts(configs: list[ConfigFile], setting: str, values: dict[st
     return findings
 
 
-def required_producer_ack(project: Path) -> str:
-    """The weakest producerAck the team allows: messaging.kafka-producer-ack of its conventions, ALL by default."""
-    try:
-        chosen = conventions.effective(project)["conventions"].get("messaging", {}).get("kafka-producer-ack")
-    except conventions.ConventionsError:
-        chosen = None  # conventions.py reports an invalid team file
-    return chosen or "ALL"
+def required_producer_ack(project: Path) -> tuple[str, str]:
+    """The weakest producerAck allowed, messaging.kafka-producer-ack or ALL, and whose setting it is."""
+    return _convention(project, "messaging", "kafka-producer-ack", "ALL")
 
 
-def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> list[Finding]:
+def check_kafka_attributes(configs: list[ConfigFile], convention: tuple[str, str]) -> list[Finding]:
     """A Kafka connection attribute that Mule reads as an element name or refuses, so the start fails; a class of the
     Kafka client that the connector cannot use; a value that only the first attempt of a publish sends; and a producer
-    connection whose producerAck is weaker than the team requires."""
+    connection whose producerAck is weaker than the conventions require."""
+    required, source = convention
     findings = []
     for config in configs:
         for element, attribute, line in config.kafka_attributes:
@@ -2304,7 +2901,7 @@ def check_kafka_attributes(configs: list[ConfigFile], required: str = "ALL") -> 
                 "documentation)."
             )
             message = (
-                f'kafka:{element} {uses}, and the team\'s conventions require producerAck="{required}" '
+                f'kafka:{element} {uses}, and {source} require producerAck="{required}" '
                 f'(messaging.kafka-producer-ack). {loss} Set producerAck="{required}", or lower '
                 "messaging.kafka-producer-ack in mule-conventions.yaml when the team accepts the loss."
             )
@@ -2424,10 +3021,37 @@ RULE_REFERENCES = {
     "dw-module": ("mule-dataweave", "language.md"),
     "infix-precedence": ("mule-dataweave", "language.md"),
     "concat-default": ("mule-dataweave", "language.md"),
+    "default-hash": ("mule-dataweave", "language.md"),
     "error-field": ("mule-flows", "error-handling.md"),
     "date-pattern": ("mule-dataweave", "dates-and-numbers.md"),
     "event-before-spy": ("mule-munit", "mocking.md"),
     "mock-target": ("mule-munit", "mocking.md"),
+    "mock-scope": ("mule-munit", "mocking.md"),
+    "test-variable": ("mule-munit", "mocking.md"),
+    "assert-never-fails": ("mule-munit", "assertions-and-errors.md"),
+    "conventions-invalid": ("mule-flows", "conventions.md"),
+    "variable-unknown": ("mule-flows", "flows-and-properties.md"),
+    "attributes-lost": ("mule-flows", "flows-and-properties.md"),
+    "uri-param": ("mule-flows", "http-and-apikit.md"),
+    "password-literal": ("mule-project", "secure-properties.md"),
+    "cron-fields": ("mule-flows", "flows-and-properties.md"),
+    "listener-error-body": ("mule-flows", "http-and-apikit.md"),
+    "property-type": ("mule-flows", "flows-and-properties.md"),
+    "sql-parameter": ("mule-flows", "database.md"),
+    "vm-queue": ("mule-flows", "transactions-and-restarts.md"),
+    "time-unit": ("mule-flows", "flows-and-properties.md"),
+    "records-lost": ("mule-flows", "loops-parallel-and-duplicates.md"),
+    "variable-lost": ("mule-flows", "loops-parallel-and-duplicates.md"),
+    "mock-literal": ("mule-munit", "mocking.md"),
+    "nested-placeholder": ("mule-project", "properties-and-environments.md"),
+    "selector-hyphen": ("mule-flows", "flows-and-properties.md"),
+    "duplicate-check": ("mule-flows", "loops-parallel-and-duplicates.md"),
+    "target-value": ("mule-flows", "flows-and-properties.md"),
+    "http-reconnect": ("mule-flows", "http-and-apikit.md"),
+    "request-headers": ("mule-flows", "http-and-apikit.md"),
+    "db-pool": ("mule-flows", "database.md"),
+    "foreach-collection": ("mule-flows", "loops-parallel-and-duplicates.md"),
+    "dollar-name": ("mule-flows", "http-and-apikit.md"),
 }
 
 
@@ -2484,6 +3108,7 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
         if complete:
             # A configuration file that could not be read can define globals and properties: skip these checks then.
             findings += check_config_refs(configs + library_configs, external)
+            findings += check_flow_refs(configs + library_configs, project, external)
             findings += check_autodiscovery(configs + library_configs, external)
             findings += check_cache_invalidations(configs + library_configs, external)
             property_findings, complete = check_properties(configs, project, library, library_configs, external)
@@ -2496,14 +3121,20 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
         findings += _schema_findings(suite.path, suite.schema_problems)
     findings += suite_findings
     findings += check_lost_events(suites)
+    findings += check_mock_literals(suites)
+    findings += check_mock_scopes(suites)
+    findings += check_test_variables(suites, configs)
+    findings += check_negated_matchers(suites, configs + library_configs)
     findings += check_error_handlers(configs)
     findings += check_error_mappings(configs)
     findings += check_json_texts(configs)
     findings += check_null_defaults(configs)
+    findings += check_team_file(project)
     findings += check_error_types(configs, team_error_namespaces(project))
     findings += check_variable_names(configs)
     findings += check_refresh_rules(configs)
     findings += check_sql_texts(configs)
+    findings += check_sql_parameters(configs)
     findings += check_bare_expressions(configs)
     values = property_values(configs, project)
     findings += check_redirects(configs, values)
@@ -2512,11 +3143,12 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
     findings += check_soap_addresses(configs, values)
     findings += check_schema_files(configs, project, values)
     findings += check_loggers(configs)
+    findings += check_logged_variables(configs)
     findings += check_kafka_poll_timeouts(configs + library_configs, values)
     findings += check_http_timeouts(configs + library_configs, http_timeout_setting(project), values)
     findings += check_concurrency(configs)
     findings += check_unfiltered_retries(configs)
-    findings += check_swallowed_retries(configs)
+    findings += check_swallowed_retries(configs, library_configs)
     findings += check_kafka_attributes(configs, required_producer_ack(project))
     findings += check_status_code_text(configs, project)
     findings += check_error_fields(configs, project)
@@ -2524,6 +3156,33 @@ def find_problems(project: Path) -> tuple[list[Finding], bool]:
     findings += check_infix_precedence(configs, project)
     findings += check_concat_default(configs, project)
     findings += check_transform_variables(configs, project)
+    sources = _dataweave_sources(configs, project)
+    findings += check_literal_secrets(configs)
+    findings += check_cron_fields(configs, values)
+    findings += check_vm_queues(configs, library_configs)
+    findings += check_uri_params(configs)
+    findings += check_property_types(sources)
+    findings += check_hyphen_selectors(sources)
+    findings += check_idempotent_validators(configs)
+    findings += check_mixed_expressions(configs)
+    findings += check_targets(configs)
+    findings += check_dynamic_config_refs(configs)
+    findings += check_repeated_globals(configs)
+    findings += check_http_reconnects(configs)
+    findings += check_request_headers(configs, library_configs)
+    findings += check_error_objects(configs)
+    findings += check_dollar_names(sources)
+    findings += check_default_hashes(sources)
+    findings += check_open_selects(configs, library_configs, sources)
+    findings += check_foreach_collections(configs)
+    findings += check_nested_placeholders(configs)
+    findings += check_error_responses(configs, library_configs)
+    findings += check_lost_attributes(configs + library_configs)
+    findings += check_lost_records(configs + library_configs)
+    findings += check_lost_variables(configs, library_configs)
+    findings += check_schedulers(configs, values)
+    if complete:
+        findings += check_unknown_variables(configs + library_configs, sources, external)
     module_findings, modules_read = check_dataweave_modules(configs, project)
     findings += module_findings
     complete = complete and modules_read

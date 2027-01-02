@@ -19,6 +19,8 @@ A wrong order, such as `http:headers` after `http:uri-params`, fails validation 
 
 On an operation the reconnection strategy is a bare `reconnect`. On a connection, such as `http:request-connection`, it goes inside `reconnection`: `<reconnection><reconnect count="2" frequency="1000"/></reconnection>`. A bare `reconnect` there failed validation with `cvc-complex-type.2.4.a` (measured on Mule 4.9.9).
 
+**Neither form repeats a request.** Measured on Mule 4.9.22 with HTTP connector 1.11.1 (probe `http-repeats`): with `reconnect count="3" frequency="5000"` in either place, a refused connection failed in less than 5 seconds, and a request that got a 500, a 503 or a timeout was sent only one time. Use an `until-successful` that retries only errors that can pass ([error-handling.md](error-handling.md)). `mule_lint.py` reports the element (`http-reconnect`).
+
 ```xml
 <http:request method="GET" config-ref="customers-sys-config" path="/customers/{customerId}">
   <error-mapping sourceType="HTTP:NOT_FOUND" targetType="APP:CUSTOMER_NOT_FOUND"/>
@@ -44,6 +46,10 @@ output application/java
 Put a variable part of the path in `http:uri-params`; do not build the `path` by concatenation, such as `path="#['/items/' ++ vars.id]"`. Measured the same way, a concatenated path behaved like `http:uri-params` without `encodeURIComponent`: `a+b` arrived as `a b`, `a?b#c` as `a` with the query `b`, `50%` failed with `MULE:UNKNOWN` ("Malformed escape pair"), and `a/b` and `ä` gave 404. Only `a b` arrived unchanged. When a project already builds paths this way, wrap each variable part in `encodeURIComponent`: `path="#[import encodeURIComponent from dw::core::URL --- '/items/' ++ encodeURIComponent(vars.id)]"` delivered `a+b`, `a?b#c`, `50%` and `ä` unchanged, like the `http:uri-params` above, and `a/b` still gave 404.
 
 `http:request` follows redirects by default: measured, a `302` with a `Location` header was followed, and the flow received the `200` of the new location. With `followRedirects="false"`, the flow received the `302` itself, also without a response validator: the default validator did not fail the request on a `302`. A redirect can also change the method: measured on Mule 4.9.22 with HTTP connector 1.11.1, a `POST` that got a `302` or `303` arrived at the new location as a `GET` without its body, and the flow saw a normal answer; with `307` it stayed a `POST` with its body. So set `followRedirects="false"` on requests that change data. The redirected request keeps its headers: measured, a `302` from `localhost` to `127.0.0.1` sent `Authorization: Bearer ...` to the new host. Credentials from the configuration go along too: measured on Mule 4.9.9 with HTTP connector 1.11.1 and OAuth module 1.1.26, the new host received the header of a `default-header`, of `basic-authentication` with `preemptive="true"` and the token of an OAuth `client-credentials-grant-type`. So set `followRedirects="false"` on every request that carries credentials, such as an `Authorization` header or an API key, and when the redirect itself is the answer; then handle a `3xx` status like any other unexpected status. `followRedirects="false"` on the `http:request-config` applies to its requests (measured), and `followRedirects` on a request overrides it. `mule_lint.py` warns about such a request (`credentials-redirect`).
+
+## Listener on CloudHub 2.0
+
+Write `<http:listener-connection host="0.0.0.0" port="${http.port}"/>`. The platform sets `http.port` and ignores your value for it, with a warning in the log. A listener on `127.0.0.1` cannot be reached, and callers get 502 (CloudHub 2.0 documentation, not measured). Set `http.port` in the property files only for local runs and tests.
 
 ## Element order inside `http:listener`
 
@@ -74,7 +80,7 @@ Inside `http:response` and `http:error-response`, `http:body` comes before `http
 ```xml
 <http:request-config name="customers-sys-config" basePath="${customers.sys.basePath}"
                      responseTimeout="${customers.sys.responseTimeout}" sendCorrelationId="ALWAYS">
-  <http:request-connection host="${customers.sys.host}" port="${customers.sys.port}"/>
+  <http:request-connection host="${customers.sys.host}" port="${customers.sys.port}" protocol="${customers.sys.protocol}"/>
 </http:request-config>
 ```
 
@@ -84,6 +90,17 @@ Inside `http:response` and `http:error-response`, `http:body` comes before `http
 - `sendCorrelationId` is `AUTO`, `ALWAYS` or `NEVER`; the configuration default is `AUTO`. With `AUTO` the request already sends the `x-correlation-id` header; you do not need to add it yourself. An `x-correlation-id` header that you set in `http:headers` replaces it, whatever `sendCorrelationId` says. Measured on Mule 4.9.22 with HTTP connector 1.11.1: with `ALWAYS` (on the request or its configuration), `AUTO` or `NEVER`, the receiver got one `x-correlation-id` with the value set by hand, so the header is not sent twice.
 - Every `${...}` needs a definition in each environment's property file.
 
+### Headers and query parameters of a request
+
+Measured on Mule 4.9.22 with HTTP connector 1.11.1 (probe `silent-mistakes`):
+
+- **Do not pass on `attributes.headers` as a whole.** The request sent the `Host` and the `Content-Length` of the message before it, so a longer body arrived cut at the old length. Send the headers that the server needs. A fixed `Content-Length` does the same, and the rest of the body then broke the next request on that connection (status 505, probe `http-repeats`).
+- A header in `http:headers` does not replace the one in `http:default-headers`: both values arrived. Query parameters do the same.
+- A `Content-Type` header does not convert the body. A Java object with `'Content-Type': 'application/json'` arrived as Java serialization bytes. Write `output application/json` in `http:body`.
+- In a DataWeave string, `$top` is the value of `top`. Write an OData parameter with a backslash: `#[{'\$top': 5}]`.
+
+`mule_lint.py` reports these mistakes (`request-headers` for the headers, `dollar-name`).
+
 ### OAuth client credentials
 
 A backend that needs an OAuth 2.0 token (client credentials) gets it from the OAuth module (`mule-oauth-module`, namespace `http://www.mulesoft.org/schema/mule/oauth`). The module fetches the token, caches it in the token manager and adds the `Authorization` header to each request:
@@ -91,7 +108,7 @@ A backend that needs an OAuth 2.0 token (client credentials) gets it from the OA
 ```xml
 <oauth:token-manager-config name="vendor-token-manager"/>
 
-<http:request-config name="vendor-config" responseTimeout="${vendor.responseTimeout}">
+<http:request-config name="vendor-config" responseTimeout="${vendor.responseTimeout}" followRedirects="false">
   <http:request-connection host="${vendor.host}" port="${vendor.port}" protocol="HTTPS">
     <http:authentication>
       <oauth:client-credentials-grant-type clientId="${vendor.clientId}" clientSecret="${secure::vendor.clientSecret}"
@@ -160,6 +177,8 @@ The router puts the status in the variable that `httpStatusVarName` names, and t
 - With `201` or `204` and a `default` response in an OAS contract, the answer was 200 (Mule 4.9.22, APIkit 1.11.5).
 
 So with a single declared success status and no `default` response you do not need to set it yourself. For other sets of success statuses, set the variable in the flow and test the answer. A listener whose response does not read the variable answers with its own `statusCode`, or with 200 when it has none (measured on Mule 4.9.22 with HTTP connector 1.11.1, on a listener without a router).
+
+**Set the success status as the last step of the flow.** The error response reads the same variable. When a later step fails and no handler sets `httpStatus`, the client gets the success status with the current payload as the body: a flow that set 201, held the answer of another system and then failed sent 201 with that answer (measured on Mule Kernel 4.9.22 with HTTP connector 1.11.1, on a listener without a router). So every error handler, also the one for `ANY`, sets both `httpStatus` and the payload.
 
 ### Response headers
 

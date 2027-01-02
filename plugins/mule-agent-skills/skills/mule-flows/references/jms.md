@@ -38,6 +38,7 @@ Measured with JMS connector 1.10.6 and ActiveMQ brokers 5.15.4 and 5.19.8 on Mul
   `redeliveryDelay` in `jms:factory-configuration` is the pause between two attempts (schema default: 1000 ms).
 
 - With `ackMode="MANUAL"`, call `<jms:ack ackId="#[attributes.ackId]"/>` when the work is done. Keep `attributes.ackId` in a variable first: an operation in between, such as `http:request`, replaces the attributes.
+- With `MANUAL`, every path of the flow must end with `jms:ack` or `jms:recover-session`, also the error handler. Otherwise the message stays open, and after many such messages the listener can stop receiving (MuleSoft documentation, not measured). `<jms:recover-session ackId="#[vars.ackId]"/>` in the error handler asks for the message again.
 
 ## Errors
 

@@ -175,7 +175,7 @@ Compare everything of one case in **one** assertion against a placeholder. The f
 <munit-tools:assert-equals actual="#[output application/json --- {status: attributes.statusCode, reply: payload, calls: vars.calls}]" expected="#['SHOW']"/>
 ```
 
-Keep `output application/json` in the expression: a Java value is printed with the class of every field, and a binary one in Base64. For a reply in XML, compare `write(payload, 'application/xml')`: as JSON it loses its attributes.
+Keep `output application/json` in the expression: a Java value is printed with the class of every field, and a binary one in Base64. For a reply in XML, compare `#[output application/json --- {reply: write(payload, 'application/xml')}]`: as JSON it loses its attributes, and `write(...)` as the whole expression fails with "Trying to output non-whitespace characters outside main element tree".
 
 Run the suite. Each finding of `munit_run.py` shows the actual value after `but:`. Read it critically: when a field that the script maps is missing, check your test data first. Then copy it, up to the last ` as Object {encoding`, without a change into a file of its own, and compare with that file. The printed value is DataWeave, so nothing needs escaping:
 

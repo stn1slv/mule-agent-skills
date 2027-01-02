@@ -65,7 +65,7 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.9"
 strict = true
-files = ["shared", "skills", "tests", "tools"]
+files = ["hooks", "shared", "skills", "tests", "tools"]
 mypy_path = "shared/scripts:skills/mule-dataweave/scripts:skills/mule-project/scripts:tools"
 
 # Tests skip annotations, as the ruff ANN rules do; their bodies are still checked.

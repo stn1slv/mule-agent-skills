@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+  <http:request-config name="orders-sys"><http:request-connection host="localhost" port="1"/></http:request-config>
+
+  <flow name="any-handler-flow">
+    <set-payload value="#['sent']"/>
+    <http:request config-ref="orders-sys" method="GET" path="/orders" responseTimeout="1000"/>
+    <error-handler>
+      <on-error-continue type="ANY"><set-payload value="#['failed']"/></on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="typed-handler-flow">
+    <set-payload value="#['sent']"/>
+    <http:request config-ref="orders-sys" method="GET" path="/orders" responseTimeout="1000"/>
+    <error-handler>
+      <on-error-continue type="HTTP:CONNECTIVITY"><set-payload value="#['failed']"/></on-error-continue>
+    </error-handler>
+  </flow>
+
+  <flow name="no-handler-flow">
+    <set-payload value="#['sent']"/>
+    <http:request config-ref="orders-sys" method="GET" path="/orders" responseTimeout="1000"/>
+  </flow>
+
+</mule>

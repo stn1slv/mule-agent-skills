@@ -183,4 +183,104 @@
     <munit:execution><flow-ref name="guard-call-in-a-function"/></munit:execution>
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['1']"/></munit:validation>
   </munit:test>
+  <munit:test name="t-not-and">
+    <munit:execution><flow-ref name="not-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-not-or">
+    <munit:execution><flow-ref name="not-or"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-not-call-and">
+    <munit:execution><flow-ref name="not-call-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-bang-and">
+    <munit:execution><flow-ref name="bang-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-bang-or">
+    <munit:execution><flow-ref name="bang-or"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-not-parens-and">
+    <munit:execution><flow-ref name="not-parens-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-contains-eq-true">
+    <munit:execution><flow-ref name="contains-eq-true"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-contains-eq-true-parens">
+    <munit:execution><flow-ref name="contains-eq-true-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-startsWith-eq">
+    <munit:execution><flow-ref name="startsWith-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-joinBy-eq">
+    <munit:execution><flow-ref name="joinBy-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;afalseb&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-splitBy-eq">
+    <munit:execution><flow-ref name="splitBy-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[&quot;a,b&quot;]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-find-eq">
+    <munit:execution><flow-ref name="find-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-replace-eq">
+    <munit:execution><flow-ref name="replace-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;afalseb&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-splitBy-filter-eq">
+    <munit:execution><flow-ref name="splitBy-filter-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[&quot;a&quot;]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-gt">
+    <munit:execution><flow-ref name="default-gt"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['7']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-gt-parens">
+    <munit:execution><flow-ref name="default-gt-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-plus">
+    <munit:execution><flow-ref name="default-plus"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['7']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-plus-parens">
+    <munit:execution><flow-ref name="default-plus-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['8']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-and">
+    <munit:execution><flow-ref name="default-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['true']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-and-parens">
+    <munit:execution><flow-ref name="default-and-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-eq">
+    <munit:execution><flow-ref name="default-eq"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['&quot;abc&quot;']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-default-map">
+    <munit:execution><flow-ref name="default-map"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['[&quot;A&quot;,&quot;B&quot;]']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-contains-prefix-and">
+    <munit:execution><flow-ref name="contains-prefix-and"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-contains-brackets-parens">
+    <munit:execution><flow-ref name="contains-brackets-parens"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['false']"/></munit:validation>
+  </munit:test>
+  <munit:test name="t-mod-brackets-plus">
+    <munit:execution><flow-ref name="mod-brackets-plus"/></munit:execution>
+    <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['2']"/></munit:validation>
+  </munit:test>
 </mule>

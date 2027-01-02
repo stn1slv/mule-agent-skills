@@ -1,0 +1,6 @@
+{
+  "description": "Mistakes that the linter reports and that give null, an empty result or an error only when the flow runs: attributes read after an operation without a target, a property compared with a number, the payload and variables after parallel-foreach, scatter-gather and async, SQL parameters, a URI parameter without a value, a field with a hyphen, an undeclared VM queue, an idempotent validator without idExpression, in a loop and in an until-successful, an expression inside a longer text, targetValue with vars, a target such as vars.x, a reconnect of http:request, forwarded and repeated headers, a connection pool that a loop empties, the whole error object as an answer, a global-property with two values, $top in a string, and an error in the collection of a foreach that no error handler gets.",
+  "claims": ["shared/scripts/mule_rules.py", "skills/mule-flows/references/database.md", "skills/mule-flows/references/flows-and-properties.md", "skills/mule-flows/references/http-and-apikit.md", "skills/mule-flows/references/loops-parallel-and-duplicates.md"],
+  "check": "munit",
+  "status": "passed"
+}

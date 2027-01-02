@@ -28,6 +28,11 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:execution><flow-ref name="main"/></munit:execution>
     <munit:validation><munit-tools:verify-call processor="logger" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Log"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:id" whereValue="11111111-1111-4111-8111-111111111111"/><munit-tools:with-attribute attributeName="doc:name" whereValue="Log uno"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="Log one"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
   </munit:test>
+  <!-- A text in an expression matches like the plain text. -->
+  <munit:test name="text-in-an-expression-is-the-text">
+    <munit:execution><flow-ref name="main"/></munit:execution>
+    <munit:validation><munit-tools:verify-call processor="logger" times="1"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="#['Log one']"/></munit-tools:with-attributes></munit-tools:verify-call><munit-tools:verify-call processor="logger" times="0"><munit-tools:with-attributes><munit-tools:with-attribute attributeName="doc:name" whereValue="#['Log two']"/></munit-tools:with-attributes></munit-tools:verify-call></munit:validation>
+  </munit:test>
   <!-- A doc:id that two processors share counts both. -->
   <munit:test name="shared-doc-id-counts-both">
     <munit:execution><flow-ref name="main"/></munit:execution>

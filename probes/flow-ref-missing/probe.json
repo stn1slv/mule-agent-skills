@@ -1,0 +1,14 @@
+{
+  "description": "mule-maven-plugin 4.10.3 stops the build for a flow-ref to a name that nothing defines, also when only the case differs or a space stands around the name. It accepts a sub-flow, a flow of another file or of an imported file, a placeholder and an expression. The rule flow-ref of mule_lint.py reports the same three lines.",
+  "claims": [
+    "shared/scripts/mule_lint.py",
+    "skills/mule-flows/references/check-ladder.md"
+  ],
+  "check": "validate",
+  "status": "errors",
+  "findings": [
+    "'flow-ref' is pointing to 'store-order' which does not exist",
+    "'flow-ref' is pointing to 'Audit' which does not exist",
+    "'flow-ref' is pointing to ' audit ' which does not exist"
+  ]
+}

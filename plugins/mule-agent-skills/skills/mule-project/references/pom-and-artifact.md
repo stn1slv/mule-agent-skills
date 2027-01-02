@@ -53,7 +53,21 @@ The pom below was measured on Mule 4.9.22 with MUnit 3.7.5, Mule Maven plugin 4.
     <scope>test</scope>
   </dependency>
 </dependencies>
+<repositories>
+  <repository>
+    <id>mulesoft-releases</id>
+    <url>https://repository.mulesoft.org/releases/</url>
+  </repository>
+</repositories>
+<pluginRepositories>
+  <pluginRepository>
+    <id>mulesoft-releases</id>
+    <url>https://repository.mulesoft.org/releases/</url>
+  </pluginRepository>
+</pluginRepositories>
 ```
+
+The block goes inside `<project>`, after `modelVersion`, `groupId`, `artifactId` and `version`. The Mule Maven plugin and the connectors are not in Maven Central: without a repository for them, in the POM or in `settings.xml`, Maven stops with "Unresolveable build extension". When the sibling applications name another repository, such as a company mirror, copy theirs.
 
 Keep the versions that the project already uses; add a connector in a version that its repository has. When Maven works offline, only versions in the local repository resolve.
 
@@ -104,7 +118,9 @@ These fail at once, but some messages point elsewhere:
 
 The `mule-maven-plugin` deploys with a section such as `cloudhub2Deployment` or `runtimeFabricDeployment`. Its `<properties>` become application properties. Put secrets, such as `anypoint.platform.client_secret` or an encryption key, in `<secureProperties>` of the same section instead. MuleSoft documentation: they "instruct CloudHub 2.0 to encrypt the values before storing them", and the same for Runtime Fabric. A `${...}` value that CI fills in is still stored without encryption when it is in `<properties>`. `project_check.py` reports such a key as `deploy-plain-secret`, in `pom.xml` and in other POM files of the project, such as a deployment POM of a CI pipeline.
 
-On CloudHub 2.0, a POM that has `<properties>` replaces the whole set: per the documentation, a deployment then overrides every property that is set in Runtime Manager. The documentation does not say whether `<secureProperties>` does the same, and this was not measured, so expect it. Before you add one of these elements to a POM that has neither, ask which properties are set there and put all of them in the POM.
+Write `<javaVersion>17</javaVersion>` and `<releaseChannel>` in a `cloudhub2Deployment` of Mule 4.9 or later. The MuleSoft documentation of the plugin gives Java 8 and `EDGE` as the defaults (not measured), and Mule 4.9 runs on Java 17. `project_check.py` reports a section without `javaVersion` (`deployment-java`).
+
+On CloudHub 2.0, a POM that has `<properties>` or `<secureProperties>` replaces the whole set. MuleSoft documentation: "If either element is present, CloudHub 2.0 deploys the application using only the properties and secure properties defined in the POM. It doesn't merge them with values configured in Runtime Manager" (not measured). Before you add one of these elements to a POM that has neither, ask which properties are set there and put all of them in the POM.
 
 ```xml
 <runtimeFabricDeployment>

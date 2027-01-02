@@ -21,8 +21,11 @@ team file does not set. "detected" names each one with its evidence:
 
 Every section of the team file may have guides: a list of documents of the team,
 as paths below the folder of the team file. "guides" gives their full paths, and
-"warnings" names each one that is missing. When a guide lies outside the project, an
-agent may not be allowed to open it: "guides_note" then says what to do.
+"warnings" names each one that is missing. It also names a file mule-conventions.yml,
+which is not read, and a rule whose id differs from one of the default profile only in
+its zeros (ERR-1 and ERR-01), or that is switched off without a text and does not exist.
+When a guide lies outside the project, an agent may not be allowed to open it:
+"guides_note" then says what to do.
 
 Exit codes: 0 success, 2 usage error (including a missing project directory),
 3 invalid conventions file.
@@ -48,6 +51,7 @@ from typing import Any, Callable
 import mini_yaml
 
 TEAM_FILE = "mule-conventions.yaml"
+WRONG_TEAM_FILE = "mule-conventions.yml"
 # The deployment sections of the mule-maven-plugin and the deployment.target each one means.
 DEPLOYMENT_SECTIONS = {
     "cloudHubDeployment": "cloudhub",
@@ -90,6 +94,17 @@ def _integer(value: mini_yaml.Node, where: str) -> int:
     if not re.fullmatch(r"-?[0-9]{1,9}", text):
         raise ConventionsError(f"{where}: expected a whole number of at most 9 digits, got '{text[:20]}'")
     return int(text)
+
+
+def _within(low: int, high: int | None = None) -> Callable[[mini_yaml.Node, str], int]:
+    def convert(value: mini_yaml.Node, where: str) -> int:
+        number = _integer(value, where)
+        if number < low or (high is not None and number > high):
+            limits = f"of {low} or more" if high is None else f"from {low} to {high}"
+            raise ConventionsError(f"{where}: expected a number {limits}, got {number}")
+        return number
+
+    return convert
 
 
 def _boolean(value: mini_yaml.Node, where: str) -> bool:
@@ -135,7 +150,7 @@ Converter = Callable[[mini_yaml.Node, str], Any]
 
 # The formal schema: every section and setting a conventions file may contain.
 SCHEMA: dict[str, dict[str, Converter]] = {
-    "runtime": {"mule": _text, "java": _integer},
+    "runtime": {"mule": _text, "java": _within(1)},
     "naming": {"layer-tokens": _text_map},
     "structure": {
         "properties-format": _choice("yaml", "properties"),
@@ -164,7 +179,7 @@ SCHEMA: dict[str, dict[str, Converter]] = {
         "test-name": _text,
         "testdata-dir": _text,
         "processor-match": _choice("doc:name", "doc:id"),
-        "coverage-application": _integer,
+        "coverage-application": _within(0, 100),
         "coverage-fail-build": _boolean,
         "tags": _text_map,
         "secrets": _choice("test-properties", "provider"),
@@ -187,7 +202,9 @@ def _rules(value: mini_yaml.Node, where: str) -> list[dict[str, str]]:
         if not RULE_ID.fullmatch(rule_id):
             raise ConventionsError(f"{at}.id: '{rule_id}' must look like ABC-01")
         severity = _choice(*SEVERITIES)(item.get("severity", ""), f"{at}.severity")
-        rules.append({"id": rule_id, "severity": severity, "text": _text(item.get("text", ""), f"{at}.text")})
+        # A rule that is switched off needs no text.
+        text = "" if severity == "off" and "text" not in item else _text(item.get("text", ""), f"{at}.text")
+        rules.append({"id": rule_id, "severity": severity, "text": text})
     return rules
 
 
@@ -338,6 +355,42 @@ def _apply_rule(base: dict[str, Any], section: str, rule: dict[str, str]) -> Non
     base[section].setdefault("rules", []).append(rule)
 
 
+def _rule_warnings(default: dict[str, Any], team: dict[str, Any]) -> list[str]:
+    """Rules of the team file that probably mean another rule: ERR-1 beside ERR-01, or an unknown one that is off."""
+    known = {rule["id"] for section in SCHEMA for rule in default.get(section, {}).get("rules", [])}
+    plain = {_without_zeros(rule_id): rule_id for rule_id in known}
+    warnings = []
+    for section in SCHEMA:
+        for rule in team.get(section, {}).get("rules", []):
+            rule_id = rule["id"]
+            if rule_id in known:
+                continue
+            near = plain.get(_without_zeros(rule_id))
+            if near:
+                warnings.append(
+                    f"{section}.rules: {rule_id} is not a rule of the default profile, so it does not change {near}. "
+                    f"To change that rule, write {near}"
+                )
+            elif rule["severity"] == "off" and not rule["text"]:  # with a text it can be a rule of the team
+                warnings.append(f"{section}.rules: {rule_id} is off, but no rule has this id")
+    return warnings
+
+
+def _without_zeros(rule_id: str) -> str:
+    return re.sub(r"(?<![0-9])0+(?=[0-9])", "", rule_id).upper()
+
+
+def _name_warnings(project: Path) -> list[str]:
+    """A team file with the ending .yml, in a folder where find_team_file looks and finds nothing."""
+    root = project.resolve()
+    for folder in (root, root.parent):
+        if (folder / TEAM_FILE).is_file():
+            break
+        if (folder / WRONG_TEAM_FILE).is_file():
+            return [f"{folder / WRONG_TEAM_FILE} is not read: rename it to {TEAM_FILE}"]
+    return []
+
+
 def find_team_file(project: Path) -> Path | None:
     """The team file of the project root, or else of its parent folder; None when neither has one.
 
@@ -366,9 +419,8 @@ def deployment_targets(project: Path) -> list[tuple[str, str]]:
     """(deployment.target, POM file relative to the project) for each deployment section of the mule-maven-plugin."""
     found = []
     for pom in project_poms(project):
-        try:
-            root = ET.parse(pom).getroot()  # noqa: S314  # a POM of the project, read only
-        except (OSError, ET.ParseError):
+        root = _parse(pom)
+        if root is None:
             continue
         for element in root.iter():
             name = element.tag.rpartition("}")[2] if isinstance(element.tag, str) else ""
@@ -527,6 +579,9 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
     default = {"version": 1} if team["extends"] == "none" else load_file(default_file or DEFAULT_FILE, team=False)
     conventions, team_keys, disabled = merge(default, team)
     guides, warnings = find_guides(conventions, team_path.parent) if team_path else ({}, [])
+    if team["extends"] != "none":  # else the team file has all of the rules
+        warnings += _rule_warnings(default, team)
+    warnings += _name_warnings(project)
     detected: dict[str, str] = {}
     for setting, (value, evidence) in patterns(
         project, conventions.get("testing", {}).get("suite-dir", SUITE_DIR)
@@ -545,6 +600,24 @@ def effective(project: Path, default_file: Path | None = None) -> dict[str, Any]
         "disabled_rules": disabled,
         "conventions": conventions,
     }
+
+
+def team_file_problem(project: Path) -> tuple[str, str | None] | None:
+    """Why the team file cannot be used, as the text of a finding, and the file when it stands in the project; None when
+    it is right or missing."""
+    try:
+        effective(project)
+    except ConventionsError as err:
+        team_file = find_team_file(project)
+        in_project = team_file is None or team_file.parent == project.resolve()
+        shown = TEAM_FILE if in_project else f"../{TEAM_FILE}"
+        problem = str(err).removeprefix(f"{team_file}").lstrip(": ").rstrip(".")
+        message = (
+            f"The team's {shown} is not valid, so none of its settings was used here: {problem}. "
+            "conventions.py of the mule-flows skill shows the effective conventions once the file is right."
+        )
+        return message, TEAM_FILE if in_project else None
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:

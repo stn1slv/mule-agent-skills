@@ -4,12 +4,13 @@ Usage:
     python3 tools/release_check.py VERSION
 
 Run it after the version bump is committed and before the release pull request.
-It changes nothing in the repository: the plugin is built into a temporary folder
+It changes nothing in the repository and reads origin with git ls-remote: the plugin is built into a temporary folder
 and compared with plugins/mule-agent-skills/. It checks:
 
 - the version in pyproject.toml, in uv.lock and in the plugin manifest;
 - the committed plugin copy against a fresh build;
-- that no local tag vVERSION exists (tags on GitHub are not checked: run git fetch --tags first);
+- that no tag vVERSION exists, neither here nor on origin;
+- that the branch holds the newest commit of main on origin;
 - that the working tree has no uncommitted changes.
 
 Output: {"version", "ok", "problems"}. Exit codes: 0 ready, 1 a problem, 2 usage error.
@@ -85,6 +86,19 @@ def check(root: Path, version: str, built_plugin: Path) -> list[str]:
         problems.append("Git could not list the tags, so an existing tag cannot be ruled out.")
     elif tags.strip():
         problems.append(f"The tag v{version} already exists.")
+    remote = _git(root, "ls-remote", "origin", f"refs/tags/v{version}", "refs/heads/main")
+    if remote is None:
+        problems.append("Git could not read origin, so its tags and its main are not known.")
+    else:
+        shown_refs = {name: commit for commit, _, name in (line.partition("\t") for line in remote.splitlines())}
+        if f"refs/tags/v{version}" in shown_refs:
+            problems.append(f"The tag v{version} already exists on origin.")
+        newest = shown_refs.get("refs/heads/main")
+        # Git also fails when the commit was never fetched.
+        if newest and _git(root, "merge-base", "--is-ancestor", newest, "HEAD") is None:
+            problems.append(
+                "The branch lacks the newest commit of main on origin: run git fetch, then rebase or merge."
+            )
     changes = _git(root, "status", "--porcelain")
     if changes is None:
         problems.append("Git could not read the working tree, so uncommitted changes cannot be ruled out.")

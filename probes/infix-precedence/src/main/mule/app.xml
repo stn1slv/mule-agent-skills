@@ -137,4 +137,79 @@
   <flow name="guard-call-in-a-function">
     <set-payload value="#[%dw 2.0&#10;import run from dw::Runtime&#10;output application/java&#10;var r = run(&quot;main.dwl&quot;, {&quot;main.dwl&quot;: &quot;%dw 2.0\noutput application/json\n---\n'abc' match { case s if isEmpty((s contains 'a') as String) == false -&gt; 1 else -&gt; 0 }&quot;})&#10;---&#10;if (r.success) r.result.value as String else if (r.error.message startsWith &quot;Invalid input&quot;) &quot;does not compile&quot; else &quot;fails&quot;]"/>
   </flow>
+  <flow name="not-and">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (not v.yes and v.no))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="not-or">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (not v.no or v.yes))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="not-call-and">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (not isEmpty([]) and v.no))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="bang-and">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (!v.yes and v.no))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="bang-or">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (!v.no or v.yes))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="not-parens-and">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; ((not v.yes) and v.no))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="contains-eq-true">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.l contains &quot;a&quot; == true))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="contains-eq-true-parens">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; ((v.l contains &quot;a&quot;) == true))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="startsWith-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.t startsWith &quot;a&quot; == true))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="joinBy-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.l joinBy &quot;,&quot; == &quot;a,b&quot;))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="splitBy-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (&quot;a,b&quot; splitBy &quot;,&quot; == [&quot;a&quot;, &quot;b&quot;]))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="find-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.l find &quot;a&quot; == [0]))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="replace-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (&quot;a-b&quot; replace &quot;-&quot; with &quot;+&quot; == &quot;a+b&quot;))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="splitBy-filter-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (&quot;a,b&quot; splitBy &quot;,&quot; filter $ == &quot;a&quot;))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-gt">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.n default 0 &gt; 1))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-gt-parens">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; ((v.n default 0) &gt; 1))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-plus">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.n default 0 + 1))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-plus-parens">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; ((v.n default 0) + 1))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-and">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.yes default false and false))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-and-parens">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; ((v.yes default false) and false))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-eq">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.t default &quot;&quot; == &quot;abc&quot;))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="default-map">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.l default [] map upper($)))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="contains-prefix-and">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (contains(v.t, &quot;a&quot;) and false))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="contains-brackets-parens">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; ((v.t contains(&quot;a&quot;)) and false))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
+  <flow name="mod-brackets-plus">
+    <set-payload value="#[%dw 2.0&#10;import try from dw::Runtime&#10;output application/java&#10;var v = {t: &quot;abc&quot;, l: [&quot;a&quot;, &quot;b&quot;], n: 7, yes: true, no: false}&#10;var r = try(() -&gt; (v.n mod(4) + 1))&#10;---&#10;if (r.success) write(r.result, &quot;application/json&quot;, {indent: false}) else &quot;fails&quot;]"/>
+  </flow>
 </mule>

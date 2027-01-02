@@ -15,7 +15,11 @@ Measured on Mule 4.9.9 with MUnit 3.4.0, unless a line says otherwise.
 <systemPropertyVariables><mule.env>test</mule.env></systemPropertyVariables>
 ```
 
+Write the `file` as a path below `src/main/resources` that ends in `.yaml` or `.properties`. Measured on Mule 4.9.22: `${mule.env}.yml`, `classpath:common.yaml` and `config\${mule.env}.yaml` (`\$` makes the placeholder plain text) stop the start; `./common.yaml` and `config/${mule.env}.yaml` load. A `.properties` file with a single backslash before `u`, such as `dir=C:\users`, stops the start too: write `C:\\users` or `C:/users`.
+
 Which `mule.env` wins, measured with all three set: a `-Dmule.env=prod` option wins over the plugin's `systemPropertyVariables` (`test`), which wins over the `global-property` (`dev`). So `mvn test` checks only the `test` files; the other environments are never loaded by the tests.
+
+With this default, a deployment that forgets `mule.env` starts with the values of `dev` and no error (follows from the order above, not measured on a platform). Name `mule.env` in your answer as a value the deployment must set, or leave the default out, so that a missing value stops the start.
 
 ## Values are text
 
@@ -37,6 +41,8 @@ YAML configuration properties only supports string values, make sure to wrap the
 | `""` | works (empty text) |
 
 Write every value in double quotes: `port: "8081"`. For a value with a backslash, such as a regular expression or a Windows path, use single quotes: `pattern: '\d+'`. Measured on Mule 4.9.22: in double quotes `"\d+"` stopped the start, and `"a\tb"` became a text with a tab, without an error; in single quotes the text stayed as written. The error appears only when that environment's file is loaded, so a number in `prod.yaml` passes every test that runs in `test`.
+
+Quote a key that looks like a number or a boolean too: `"404": "Not found"`, `"no": "Norway"`. Measured on Mule 4.9.22: `404:` and `no:` (also `yes`, `on`, `off`, `true` and `false`) stopped the start with "class java.lang.Integer cannot be cast to class java.lang.String", or the same for `java.lang.Boolean`. A key such as `404.message` is text.
 
 A tab in the indentation also stops the start: "Couldn't read from file dev.yaml: while scanning for the next token".
 

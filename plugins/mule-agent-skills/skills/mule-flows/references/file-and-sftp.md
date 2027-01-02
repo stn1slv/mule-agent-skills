@@ -23,7 +23,7 @@ Decide what happens to each file after the flow, and test it with the listener r
 
 ## Operations
 
-**Paths.** A relative path is read from the connection's `workingDir`; an absolute path from the server root. Measured: with `workingDir="/work"`, `r.txt` and `/work/r.txt` read the same file.
+**Paths.** A relative path is read from the connection's `workingDir`; an absolute path from the server root. Measured: with `workingDir="/work"`, `r.txt` and `/work/r.txt` read the same file. `workingDir` is not a border: with a `file:config`, a `file:write` to `../up.txt` wrote the file next to the folder (measured on Mule Kernel 4.9.22 with File connector 1.5.8). So check a file name that comes from a message, for example against `^[A-Za-z0-9._-]+$` and without `..`, before you use it.
 
 **Writing.**
 
@@ -66,6 +66,8 @@ The connector also defines `SFTP:CONNECTIVITY`, `SFTP:CONNECTION_TIMEOUT`, `SFTP
 ## Connection
 
 - **Set `workingDir` on `sftp:connection`**, to your base folder or to `"/"` when you use absolute paths and the user may read `/`. Without it the connector asks the server with the command `pwd`, and a server that offers only SFTP may not answer it. Measured: against a server that gave no answer to the command, the first operation of a connection took 30 seconds with 2.7.6, and every operation failed with `SFTP:ILLEGAL_PATH` after 30 seconds with 2.4.4. With `workingDir` the connector did not send the command, and the operation took less than 0.2 seconds.
+- **Set the response timeout for CloudHub.** The default is 30 seconds, and the documentation asks for at least 120 seconds there (not measured).
+- **Use SFTP connector 2.8.1 or later for a listener.** Older versions keep a connection after each failed read of a file until the application restarts (release notes; the measurements on this page were made with older versions).
 - Keep the password, the private key (`identityFile`) and its `passphrase` out of the repository: use secure or secret-manager properties, as the `mule-project` skill describes.
 - Without `knownHostsFile` the server's host key is not checked. Measured: the probe connected to a server whose key the connector had never seen. Set `knownHostsFile` when the specification or the team gives the key or the file. Otherwise do not invent a path or a property for it, because the application then cannot connect: name the missing check in your report. Measured with SFTP connector 2.7.6 only, outside the probe: with a `knownHostsFile` that held only another server's key, the connection failed with `SFTP:CANNOT_REACH`, "Server key did not validate".
 

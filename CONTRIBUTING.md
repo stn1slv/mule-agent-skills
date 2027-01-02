@@ -25,7 +25,7 @@ Run `make lint` and `make test` before you open a pull request. CI runs the lint
 
 ## Releases
 
-Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin. Then run `make release-check VERSION=x.y.z`: it checks that `pyproject.toml`, `uv.lock` and the plugin manifest name the new version, that the committed plugin matches a fresh build, and that the tag does not exist yet. It changes nothing.
+Claude Code caches an installed plugin by its version, so raise `version` in `pyproject.toml` for every release that changes the plugin. Then run `make release-check VERSION=x.y.z`: it checks that `pyproject.toml`, `uv.lock` and the plugin manifest name the new version, that the committed plugin matches a fresh build, that the tag does not exist yet, here or on `origin`, and that the branch holds the newest commit of `main` on `origin`. It changes nothing.
 
 ## Scope
 

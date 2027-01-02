@@ -1,0 +1,6 @@
+{
+  "description": "The name of a parameterization can hold spaces, commas and brackets: munit_run.py counts the tests of each one.",
+  "claims": ["shared/scripts/munit_run.py"],
+  "check": "munit",
+  "status": "passed"
+}

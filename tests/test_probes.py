@@ -4,6 +4,8 @@ import json
 import socket
 import sys
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -147,3 +149,13 @@ def test_a_version_option_must_look_like_a_version(capsys):
     with pytest.raises(SystemExit):
         probes.main(["--runtime", "4.11.4</app.runtime><x>"])
     assert "take a version" in capsys.readouterr().err
+
+
+def test_no_probe_that_ran_is_not_a_success(monkeypatch, capsys):
+    assert probes.main(["--maven", "/no/such/mvn"]) == 3
+    assert "no executable /no/such/mvn" in capsys.readouterr().err
+    name = next(path.parent.name for path in probes.PROBES.glob("*/probe.json"))
+    for matched, code in ((None, 3), (True, 0), (False, 1)):
+        report: dict[str, Any] = {"probe": name, "matched": matched, "status": None, "problems": []}
+        monkeypatch.setattr(probes, "run_probe", mock.Mock(return_value=report))
+        assert probes.main([name]) == code

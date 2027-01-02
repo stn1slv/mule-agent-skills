@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="json-answer"><set-payload value="#[output application/json --- {note: 'my secret', lines: [1, 2]}]"/></flow>
+  <flow name="java-answer"><set-payload value="#[output application/java --- {javaNote: 'my secret', javaLines: [1, 2]}]"/></flow>
+  <flow name="calls-step"><flow-ref name="step"/><set-payload value="wrong"/></flow>
+  <flow name="step"><set-payload value="step"/></flow>
+  <flow name="fails"><raise-error type="APP:BOOM" description="d"/></flow>
+  <flow name="reads-variable"><set-payload value="#[vars.k default 'none']"/></flow>
+</mule>

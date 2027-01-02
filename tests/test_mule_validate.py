@@ -4,6 +4,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -638,6 +639,18 @@ def test_a_module_without_support_for_the_runtime_java_points_to_pom(project, mo
     assert "not the installed JDK" in finding["message"]
 
 
+def test_a_jdk_that_is_too_new_for_a_module_is_a_problem_of_the_machine(project, monkeypatch):
+    output = fixture("extension-java-unsupported")
+    assert "does not support Java 17. Supported versions are: [1.8, 11]" in output
+    output = output.replace("support Java 17", "support Java 21").replace("[1.8, 11]", "[1.8, 11, 17]")
+    fake_maven(monkeypatch, output, 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    [finding] = result["findings"]
+    assert finding["file"] is None
+    assert "Set JAVA_HOME to a JDK 17" in finding["message"]
+
+
 def test_a_java_version_the_plugin_does_not_know_wins_over_an_offline_text(project, monkeypatch):
     offline = "[ERROR] Cannot access central (https://repo.maven.apache.org/maven2/) in offline mode\n"
     fake_maven(monkeypatch, offline + fixture("java-enum-unknown"), 1)
@@ -1008,7 +1021,7 @@ def test_offline_names_the_versions_in_the_local_repository(tmp_path, monkeypatc
     (module / "2.6.0").mkdir()  # the pom and a jar without the classifier: not the artifact Maven needs
     (module / "2.6.0" / "mule-json-module-2.6.0.pom").write_text("<project/>")
     (module / "2.6.0" / "mule-json-module-2.6.0.jar").write_bytes(b"")
-    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda *_: tmp_path)
     kind, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert kind == "environment"
     hint = "The local repository has org.mule.modules:mule-json-module in versions 2.5.11, 2.5.4, 2.4.2, not 2.5.3"
@@ -1017,7 +1030,7 @@ def test_offline_names_the_versions_in_the_local_repository(tmp_path, monkeypatc
 
 
 def test_offline_with_no_local_version_says_to_check_the_coordinates(tmp_path, monkeypatch):
-    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda *_: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert "has no version of org.mule.modules:mule-json-module; check its group and name" in finding.message
 
@@ -1026,7 +1039,7 @@ def test_offline_with_the_artifact_in_another_group_names_that_group(tmp_path, m
     folder = tmp_path / "com" / "mulesoft" / "modules" / "mule-json-module" / "2.5.4"
     folder.mkdir(parents=True)
     (folder / "mule-json-module-2.5.4-mule-plugin.jar").write_bytes(b"")
-    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda *_: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert (
         "has no version of org.mule.modules:mule-json-module, but it has com.mulesoft.modules:mule-json-module in "
@@ -1043,7 +1056,7 @@ def test_offline_with_the_wanted_version_names_the_recorded_repository(tmp_path,
         "mule-json-module-2.5.3.pom>anypoint-exchange-v2=\n"
         "mule-json-module-2.5.3-mule-plugin.jar>anypoint-exchange-v2=\n"
     )
-    monkeypatch.setattr(mule_validate, "local_repository", lambda: tmp_path)
+    monkeypatch.setattr(mule_validate, "local_repository", lambda *_: tmp_path)
     _, [finding] = mule_validate.classify_failure(OFFLINE_MISSING, "3.9.16")
     assert (
         "The local repository has org.mule.modules:mule-json-module:2.5.3, downloaded through the repository "
@@ -1121,3 +1134,106 @@ def test_java_versions_that_the_plugin_rejects_point_to_the_artifact_file(declar
     status, [finding] = mule_validate.classify_failure(output, "3.9.16")
     assert (status, finding.file) == ("errors", "mule-artifact.json")
     assert all(text in finding.message for text in expected)
+
+
+def test_maven_output_comes_without_colour_codes(tmp_path):
+    line = "[\\x1b[1;34mINFO\\x1b[m] \\x1b[1m--- \\x1b[0;32mmule:4.10.3:process-classes\\x1b[m ---"
+    code = f"import sys; print('{line}'); print('{line}', file=sys.stderr)"
+    completed = mule_validate._run([sys.executable, "-c", code], tmp_path, 60)
+    assert completed.stdout.strip() == completed.stderr.strip() == "[INFO] --- mule:4.10.3:process-classes ---"
+    assert mule_validate.GOAL_RAN.search(completed.stdout)
+
+
+@pytest.mark.parametrize("logger", ["org.apache.maven", "org.mule"])
+def test_quiet_in_maven_config_does_not_hide_the_lines_that_the_scripts_read(logger):
+    # Measured with Maven 3.9.11: these properties win over -q in .mvn/maven.config.
+    assert f"-Dorg.slf4j.simpleLogger.log.{logger}=info" in mule_validate.FORCED_PROPERTIES
+
+
+def test_only_a_time_limit_that_the_option_sets_names_the_option(tmp_path):
+    code = "import time; time.sleep(60)"
+    with pytest.raises(mule_validate.MavenEnvironmentError, match="The option --timeout SECONDS gives it more time"):
+        mule_validate._run([sys.executable, "-c", code], tmp_path, 1)
+    with pytest.raises(mule_validate.MavenEnvironmentError) as stopped:
+        mule_validate.maven_version([sys.executable, "-c", code], tmp_path, timeout=1)
+    assert "did not finish within 1 seconds" in str(stopped.value)
+    assert "--timeout" not in str(stopped.value)
+
+
+def test_every_maven_run_of_a_validation_has_the_time_limit(project, monkeypatch):
+    fake_maven(monkeypatch, "", 1)
+    replaced, limits = mule_validate._run, []
+
+    def run(command: list[str], project: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+        limits.append((command[-1] == "-v", timeout))
+        return replaced(command, project, timeout)
+
+    monkeypatch.setattr(mule_validate, "_run", run)
+    mule_validate.validate(project, ["mvn"], offline=False, timeout=7)
+    assert {timeout for version, timeout in limits if not version} == {7}
+    assert len(limits) > 2
+
+
+FAILED_GOAL = (
+    "[ERROR] Failed to execute goal on project app: Could not resolve dependencies for project org.example:app"
+)
+
+
+@pytest.mark.parametrize(
+    ("output", "kind", "advice"),
+    [
+        pytest.param(
+            f"{FAILED_GOAL}: org.example:shop:jar:mule-plugin:1.0.0 was not found in https://repo.example.com during a "
+            "previous attempt. This failure was cached in the local repository and resolution is not reattempted until "
+            "the update interval of central has elapsed or updates are forced -> [Help 1]",
+            "cached-failure",
+            "run Maven once with -U",
+            id="the resolver of Maven 3.9.11",
+        ),
+        pytest.param(
+            f"{FAILED_GOAL}: Failure to find org.example:shop:jar:1.0.0 in https://repo.example.com was cached in the "
+            "local repository, resolution will not be reattempted until the update interval of central has elapsed",
+            "cached-failure",
+            "Unresolved: org.example:shop:jar:1.0.0",
+            id="an older resolver",
+        ),
+        pytest.param(
+            "[ERROR] Unresolveable build extension: Plugin org.mule.tools.maven:mule-maven-plugin:9.9.9 or one of its "
+            "dependencies could not be resolved: ",
+            "dependency-resolution",
+            "Either a version or name in pom.xml is wrong",
+            id="the Mule Maven plugin itself",
+        ),
+        pytest.param(
+            f"{FAILED_GOAL}: Could not transfer artifact org.example:shop:jar:1.0.0 from/to central "
+            "(https://repo.example.com): status code: 429, reason phrase: Too Many Requests (429) -> [Help 1]",
+            "too-many-requests",
+            "Wait and run the same command again",
+            id="too many requests",
+        ),
+    ],
+)
+def test_a_download_that_failed_is_an_environment_problem(project, monkeypatch, output, kind, advice):
+    fake_maven(monkeypatch, output + "\n", 1)
+    result = validate(project)
+    assert result["status"] == "environment"
+    assert f"({kind})" in result["findings"][0]["message"]
+    assert advice in result["findings"][0]["message"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a shell script stands in for the Maven wrapper")
+@pytest.mark.parametrize(
+    ("said", "part"),
+    [
+        ("curl: (6) Could not resolve host: repo.example.com", "It said: curl: (6) Could not resolve host"),
+        ("The JAVA_HOME environment variable is not defined correctly,", "Set JAVA_HOME to a JDK 17"),
+    ],
+)
+def test_a_maven_wrapper_that_cannot_start_is_an_environment_problem(project, capsys, said, part):
+    wrapper = project / "mvnw"
+    wrapper.write_text(f"#!/bin/sh\necho '{said}' >&2\nexit 1\n", encoding="utf-8")
+    wrapper.chmod(0o755)
+    assert mule_validate.main(["--project", str(project)]) == 3
+    [finding] = json.loads(capsys.readouterr().out)["findings"]
+    assert "ended with exit code 1" in finding["message"]
+    assert part in finding["message"]

@@ -1,0 +1,9 @@
+{
+  "description": "Mule 4.9.22 with HTTP connector 1.11.1: a reconnect of an http:request or of its connection does not repeat a request that got a 500, a 503, no answer in time or a refused connection. With a Content-Length that is shorter than the body, the next request on the same connection gets a 505.",
+  "claims": [
+    "shared/scripts/mule_rules.py",
+    "skills/mule-flows/references/http-and-apikit.md"
+  ],
+  "check": "munit",
+  "status": "passed"
+}

@@ -26,6 +26,13 @@ http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/m
     <munit:validation><munit-tools:assert-equals actual="#[payload]" expected="#['old']"/></munit:validation>
   </munit:test>
 
+  <munit:test name="t-json-null-is-stored-without-an-error">
+    <munit:execution><flow-ref name="store-json-null"/></munit:execution>
+    <munit:validation>
+      <munit-tools:assert-equals actual="#[payload]" expected="#[{withoutOutput: null, withOutput: 'old'}]"/>
+    </munit:validation>
+  </munit:test>
+
   <munit:test name="t-fail-if-present-raises-key-already-exists" expectedErrorType="OS:KEY_ALREADY_EXISTS">
     <munit:execution><flow-ref name="store-fail-if-present"/></munit:execution>
   </munit:test>
