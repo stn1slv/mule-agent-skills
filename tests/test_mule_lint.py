@@ -4171,6 +4171,14 @@ def test_a_variable_that_holds_no_secret_any_more_is_not_reported(project, betwe
         ("#[masked(attributes)]", False),
         ("#[attributes - 'headers']", False),
         ("all attributes", False),
+        ("#[(attributes.headers default {})['x-request-id']]", False),
+        ("#['ID ' ++ ((attributes.headers default {}).'x-request-id' default '')]", False),
+        ("#[(attributes default {}).statusCode]", False),
+        ("#[(attributes default {}).headers.host]", False),
+        ("#[(attributes default {}).headers]", True),
+        ("#[(attributes default {}).queryParams default {}]", True),
+        ("#[(attributes.headers default {})]", True),
+        ("#[write(attributes.headers, 'application/json')[0 to 99]]", True),
     ],
 )
 def test_a_logger_that_writes_the_whole_attributes_is_a_warning(project, message, reported):
