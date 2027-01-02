@@ -29,9 +29,24 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "mule-flows" / "sc
 SUFFIXES = {".xml", ".dwl", ".yaml", ".yml", ".properties"}  # with pom.xml and mule-conventions.yaml
 MAIN = ("src", "main", "mule")
 # These rules run only when every configuration and property file can be read.
-NEED_ALL_FILES = {"config-ref", "property", "autodiscovery-flow", "cache-invalidate-strategy", "mock-target"}
+NEED_ALL_FILES = {
+    "autodiscovery-flow",
+    "cache-invalidate-strategy",
+    "config-ref",
+    "flow-ref",
+    "mock-target",
+    "property",
+    "variable-unknown",
+}
 # These rules follow a config-ref, so they find nothing while its target does not exist.
-FOLLOW_CONFIG_REF = {"http-timeout", "credentials-redirect", "kafka-poll-timeout"}
+FOLLOW_CONFIG_REF = {
+    "http-timeout",
+    "credentials-redirect",
+    "kafka-poll-timeout",
+    "vm-queue",
+    "request-headers",
+    "db-pool",
+}
 MAX_FINDINGS = 10
 MAX_MESSAGE = 700
 MAX_TEXT = 4000
