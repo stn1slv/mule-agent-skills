@@ -1725,6 +1725,18 @@ def test_the_lint_rules_about_mocks_and_events_are_in_the_result(tmp_path):
     assert sum("See references/mocking.md of the mule-munit skill." in f["message"] for f in found) == 2
 
 
+@pytest.mark.parametrize("reader", ["src/main/mule/reader.xml", "src/test/munit/other-suite.xml"])
+def test_a_variable_of_before_suite_that_only_a_flow_reads_is_in_the_result(project, reader):
+    core = 'xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"'
+    suite = '<munit:before-suite name="b">\n<set-variable variableName="token" value="1"/></munit:before-suite>'
+    (project / "src/test/munit/first-suite.xml").write_text(f"<mule {core}>{suite}</mule>", encoding="utf-8")
+    flow = f'<mule {core}><flow name="reads-token"><logger message="#[vars.token]"/></flow></mule>'
+    (project / reader).write_text(flow, encoding="utf-8")
+    found = [f for f in munit_run.mock_and_event_problems(project) if "vars.token" in f.message]
+    # Another suite that reads the variable says nothing about this one.
+    assert [f.line for f in found] == ([2] if "main" in reader else [])
+
+
 WEAK_SUITE = """<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
       xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools">
   <munit:config name="weak-suite"/>

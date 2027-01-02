@@ -791,11 +791,14 @@ def check_mock_targets(suites: list[Suite], elements: list[tuple[str, dict[str, 
     return findings
 
 
-def check_mocks_and_events(project: Path, elements: list[tuple[str, dict[str, str]]]) -> list[Finding]:
+def check_mocks_and_events(project: Path) -> list[Finding]:
     """The rules event-before-spy, mock-target, mock-scope and test-variable, for munit_run.py."""
+    configs, _ = application_configs(project)
+    elements = [element for config in configs for element in config.elements]
+    application = [config for config in configs if not config.path.startswith("src/test/")]
     suites, _ = read_suites(project)
     found = check_lost_events(suites) + check_mock_targets(suites, elements)
-    return found + check_mock_scopes(suites) + check_test_variables(suites)
+    return found + check_mock_scopes(suites) + check_test_variables(suites, application)
 
 
 def _schema_findings(file: str, problems: list[tuple[str, str, int]]) -> list[Finding]:
@@ -3055,9 +3058,9 @@ RULE_REFERENCES = {
 }
 
 
-def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]], list[str]]:
-    """Every element of the configuration files in src/main/mule and src/test/munit and of the files they import,
-    also from dependency jars, as (local name, attributes); and the imports that could be read from neither."""
+def application_configs(project: Path) -> tuple[list[ConfigFile], list[str]]:
+    """The configuration files in src/main/mule and src/test/munit and the files they import, also from dependency
+    jars; and the imports that could be read from neither."""
     configs: list[ConfigFile] = []
     for folder in (project / "src" / "main" / "mule", project / "src" / "test" / "munit"):
         for path in sorted(folder.rglob("*.xml")) if folder.is_dir() else []:
@@ -3066,8 +3069,7 @@ def application_elements(project: Path) -> tuple[list[tuple[str, dict[str, str]]
                 configs.append(parsed)
     with tempfile.TemporaryDirectory(prefix="mule-lint-") as copies:
         found, library_configs, unreadable = read_imports(project, configs, Library(project, Path(copies).resolve()))
-    every = configs + [config for config in found if isinstance(config, ConfigFile)] + library_configs
-    return [element for config in every for element in config.elements], unreadable
+    return configs + [config for config in found if isinstance(config, ConfigFile)] + library_configs, unreadable
 
 
 def point_to_references(findings: list[Finding]) -> None:
